@@ -3,19 +3,35 @@
 // come. Then CONTINUE (the map, a fresh set of lives) or QUIT (the title), side by side.
 // Progress on the map is kept either way, and the screen says so.
 //
+// The run ends here, so its score is offered to the company leaderboard first: when it makes
+// the board the name entry comes up over the screen as the choice would, and the choice follows
+// it; when it does not, two quiet lines under the score say where the board starts. Both
+// choices then start a fresh run (and with no board on the page none of this shows). A press
+// that hurries the animation along only ends it: the entry comes up a moment later
+// (ENTRY_GAP), so the press after it in the same rhythm (the old A, A for CONTINUE) does not
+// land on the last player's name.
+//
+// Left alone on CONTINUE / QUIT for a minute it quits to the title, so a PC left at game over
+// goes back to showing the board. Progress is kept and the run was over either way.
+//
 // Params: { from?: level id } (the play scene passes it; the screen names the wash).
-// For checks the scene object exposes `index` (0 CONTINUE, 1 QUIT) and `ready` (the choice is up).
+// For checks the scene object exposes `index` (0 CONTINUE, 1 QUIT), `ready` (the choice is up)
+// and `entry` (the name entry, its `view` '' when it is not showing).
 import { VIEW_H, VIEW_W } from '../contract'
 import type { GameCtx, Scene } from '../contract'
 import { measureText } from '../engine/text'
 import { PAL, counter, createMenu } from '../engine/ui'
 import type { Menu } from '../engine/ui'
 import { LEVEL_META, RIVALS_META } from '../levels/meta'
-import { anyPress, bounce, noise, onceFrame, say } from './title/kit'
+import { ENTRY_GAP, createNameEntry } from './shared/nameEntry'
+import type { NameEntry } from './shared/nameEntry'
+import { markOffered, notOnBoard, runToOffer } from './shared/offer'
+import { anyInput, anyPress, bounce, dim, noise, onceFrame, say } from './title/kit'
 
 export interface GameOverScene extends Scene {
   readonly index: number
   readonly ready: boolean
+  readonly entry: NameEntry
 }
 
 const DROP_TICKS = 40
@@ -23,6 +39,8 @@ const DROP_TICKS = 40
 const STAND_TICKS = 56
 const GRIMED_TICKS = [14, 9, 9, 7]
 const MENU_AT = 86
+/** Nobody at CONTINUE / QUIT this long: QUIT. */
+export const CHOICE_IDLE = 60 * 60
 const GROUND = 250
 const CX = VIEW_W >> 1
 /** Maxx's feet, in the middle of the lamp's pool of light. */
@@ -45,6 +63,14 @@ export function createGameOverScene(): GameOverScene {
   let where = ''
   let scoreText = ''
   let hiText = ''
+  const entry = createNameEntry()
+  let offering = false
+  /** A press hurried the animation to its end: the entry waits a moment before it comes up. */
+  let hurried = false
+  /** Ticks on CONTINUE / QUIT with nobody there. */
+  let idle = 0
+  /** Why the run is not on the board, when it is not: two lines under the score. */
+  let notOn: readonly [string, string] | null = null
   let grimed: string[] = []
   let lensX = LAMP_X + 44
   let lensY = LAMP_FOOT - 109
@@ -127,11 +153,14 @@ export function createGameOverScene(): GameOverScene {
       return menu?.index ?? 0
     },
     get ready() {
-      return t >= MENU_AT
+      return t >= MENU_AT && !offering
     },
+    entry,
     enter(game, params) {
       game.audio.music(null)
       game.audio.jingle('gameover', { thenMusic: null })
+      // The board as it is now, for this run's rank when the animation is over.
+      game.leaderboard.refresh(15_000)
       const from = typeof params.from === 'string' ? params.from : ''
       const meta = from === RIVALS_META.id ? RIVALS_META : LEVEL_META.find((m) => m.id === from)
       where = meta ? 'GRIMED AT ' + (meta === RIVALS_META ? meta.name : meta.site + ' ' + meta.name) : ''
@@ -151,15 +180,44 @@ export function createGameOverScene(): GameOverScene {
         ],
       })
     },
-    update(_game, input) {
+    update(game, input) {
       t++
       if (gone) return
       if (t < MENU_AT) {
         // A press hurries it along to the choice, it does not make one.
-        if (t > 10 && anyPress(input)) t = MENU_AT - 1
+        if (t > 10 && anyPress(input)) {
+          t = MENU_AT - 1
+          hurried = true
+        }
         return
       }
-      if (t === MENU_AT) menu!.reset(0)
+      if (t === MENU_AT) {
+        menu!.reset(0)
+        const run = runToOffer(game)
+        if (run) {
+          markOffered(game)
+          if (game.leaderboard.qualifies(run.score)) {
+            entry.open(game, run, { delay: hurried ? ENTRY_GAP : 0 })
+            offering = true
+          } else {
+            notOn = notOnBoard(game.leaderboard)
+          }
+        }
+      }
+      if (offering) {
+        // The choice comes up after it, with the button that closed it ignored until let go.
+        if (!entry.update(game, input)) {
+          offering = false
+          idle = 0
+          menu!.reset(0)
+        }
+        return
+      }
+      idle = anyInput(game, input) ? 0 : idle + 1
+      if (idle >= CHOICE_IDLE) {
+        choose(game, 'title')
+        return
+      }
       menu!.update(input)
     },
     render(game, g) {
@@ -181,10 +239,24 @@ export function createGameOverScene(): GameOverScene {
       const drop = Math.round((1 - bounce(Math.min(1, t / DROP_TICKS))) * -140)
       game.sprites.draw(g, 'title/gameOver', CX, 12 + drop)
       if (t < DROP_TICKS) return
-      say(g, scoreText, CX - 12, 104, 1, PAL.white, 'right')
-      say(g, hiText, CX + 12, 104, 1, PAL.yellow[2], 'left')
-      if (where) say(g, where, CX, 118, 1, PAL.purple[3])
+      // Two more lines under the score when the run missed the board: all of it a little higher.
+      const top = notOn ? 86 : 104
+      say(g, scoreText, CX - 12, top, 1, PAL.white, 'right')
+      say(g, hiText, CX + 12, top, 1, PAL.yellow[2], 'left')
+      if (where) say(g, where, CX, top + (notOn ? 12 : 14), 1, PAL.purple[3])
+      if (notOn) {
+        say(g, notOn[0], CX, top + 27, 1, PAL.white)
+        say(g, notOn[1], CX, top + 38, 1, PAL.blue[3])
+      }
 
+      if (offering) {
+        // Not dimmed for the moment before the entry comes up: the screen as the press left it.
+        if (entry.shown) {
+          dim(g)
+          entry.draw(game, g)
+        }
+        return
+      }
       if (t < MENU_AT) return
       const m = menu!
       say(g, 'YOUR PROGRESS ON THE MAP IS KEPT.', CX, 280, 1, PAL.blue[4])
@@ -198,6 +270,9 @@ export function createGameOverScene(): GameOverScene {
       }
       say(g, m.index === 0 ? 'BACK TO THE MAP WITH A FRESH SET OF LIVES.' : 'BACK TO THE TITLE SCREEN.', CX, 326, 1, PAL.purple[3])
       say(g, '{left}{right} CHOOSE    {confirm} OK', CX, VIEW_H - 16, 1, PAL.grey[4])
+    },
+    exit(game) {
+      entry.close(game)
     },
   }
   return scene

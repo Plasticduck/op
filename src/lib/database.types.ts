@@ -8919,6 +8919,50 @@ export type Database = {
           },
         ]
       }
+      maxx_scores: {
+        Row: {
+          account_id: string
+          created_at: string
+          finished: boolean
+          id: string
+          level: string
+          name: string
+          score: number
+          seconds: number
+          user_id: string | null
+        }
+        Insert: {
+          account_id?: string
+          created_at?: string
+          finished?: boolean
+          id?: string
+          level: string
+          name: string
+          score: number
+          seconds?: number
+          user_id?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          finished?: boolean
+          id?: string
+          level?: string
+          name?: string
+          score?: number
+          seconds?: number
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "maxx_scores_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       mcp_connections: {
         Row: {
           account_id: string
@@ -17478,6 +17522,7 @@ export type Database = {
         }
         Returns: Json
       }
+      maxx_name_ok: { Args: { p_name: string }; Returns: boolean }
       mcp_set_error: {
         Args: { p_error: string; p_provider: string; p_user: string }
         Returns: undefined

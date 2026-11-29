@@ -15,7 +15,7 @@
 // (prompts, the score, banners) wants scale 2 or more.
 //
 // Tokens in braces (capitals or not):
-//   {heart} {drop} {star} {times} {coin} {check} {lock} {pointer}
+//   {heart} {drop} {star} {times} {coin} {check} {lock} {pointer} {trophy}
 //   {arrow_left} {arrow_right} {arrow_up} {arrow_down}
 //       symbols, drawn in the text colour like any letter.
 //   {jump} {spray} {confirm} {cancel} {pause} {select} {left} {right} {up} {down}
@@ -158,6 +158,8 @@ const FONT: Record<string, string> = {
   check: '......./.....##/....###/##.###./#####../.###.../..#....',
   lock: '..###../.#...#./.#...#./#######/###.###/###.###/#######',
   pointer: '#.../##../###./####/###./##../#...',
+  // The leaderboard's mark for a run that beat the game: a cup with two handles on a foot.
+  trophy: '.#####./#######/#.###.#/.#####./..###../...#.../.#####.',
   arrow_left: '...#.../..##.../.######/#######/.######/..##.../...#...',
   arrow_right: '...#.../...##../######./#######/######./...##../...#...',
   arrow_up: '...#.../..###../.#####./#######/..###../..###../..###..',

@@ -22,7 +22,7 @@ export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'spray', 'confirm
 
 /** What a new game starts with (contract Session). */
 export function freshSession(over = {}) {
-  return { lives: 3, score: 0, coins: 0, pips: 3, turbo: false, ...over }
+  return { lives: 3, score: 0, coins: 0, pips: 3, turbo: false, reached: '', finished: false, playTicks: 0, ...over }
 }
 
 function noActions() {

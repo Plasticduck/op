@@ -1,26 +1,45 @@
 // The title screen: the logo over a living Mighty Wash lot, PRESS START, then the menu
-// CONTINUE (only with progress) / NEW GAME (asks before erasing progress) / HOW TO PLAY /
-// OPTIONS, and SANDBOX on the dev page. Song 'title'.
+// CONTINUE (only with progress) / NEW GAME (asks before erasing progress) / LEADERBOARD (with a
+// company board on the page) / HOW TO PLAY / OPTIONS, and SANDBOX on the dev page. Song 'title'.
 //
-// Left on PRESS START for a while, it plays a short attract loop (the story, over the lot)
-// and comes back by itself or on any press. Menus start on 'confirm' only: Start gives it
-// too, and the shell's own pause press (leaving the tab) must not start the game.
+// Left on PRESS START for a while, it plays a short attract loop over the lot, like an arcade
+// cabinet: the company's TOP 10 THIS WEEK and ALL TIME (with a board), then the story; it comes
+// back by itself or on a press. On a board page, which says PRESS START TO PLAY, confirm (Start,
+// A, Enter) opens the menu at once; any other press, and any press on the story, goes back to
+// PRESS START. PRESS START shows the company's best score (TOP SCORE, once the board is known),
+// else this save's HI SCORE, at the foot on the right; when it would run into the line centred
+// there (the sound note, the menu's keys) it moves up a line. Menus start on 'confirm' only:
+// Start gives it too, and the shell's own pause press (leaving the tab) must not start the game.
+//
+// NEW GAME over a run someone walked away from (the session still has a score) offers that
+// run to the board first (THE LAST RUN SCORED ...), then starts the new one. The name entry
+// comes up a moment after the press that chose it (ENTRY_GAP).
 //
 // For checks: the scene object exposes `state` ('press' | 'menu' | 'ask' | 'options' |
-// 'howto' | 'attract' | 'leaving'), `index` (the row under the cursor), `labels` (the
-// menu's rows), `note` (the options screen's note) and `carStage` (the car on the lot).
+// 'howto' | 'board' | 'offer' | 'attract' | 'leaving'), `page` (the attract page: 'week',
+// 'all' or 'story'), `index` (the row under the cursor), `labels` (the menu's rows), `note`
+// (the options screen's note), `carStage` (the car on the lot), `foot` (the score line at the
+// foot), `entry` (the name entry) and `board` (the LEADERBOARD screen).
 import { VIEW_H, VIEW_W } from '../contract'
-import type { GameCtx, InputDevice, Scene } from '../contract'
+import type { GameCtx, InputDevice, LeaderScope, Scene } from '../contract'
 import { PAL, counter, createMenu, panel } from '../engine/ui'
 import type { Menu, MenuDrawOpts, MenuItem } from '../engine/ui'
+import { SCOPE_TOP, createBoardRows, drawEmpty, drawRows, rowsLeft, score7 } from './shared/board'
+import { createBoardScreen } from './shared/boardScreen'
+import type { BoardScreen } from './shared/boardScreen'
 import { createHowTo } from './shared/howto'
+import { measureText } from '../engine/text'
+import { ENTRY_GAP, createNameEntry } from './shared/nameEntry'
+import type { NameEntry } from './shared/nameEntry'
+import { markOffered, runToOffer } from './shared/offer'
 import { createOptions } from './shared/options'
 import type { OptionsOverlay } from './shared/options'
 import { FOR_SOUND, anyPress, dim, hasProgress, say } from './title/kit'
 import { createLot } from './title/lot'
 import { createLogo } from './title/logo'
 
-type State = 'press' | 'menu' | 'ask' | 'options' | 'howto' | 'attract' | 'leaving'
+type State = 'press' | 'menu' | 'ask' | 'options' | 'howto' | 'board' | 'offer' | 'attract' | 'leaving'
+type Page = LeaderScope | 'story'
 
 /** What checks read off the scene object. */
 export interface TitleScene extends Scene {
@@ -31,6 +50,12 @@ export interface TitleScene extends Scene {
   readonly note: string
   /** The dirt stage of the car on the lot, -1 for none. */
   readonly carStage: number
+  /** The attract loop's page. */
+  readonly page: Page
+  /** The line at the foot of PRESS START and the menu: TOP SCORE ... or HI SCORE ..., '' for none. */
+  readonly foot: string
+  readonly entry: NameEntry
+  readonly board: BoardScreen
 }
 
 const START_IS: Record<InputDevice, string> = {
@@ -50,11 +75,36 @@ const LOGO_Y = 10
 /** Idle on PRESS START this long, and the attract loop starts. */
 const ATTRACT_AFTER = 20 * 60
 const ATTRACT_TICKS = 13 * 60
+/** Each board's page in the attract loop. */
+const BOARD_PAGE_TICKS = 8 * 60
+const BOARD_X = 96
+const BOARD_W = VIEW_W - 2 * BOARD_X
+const BOARD_Y = 14
+const BOARD_H = 270
 const LINE_EVERY = 80
 const MENU_W = 236
 const MENU_TOP = 146
 const MENU_LOOK: MenuDrawOpts = { scale: 2, rowHeight: 12, align: 'center', color: PAL.white, selectedColor: PAL.yellow[2], shadow: PAL.outline }
 const ASK_LOOK: MenuDrawOpts = { scale: 2, rowHeight: 13, color: PAL.white, selectedColor: PAL.yellow[2], shadow: PAL.outline }
+/** The menu's keys, centred at the foot. */
+export const MENU_FOOT = '{confirm} CHOOSE    {cancel} BACK'
+/** The foot's line, and the one above it for a score line that would run into the centred one. */
+const FOOT_Y = VIEW_H - 14
+const FOOT_UP_Y = VIEW_H - 26
+/** The score line keeps at least this far right of the centred line's end. */
+const FOOT_GAP = 6
+
+/**
+ * Where the score line at the foot (right-aligned at the right edge) goes: on the foot's line,
+ * or a line up when it would come within FOOT_GAP of `centred` (the sound note or the menu's
+ * keys, centred on that line). A long TOP SCORE name ran into them.
+ */
+export function footY(foot: string, centred: string): number {
+  if (!foot || !centred) return FOOT_Y
+  const footLeft = VIEW_W - 12 - measureText(foot, 1)
+  const centredRight = (VIEW_W >> 1) + Math.ceil(measureText(centred, 1) / 2)
+  return footLeft < centredRight + FOOT_GAP ? FOOT_UP_Y : FOOT_Y
+}
 
 export function createTitleScene(): TitleScene {
   const lot = createLot()
@@ -62,6 +112,9 @@ export function createTitleScene(): TitleScene {
   // Made as an Overlay; it also reports the note at its foot, for checks.
   const options = createOptions() as OptionsOverlay
   const howto = createHowTo()
+  const boardScreen = createBoardScreen()
+  const entry = createNameEntry()
+  const rows = createBoardRows()
   let state: State = 'press'
   let stateT = 0
   let idle = 0
@@ -69,6 +122,13 @@ export function createTitleScene(): TitleScene {
   let ask: Menu | null = null
   let labels: string[] = []
   let hiText = ''
+  let topText = ''
+  let topOf = -1
+  let pages: Page[] = ['story']
+  let pageI = 0
+  let pageT = 0
+  /** What NEW GAME does once the last run has been offered to the board. */
+  let afterOffer: (() => void) | null = null
 
   function setState(next: State): void {
     state = next
@@ -85,18 +145,68 @@ export function createTitleScene(): TitleScene {
     game.go(scene, {}, 'fade')
   }
 
-  /** The rows depend on the save (CONTINUE) and the page (SANDBOX): rebuilt whenever the menu comes up. */
+  /**
+   * NEW GAME, after YES when it erases progress. A run left with a score (someone walked away
+   * from it) is offered to the board first, so nobody's score is lost to the next player.
+   */
+  function startNew(game: GameCtx, erase: boolean): void {
+    const go = () => {
+      if (erase) game.save.reset()
+      leave(game, 'map', true)
+    }
+    const run = runToOffer(game)
+    if (!run) return go()
+    markOffered(game)
+    if (game.leaderboard.qualifies(run.score)) entry.open(game, run, { lead: 'THE LAST RUN SCORED', delay: ENTRY_GAP })
+    else entry.notice(game, run, { lead: 'THE LAST RUN SCORED' })
+    afterOffer = go
+    setState('offer')
+  }
+
+  /** The best score on the company board, when it is known, for the foot of PRESS START. */
+  function readTop(game: GameCtx): void {
+    const lb = game.leaderboard
+    if (lb.version === topOf) return
+    topOf = lb.version
+    const best = lb.available ? lb.entries('all')[0] : undefined
+    topText = best ? `TOP SCORE ${score7(best.score)} ${best.name}` : ''
+  }
+
+  /** The attract loop: the boards (when there is one), then the story. */
+  function startAttract(game: GameCtx): void {
+    pages = game.leaderboard.available ? ['week', 'all', 'story'] : ['story']
+    pageI = 0
+    pageT = 0
+    if (pages[0] !== 'story') game.leaderboard.refresh()
+    setState('attract')
+  }
+
+  function drawBoardPage(game: GameCtx, g: CanvasRenderingContext2D, scope: LeaderScope): void {
+    const cx = VIEW_W >> 1
+    const lb = game.leaderboard
+    panel(g, BOARD_X, BOARD_Y, BOARD_W, BOARD_H, 'dialog')
+    say(g, SCOPE_TOP[scope], cx, BOARD_Y + 12, 3, PAL.yellow[2], 'center', PAL.outline)
+    g.fillStyle = PAL.brandBlue
+    g.fillRect(BOARD_X + 16, BOARD_Y + 44, BOARD_W - 32, 1)
+    const list = rows.rows(lb, scope)
+    if (list.length) drawRows(g, list, rowsLeft(cx), BOARD_Y + 54, pageT)
+    else drawEmpty(g, lb, scope, cx, BOARD_Y + 64)
+    if (pageT % 50 < 32) say(g, 'PRESS START TO PLAY', cx, BOARD_Y + BOARD_H - 20, 1, PAL.white)
+  }
+
+  /** The rows depend on the save (CONTINUE), the board (LEADERBOARD) and the page (SANDBOX): rebuilt whenever the menu comes up. */
   function buildMenu(game: GameCtx, at?: string): void {
     const items: MenuItem[] = []
     if (hasProgress(game.save.data)) items.push({ label: 'CONTINUE', onSelect: () => leave(game, 'map', !(game.session.lives > 0)) })
     items.push({
       label: 'NEW GAME',
       onSelect: () => {
-        if (!hasProgress(game.save.data)) return leave(game, 'map', true)
+        if (!hasProgress(game.save.data)) return startNew(game, false)
         setState('ask')
         ask!.reset(0)
       },
     })
+    if (game.leaderboard.available) items.push({ label: 'LEADERBOARD', onSelect: () => openOverlay(game, 'board') })
     items.push({ label: 'HOW TO PLAY', onSelect: () => openOverlay(game, 'howto') })
     items.push({ label: 'OPTIONS', onSelect: () => openOverlay(game, 'options') })
     if (game.debug) items.push({ label: 'SANDBOX', onSelect: () => leave(game, 'sandbox', true) })
@@ -107,9 +217,9 @@ export function createTitleScene(): TitleScene {
     hiText = hi > 0 ? 'HI SCORE ' + counter(hi, 7) : ''
   }
 
-  function openOverlay(game: GameCtx, which: 'options' | 'howto'): void {
+  function openOverlay(game: GameCtx, which: 'options' | 'howto' | 'board'): void {
     setState(which)
-    ;(which === 'options' ? options : howto).open(game)
+    ;(which === 'options' ? options : which === 'howto' ? howto : boardScreen).open(game)
   }
 
   function openMenu(game: GameCtx, at?: string): void {
@@ -134,6 +244,14 @@ export function createTitleScene(): TitleScene {
     get carStage() {
       return lot.carStage
     },
+    get page() {
+      return state === 'attract' ? pages[pageI] : 'story'
+    },
+    get foot() {
+      return topText || hiText
+    },
+    entry,
+    board: boardScreen,
     enter(game) {
       game.audio.music('title')
       game.audio.preload(['map'])
@@ -143,29 +261,36 @@ export function createTitleScene(): TitleScene {
         wrap: false,
         items: [
           { label: 'NO', onSelect: () => openMenu(game, 'NEW GAME') },
-          {
-            label: 'YES',
-            onSelect: () => {
-              game.save.reset()
-              leave(game, 'map', true)
-            },
-          },
+          { label: 'YES', onSelect: () => startNew(game, true) },
         ],
         onCancel: () => openMenu(game, 'NEW GAME'),
       })
       buildMenu(game)
       logo.drop()
       setState('press')
+      topOf = -1
+      // A score kept on this PC while the board could not be reached goes on every visit here.
+      game.leaderboard.refresh(game.leaderboard.queued > 0 ? 0 : undefined)
+      readTop(game)
     },
     update(game, input) {
       stateT++
       lot.update()
       logo.update()
+      readTop(game)
       if (state === 'leaving') return
 
-      if (state === 'options' || state === 'howto') {
-        const ov = state === 'options' ? options : howto
-        if (!ov.update(game, input)) openMenu(game, state === 'options' ? 'OPTIONS' : 'HOW TO PLAY')
+      if (state === 'options' || state === 'howto' || state === 'board') {
+        const ov = state === 'options' ? options : state === 'howto' ? howto : boardScreen
+        if (!ov.update(game, input)) openMenu(game, state === 'options' ? 'OPTIONS' : state === 'howto' ? 'HOW TO PLAY' : 'LEADERBOARD')
+        return
+      }
+      if (state === 'offer') {
+        if (!entry.update(game, input)) {
+          const next = afterOffer
+          afterOffer = null
+          next?.()
+        }
         return
       }
       if (state === 'menu') {
@@ -179,11 +304,26 @@ export function createTitleScene(): TitleScene {
         return
       }
       if (state === 'attract') {
-        if (anyPress(input) || stateT >= ATTRACT_TICKS) {
-          logo.drop()
+        pageT++
+        if (input.pressed.confirm && pages[pageI] !== 'story') {
+          // The board says PRESS START TO PLAY: Start does. The idle clock starts over, or backing
+          // out of the menu would start the attract loop again on the next tick.
+          game.audio.sfx('menuSelect')
           idle = 0
-          setState('press')
+          openMenu(game)
+          return
         }
+        const pressed = anyPress(input)
+        if (!pressed && pageT < (pages[pageI] === 'story' ? ATTRACT_TICKS : BOARD_PAGE_TICKS)) return
+        if (!pressed && pageI + 1 < pages.length) {
+          pageI++
+          pageT = 0
+          if (pages[pageI] !== 'story') game.leaderboard.refresh()
+          return
+        }
+        logo.drop()
+        idle = 0
+        setState('press')
         return
       }
       // PRESS START.
@@ -198,7 +338,7 @@ export function createTitleScene(): TitleScene {
         logo.land()
         idle = 0
       } else if (++idle >= ATTRACT_AFTER && logo.landed) {
-        setState('attract')
+        startAttract(game)
       }
     },
     render(game, g) {
@@ -209,11 +349,13 @@ export function createTitleScene(): TitleScene {
       logo.draw(g, game.sprites, cx, LOGO_Y, lift)
       const device = game.input.device
 
-      if (state === 'attract') {
-        const shown = Math.min(STORY.length, 1 + Math.floor(stateT / LINE_EVERY))
+      if (state === 'attract' && pages[pageI] !== 'story') {
+        drawBoardPage(game, g, pages[pageI] as LeaderScope)
+      } else if (state === 'attract') {
+        const shown = Math.min(STORY.length, 1 + Math.floor(pageT / LINE_EVERY))
         panel(g, 70, 28, VIEW_W - 140, 156, 'dark')
         for (let i = 0; i < shown; i++) say(g, STORY[i], cx, 46 + i * 20, 2, i === STORY.length - 1 ? PAL.yellow[2] : PAL.white, 'center', PAL.outline)
-        if (stateT >= STORY.length * LINE_EVERY + 30) say(g, 'MIGHTY MAXX!', cx, 146, 3, PAL.red[4], 'center', PAL.navy, PAL.navy)
+        if (pageT >= STORY.length * LINE_EVERY + 30) say(g, 'MIGHTY MAXX!', cx, 146, 3, PAL.red[4], 'center', PAL.navy, PAL.navy)
       } else if (state === 'press') {
         if (logo.landed) {
           if (stateT % 50 < 32) say(g, 'PRESS START', cx, 150, 2, PAL.yellow[2], 'center', PAL.navy, PAL.navy)
@@ -233,16 +375,28 @@ export function createTitleScene(): TitleScene {
         }
       }
 
-      if (state === 'options' || state === 'howto') {
+      if (state === 'options' || state === 'howto' || state === 'board') {
         dim(g)
-        ;(state === 'options' ? options : howto).draw(game, g)
+        ;(state === 'options' ? options : state === 'howto' ? howto : boardScreen).draw(game, g)
+        return
+      }
+      if (state === 'offer') {
+        if (entry.shown) {
+          dim(g)
+          entry.draw(game, g)
+        }
         return
       }
 
-      // The foot of the screen: the high score, and how to get sound going.
-      if (hiText && state !== 'attract') say(g, hiText, VIEW_W - 12, VIEW_H - 14, 1, PAL.navy, 'right')
-      if (game.audio.locked) say(g, FOR_SOUND[device], cx, VIEW_H - 14, 1, PAL.white, 'center', undefined, PAL.navy)
-      else if (state === 'menu') say(g, '{confirm} CHOOSE    {cancel} BACK', cx, VIEW_H - 14, 1, PAL.navy)
+      // The foot of the screen: the best score (the company's, or this save's), and how to get sound going.
+      const foot = topText || hiText
+      const centred = game.audio.locked ? FOR_SOUND[device] : state === 'menu' ? MENU_FOOT : ''
+      if (foot && state !== 'attract') say(g, foot, VIEW_W - 12, footY(foot, centred), 1, PAL.navy, 'right')
+      if (game.audio.locked) say(g, FOR_SOUND[device], cx, FOOT_Y, 1, PAL.white, 'center', undefined, PAL.navy)
+      else if (state === 'menu') say(g, MENU_FOOT, cx, FOOT_Y, 1, PAL.navy)
+    },
+    exit(game) {
+      entry.close(game)
     },
   }
   return scene

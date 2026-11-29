@@ -110,13 +110,16 @@ type NavItem = {
 
 // Account-level feature flags a nav item can require. site_performance = the
 // account is wired to the SiteWatch dashboard / FlexWash (Mighty Wash).
-type NavFlag = 'gm_bonus' | 'site_performance'
+// mighty_wash = built for Mighty Wash itself (Super Mighty Maxx is set in its sites).
+type NavFlag = 'gm_bonus' | 'site_performance' | 'mighty_wash'
+export const MIGHTY_WASH_ACCOUNT_ID = '54f3e299-1f61-4ed2-9921-3d02160b72e6'
 export function navFlagOn(
   flag: NavFlag | undefined,
-  profile: { gm_bonus_enabled?: boolean; site_performance_enabled?: boolean } | null | undefined,
+  profile: { account_id?: string; gm_bonus_enabled?: boolean; site_performance_enabled?: boolean } | null | undefined,
 ): boolean {
   if (!flag) return true
   if (flag === 'gm_bonus') return !!profile?.gm_bonus_enabled
+  if (flag === 'mighty_wash') return profile?.account_id === MIGHTY_WASH_ACCOUNT_ID
   return !!profile?.site_performance_enabled
 }
 
@@ -473,6 +476,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Super Mighty Maxx',
         icon: Gamepad2,
         roles: ['owner', 'manager', 'technician'],
+        flag: 'mighty_wash',
       },
     ],
   },

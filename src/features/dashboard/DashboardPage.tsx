@@ -21,6 +21,7 @@ import { CarWashFunFact } from '@/features/dashboard/CarWashFunFacts'
 import { AccountBrandLogo } from '@/features/dashboard/AccountBrandLogo'
 import { SitePerformanceCard } from '@/features/dashboard/SitePerformanceCard'
 import { ItDashboardTiles } from '@/features/it/inventory/ItDashboardTiles'
+import { MaxxDashboardCard } from '@/features/dashboard/MaxxLeaderboardCard'
 import { WeatherLog } from '@/features/dashboard/WeatherLog'
 import { GoogleRatingTile, RecentGoogleReviews } from '@/components/data/GoogleRating'
 import { ratings, type SiteRating, type SiteReview } from '@/lib/queries/ratings'
@@ -289,6 +290,9 @@ function ManagerDashboard() {
           </ul>
         </section>
       </div>
+
+      {/* Last: the site's own work comes first on its dashboard. */}
+      <MaxxDashboardCard />
     </div>
   )
 }

@@ -295,13 +295,121 @@ export type SceneId = 'title' | 'map' | 'play' | 'gameover' | 'ending' | 'sandbo
 export type SceneParams = Record<string, unknown>
 export type Transition = 'cut' | 'fade' | 'iris'
 
-/** What carries from level to level within one sitting. Not saved. */
+/**
+ * What carries from level to level within one sitting. Not saved. This is the run the leaderboard
+ * scores: it starts fresh (resetSession) at NEW GAME, after game over, and after a run has ended.
+ */
 export interface Session {
   lives: number
   score: number
   coins: number
   pips: number
   turbo: boolean
+  /** The furthest level this run has entered: a main level id ('mw01'..'mw08'), 'rivals' if it has entered only Rival Row, '' none yet. */
+  reached: string
+  /** This run has beaten MW08. */
+  finished: boolean
+  /** Ticks spent in levels this run (the play scene counts them; paused ticks do not count). */
+  playTicks: number
+}
+
+/* ------------------------------------------------------------------ */
+/* The company leaderboard                                             */
+/* ------------------------------------------------------------------ */
+
+/** Each board shows this many. A run's score is offered to the board when it would make either one. */
+export const BOARD_SIZE = 10
+/** Names on the board: 1 to 12 of these characters, capitals (engine/names.ts checks the rest). */
+export const NAME_MAX = 12
+export const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-\''
+
+/** 'week': since Monday 00:00 local time. 'all': all time. */
+export type LeaderScope = 'week' | 'all'
+
+export interface LeaderEntry {
+  id: string
+  name: string
+  score: number
+  /** The furthest level the run reached (Session.reached). */
+  level: string
+  /** The run beat MW08. */
+  finished: boolean
+  /** ISO time it was posted. */
+  at: string
+}
+
+/** One ended run, as posted. */
+export interface RunResult {
+  name: string
+  score: number
+  level: string
+  finished: boolean
+  /** Session.playTicks in seconds. */
+  seconds: number
+  /**
+   * A uuid made for the run when it is first posted (engine/leaderboard.ts), the same on every
+   * retry of it: the board can store the row under it and so know a run it already has.
+   */
+  id?: string
+}
+
+/**
+ * What the page gives the game (MaxxGame's `leaderboard` prop): the company's board. Any call may
+ * reject. submit() rejects with an Error whose `code` is 'name' when the server refuses the name,
+ * 'limit' when too many scores were posted in a row; anything else means "not now" (offline).
+ * A run whose `id` (a uuid) the board already holds is not stored twice: submit() resolves with
+ * the entry stored under it, or, when that entry is gone (an Admin removed it), rejects with
+ * `code` 'posted'.
+ */
+export interface LeaderboardApi {
+  /** Best first (score, then earlier first), at most `limit`. */
+  top(scope: LeaderScope, limit: number): Promise<LeaderEntry[]>
+  submit(run: RunResult): Promise<LeaderEntry>
+  /** Optional: call `onChange` when a score lands anywhere (realtime). Returns the unsubscribe. */
+  watch?(onChange: () => void): () => void
+}
+
+export interface SubmitOutcome {
+  /** The posted entry, or null (queued, refused, or no board). */
+  entry: LeaderEntry | null
+  /** Where it landed (1-based) on each board as cached right after posting, null when off it or unknown. */
+  week: number | null
+  all: number | null
+  /** It could not be sent now: it is kept on this device and sent by a later refresh(). */
+  queued: boolean
+  /** Why it was kept: the board could not be reached, or this login posted too many scores in a row. */
+  reason?: 'offline' | 'limit'
+  /** The server refused the name: ask for another. */
+  refused?: 'name'
+}
+
+/** The game's own view of the board (engine/leaderboard.ts, GameCtx.leaderboard): cached, never throws. */
+export interface Leaderboard {
+  /** False when the page gave no board: the game then shows no board and asks no name. */
+  readonly available: boolean
+  /** 'ok' once fetched, 'offline' after a failed fetch, 'loading' on the first fetch, 'idle' before any. */
+  readonly state: 'idle' | 'loading' | 'ok' | 'offline'
+  /** The last fetched entries of a board, best first; [] until fetched. */
+  entries(scope: LeaderScope): readonly LeaderEntry[]
+  /** Fetch both boards when the cache is older than maxAgeMs (default 60 s), sending any queued scores first. Returns at once. */
+  refresh(maxAgeMs?: number): void
+  /** Would this score make either board? True when the boards are unknown (offline) and the score is above 0; false with no board. */
+  qualifies(score: number): boolean
+  /** The rank the score would take on each board now, null when it would not make it or the board is unknown. */
+  rankFor(score: number): { week: number | null; all: number | null }
+  /** Post a run. Never rejects. */
+  submit(run: RunResult): Promise<SubmitOutcome>
+  /** The name last typed on this device ('' none). Setting it remembers it. */
+  lastName: string
+  /**
+   * The id of the score posted last from this page, for ten minutes (to highlight "you"). Only
+   * the last: on the break room's one PC every score of the day is posted from the same page.
+   */
+  readonly mine: ReadonlySet<string>
+  /** Scores waiting on this device to be sent (every tab of the game on it shares them). */
+  readonly queued: number
+  /** Bumps whenever entries, state or queued change (cheap redraw check). */
+  readonly version: number
 }
 
 export interface GameCtx {
@@ -310,6 +418,8 @@ export interface GameCtx {
   readonly sprites: Sprites
   readonly save: SaveApi
   readonly session: Session
+  /** The company leaderboard (available false when the page gave none). */
+  readonly leaderboard: Leaderboard
   /** Ticks since the game started. */
   readonly tick: number
   /** Dev page only: extra overlays and cheats. */

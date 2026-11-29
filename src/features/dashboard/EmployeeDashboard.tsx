@@ -15,6 +15,7 @@ import { isNativeShell } from '@/lib/nativeBridge'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { WeatherOutlook } from '@/components/data/WeatherOutlook'
+import { MaxxDashboardCard } from '@/features/dashboard/MaxxLeaderboardCard'
 import {
   breaks as breaksQ,
   currentlyWorking,
@@ -249,6 +250,9 @@ export default function EmployeeDashboard() {
           )}
         </section>
       </div>
+
+      {/* Only with a super admin grant of the game: employees don't have it otherwise. */}
+      <MaxxDashboardCard />
 
       <div className="flex flex-wrap gap-2">
         <Link to="/app/schedule"><Button variant="secondary" size="sm">My schedule</Button></Link>

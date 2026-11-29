@@ -16,7 +16,15 @@
 //   replay   the level tools' solver run on the sandbox, replayed in the page to the same world hash
 //   campaign the whole game from a fresh save through the real scenes: NEW GAME, each level's
 //            stored solver run played in the play scene in map order (MW03 by its secret exit,
-//            Rival Row), the save, tally and map after each, MW08 to the ending
+//            Rival Row), the save, tally and map after each, MW08 to the ending and its name entry
+//   board    the company leaderboard on the dev page's fake board: every place a run is offered,
+//            the name entry on the keyboard, a pad and the mouse, skip, refused names, no
+//            connection and the later send, the title's attract pages, LEADERBOARD, and lb=off;
+//            and the shared PC's cases: A, A saving nothing under the last name, an entry left
+//            alone, Enter after the arrows, too many posts in a row, START on an attract board
+//
+// play, title and map run with lb=off (no board: the game as it was before it had one); the
+// board's own check covers what a board changes there.
 //
 // --list prints the checks. Pictures, report.txt and the check's whole output (log.txt) land in
 // <folder>/<check> (default: a folder in the system's temp directory, printed at the end), with
@@ -56,12 +64,13 @@ const CHECKS = {
   seams: viaShot('seams', 'scene=sandbox&manual=1&fresh=1'),
   audio: viaShot('audio', 'scene=title&fresh=1'),
   unlock: [path.join(HERE, 'checks', 'unlock.mjs'), '--port', port, '--out', path.join(out, 'unlock')],
-  play: viaShot('play', 'scene=play&level=sandbox&manual=1&fresh=1'),
-  title: viaShot('title', 'scene=title&manual=1&fresh=1&user=titlecheck'),
-  map: viaShot('map', 'scene=map&manual=1&fresh=1'),
+  play: viaShot('play', 'scene=play&level=sandbox&manual=1&fresh=1&lb=off'),
+  title: viaShot('title', 'scene=title&manual=1&fresh=1&user=titlecheck&lb=off'),
+  map: viaShot('map', 'scene=map&manual=1&fresh=1&lb=off'),
   render: viaShot('render', 'scene=viewer&level=dev-render&manual=1&fresh=1'),
   replay: viaShot('replay', 'scene=viewer&level=sandbox&manual=1&fresh=1&params=' + encodeURIComponent('{"seed":49734321}'), ['1280', '900']),
-  campaign: viaShot('campaign', 'scene=title&manual=1&fresh=1&user=campaign'),
+  campaign: viaShot('campaign', 'scene=title&manual=1&fresh=1&user=campaign&lbfresh=1'),
+  board: viaShot('board', 'scene=title&manual=1&fresh=1&lbfresh=1&user=boardcheck'),
 }
 // Checks run only when named with --only (none at present).
 const OPT_IN = new Set([])

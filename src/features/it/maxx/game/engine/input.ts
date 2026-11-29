@@ -37,6 +37,25 @@ export interface ShellInput extends InputApi {
   readonly rumbleEnabled: boolean
   /** Also takes 'move' for the whole D-pad / arrow cluster. */
   glyph(action: Action | 'move'): GlyphId
+  /**
+   * Text mode, for typing a name. While it is on, a key that types a character (letters, digits,
+   * space, punctuation) types it and is no game action and no system key: A D W S Z X K J P
+   * type, M does not mute, F does not go fullscreen, Space does not jump. Backspace types '\b'
+   * and is not cancel. Enter, Escape and the arrows keep their actions; Enter also types '\n'
+   * and Escape '\x1b', so a field can tell Escape from Backspace. Ctrl, Meta and Alt
+   * combinations stay the browser's and the app's. A key held from before it went on types
+   * nothing, even when it repeats. The shell switches it off on every scene change.
+   */
+  setTextMode(on: boolean): void
+  readonly textMode: boolean
+  /** What was typed between the last two polls, upper case (with '\b', '\n', '\x1b' for those keys). '' outside text mode. */
+  readonly typed: string
+  /** A finger, mouse or pen went down on the game's picture at (x, y), in game pixels (0..640, 0..360). */
+  tapAt(x: number, y: number): void
+  /** The tap of the last poll, null for none. */
+  readonly tap: { readonly x: number; readonly y: number } | null
+  /** LB (-1) or RB (1) went down on the last poll, on the controller in use; 0 otherwise. RB is also spray. */
+  readonly shoulder: -1 | 0 | 1
 }
 
 /** Menus: a held direction repeats after this many ticks, then at this interval. */
@@ -80,6 +99,13 @@ const KEYS: Record<string, readonly Action[]> = {
 }
 
 const SYSTEM_KEYS: Record<string, SystemKey> = { KeyF: 'fullscreen', KeyM: 'mute' }
+
+// Text mode: the keys that keep their actions (everything else that types, types). Backspace
+// types instead: as cancel it would back out of the field it is deleting in.
+const TEXT_ACTIONS = new Set(['Enter', 'NumpadEnter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'])
+const TEXT_KEYS: Record<string, string> = { Backspace: '\b', Enter: '\n', NumpadEnter: '\n', Escape: '\x1b' }
+/** Most a field is given between two polls: a held key repeats far slower than this. */
+const TYPED_MAX = 16
 
 // Standard mapping (what Chrome and Edge give an Xbox controller).
 const PAD_BUTTONS: ReadonlyArray<readonly [number, readonly Action[]]> = [
@@ -192,10 +218,14 @@ interface PadMem {
   trigger: boolean
   x: number
   y: number
+  /** The bumpers, for screens with two pages (the leaderboard): down now, and which went down on this read. */
+  lb: boolean
+  rb: boolean
+  shoulder: -1 | 0 | 1
 }
 
 function newPadMem(id: string, live: boolean): PadMem {
-  return { id, live, downCount: 0, buttons: blank(), all: blank(), left: false, right: false, up: false, down: false, trigger: false, x: 0, y: 0 }
+  return { id, live, downCount: 0, buttons: blank(), all: blank(), left: false, right: false, up: false, down: false, trigger: false, x: 0, y: 0, lb: false, rb: false, shoulder: 0 }
 }
 
 function padLabel(id: string): string {
@@ -280,6 +310,11 @@ function readPad(p: Gamepad, m: PadMem): boolean {
     }
     m.live = true
   }
+  const lb = down(4)
+  const rb = down(5)
+  m.shoulder = lb && !m.lb ? -1 : rb && !m.rb ? 1 : 0
+  m.lb = lb
+  m.rb = rb
   let downCount = 0
   for (const b of p.buttons) if (b && (b.pressed || b.value > 0.5)) downCount++
   let touched = downCount > m.downCount
@@ -313,6 +348,14 @@ export function createInput(opts: InputOpts = {}): ShellInput {
   let destroyed = false
   let last: InputFrame = { held: blank(), pressed: blank(), released: blank(), repeat: blank(), axisX: 0, axisY: 0, device }
   let told = ''
+  let textMode = false
+  // Keys that went down while text mode was on: only they may repeat into the field.
+  const textDown = new Set<string>()
+  let typing = ''
+  let typedNow = ''
+  let tapping: { x: number; y: number } | null = null
+  let tapNow: { x: number; y: number } | null = null
+  let shoulderNow: -1 | 0 | 1 = 0
 
   const tellStatus = () => {
     const sig = `${device}|${connected}|${padName}`
@@ -335,6 +378,7 @@ export function createInput(opts: InputOpts = {}): ShellInput {
     // Tab is held only while the game has focus. From the page around it (the body after a click
     // on the app's top bar) it moves through the page as it does everywhere else in the app.
     if (e.code === 'Tab' && !onGame(target)) return
+    if (textMode && !typeKey(e)) return
     const sys = SYSTEM_KEYS[e.code]
     if (sys) {
       e.preventDefault()
@@ -354,8 +398,31 @@ export function createInput(opts: InputOpts = {}): ShellInput {
     used('keyboard')
     tellStatus()
   }
+  /**
+   * Text mode's half of a key press: types what the key types. True when the key should go on to
+   * act as well (Enter, Escape, the arrows, Tab); false when typing was all it did, or nothing.
+   */
+  function typeKey(e: KeyboardEvent): boolean {
+    const special = Object.prototype.hasOwnProperty.call(TEXT_KEYS, e.code) ? TEXT_KEYS[e.code] : ''
+    const key = typeof e.key === 'string' ? e.key : ''
+    // One character (an emoji is two UTF-16 units), never a control character.
+    const ch = special || ([...key].length === 1 && key.charCodeAt(0) >= 32 ? key : '')
+    const acts = TEXT_ACTIONS.has(e.code)
+    if (!ch) return acts
+    e.preventDefault()
+    // Held from before text mode came on (the jump button of the level just lost): it types nothing.
+    if (e.repeat && !textDown.has(e.code)) return false
+    textDown.add(e.code)
+    // Enter and Escape type once per press; letters and Backspace repeat as they do in any field.
+    if (!(e.repeat && acts) && typing.length < TYPED_MAX) typing += special || ch.toUpperCase()
+    used('keyboard')
+    tellStatus()
+    return acts
+  }
+
   const onKeyUp = (e: KeyboardEvent) => {
     keys.delete(e.code)
+    textDown.delete(e.code)
     // With both Shift keys down, only one of them sends its release.
     if (!e.shiftKey) {
       keys.delete('ShiftLeft')
@@ -367,6 +434,9 @@ export function createInput(opts: InputOpts = {}): ShellInput {
 
   const clear = () => {
     keys.clear()
+    textDown.clear()
+    typing = ''
+    tapping = null
     for (const a of ACTIONS) {
       touch[a] = false
       latch[a] = false
@@ -479,6 +549,11 @@ export function createInput(opts: InputOpts = {}): ShellInput {
       const forced = injected
       latch = blank()
       injected = blank()
+      typedNow = textMode ? typing : ''
+      typing = ''
+      tapNow = tapping
+      tapping = null
+      shoulderNow = pad ? pad.shoulder : 0
 
       const pressed = blank()
       const released = blank()
@@ -565,6 +640,29 @@ export function createInput(opts: InputOpts = {}): ShellInput {
     },
     inject(action) {
       injected[action] = true
+    },
+    setTextMode(on) {
+      if (textMode === !!on) return
+      textMode = !!on
+      textDown.clear()
+      typing = ''
+      typedNow = ''
+    },
+    get textMode() {
+      return textMode
+    },
+    get typed() {
+      return typedNow
+    },
+    tapAt(x, y) {
+      if (destroyed || !Number.isFinite(x) || !Number.isFinite(y)) return
+      tapping = { x, y }
+    },
+    get tap() {
+      return tapNow
+    },
+    get shoulder() {
+      return shoulderNow
     },
     hold(actions, axis) {
       script = actions.filter((a) => (ACTIONS as readonly string[]).includes(a))

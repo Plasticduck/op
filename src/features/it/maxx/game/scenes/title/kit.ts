@@ -1,6 +1,7 @@
 // Small helpers shared by the title, options, how to play, game over and ending screens.
-import { VIEW_H, VIEW_W } from '../../contract'
-import type { InputDevice, InputFrame, SaveApi, SaveData } from '../../contract'
+import { ACTIONS, VIEW_H, VIEW_W } from '../../contract'
+import type { GameCtx, InputDevice, InputFrame, SaveApi, SaveData } from '../../contract'
+import type { ShellInput } from '../../engine/input'
 import { drawText } from '../../engine/text'
 import type { TextStyle } from '../../engine/text'
 import { PAL } from '../../engine/ui'
@@ -86,6 +87,16 @@ export function finalNumbers(save: SaveApi): FinalNumbers {
 export function anyPress(input: InputFrame): boolean {
   const p = input.pressed
   return p.confirm || p.cancel || p.jump || p.spray || p.pause || p.left || p.right || p.up || p.down
+}
+
+/**
+ * Anybody there? A button or direction down (held counts, not just pressed), a key typed, a tap.
+ * The clocks that send an untouched screen on by itself start over on it.
+ */
+export function anyInput(game: GameCtx, input: InputFrame): boolean {
+  for (const a of ACTIONS) if (input.held[a]) return true
+  const shell = game.input as Partial<ShellInput>
+  return !!shell.typed || !!shell.tap
 }
 
 /** Repeatable noise for cosmetics, so a screenshot of a given tick is always the same picture. */

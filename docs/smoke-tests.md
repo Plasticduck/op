@@ -39,6 +39,7 @@ Run `npm run dev` and work through these.
 
 ## IT
 - [ ] IT → Super Mighty Maxx → title plays music after a click or key → press A on an Xbox pad → map → MW01 → run, jump, wash the first car → pause (Menu) → quit to map. Leave the page and come back: progress kept, no sound left playing.
+- [ ] Super Mighty Maxx leaderboard → play MW01, then on the map press B → END RUN → type a name on the letter grid (pad) or keyboard → OK → SAVED! with its rank → the title's idle loop shows it under TOP 10 THIS WEEK → the header's Leaderboard (trophy) lists it → the Dashboard's Super Mighty Maxx top 5 card shows it (live, no reload). As an Admin, remove it in the Leaderboard panel: the card drops it.
 
 ## Key-gated (after secrets are set)
 - [ ] AI Insights → Refresh → ≥1 card per category (needs `ANTHROPIC_API_KEY`).

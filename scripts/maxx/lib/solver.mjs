@@ -2012,7 +2012,7 @@ export function createSolver(sim, contract, level, options = {}) {
    *   a failure: { kind, at, goal, move, why, tried }), replay (REPLAY_FORMAT), stats, notes.
    */
   function solve() {
-    const session = { lives: 3, score: 0, coins: 0, pips: 3, turbo: false }
+    const session = { lives: 3, score: 0, coins: 0, pips: 3, turbo: false, reached: '', finished: false, playTicks: 0 }
     const replay = { format: REPLAY_FORMAT, level: level.id, seed: opt.seed ?? null, options: { exit: exitWanted, tokens: !!opt.tokens, spotless: !!opt.spotless, allowTight: !!opt.allowTight }, attempts: [], result: null }
     const result = { ok: false, level: level.id, name: level.name, exit: null, status: null, ticks: 0, clock: level.time, timeLeft: 0, hits: 0, livesLost: 0, carsWashed: 0, carsTotal: 0, tokens: [false, false, false], score: 0, struggles, failure: null, replay, stats, notes: planNotes, unreachable }
     // Targets the map cannot reach at all.

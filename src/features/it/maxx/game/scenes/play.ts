@@ -18,6 +18,10 @@
 // keeps it. The tally comes down once the fanfare ('clear' or 'secret') has finished, so its
 // counting is heard on its own; confirm after the walk brings it sooner.
 //
+// It also keeps the run's record for the leaderboard in the session: `reached` (the furthest
+// level entered, noteReached), `finished` (MW08 cleared in this run) and `playTicks` (ticks of
+// play, pauses not counted). RESTART and EXIT TO MAP undo the visit's points, never those.
+//
 // Params: `level` (a level id; an id with no level behind it goes straight back to the map),
 // `card: false` (no level card). On the dev page only: `area`, `col`, `row` start Maxx
 // there, `boxes: true` shows collision boxes, `readout: false` hides the fps line.
@@ -47,7 +51,7 @@ import { CARD_MIN_TICKS, CARD_TICKS, RETRY_CARD_TICKS, createVersus, drawLevelCa
 import { COVER, drawIris, drawShade, irisFar } from './play/cover'
 import { createPauseMenu } from './play/pause'
 import type { PauseMenu, PauseScreen } from './play/pause'
-import { LAST_LEVEL_ID, RIVALS_ID, findsHiddenRoad, noteRivals, noteScore, recordOf, writeClear } from './play/record'
+import { LAST_LEVEL_ID, RIVALS_ID, findsHiddenRoad, noteReached, noteRivals, noteScore, recordOf, writeClear } from './play/record'
 import { createTally } from './play/tally'
 import type { TallyData, TallyStage } from './play/tally'
 
@@ -185,7 +189,7 @@ export function createPlayScene(): PlayScene {
   // not also spray for as long as it is held. Spray stays off until the button is let go.
   let sprayHeldOver = false
   const unsprayed: InputFrame = { held: noActions(), pressed: noActions(), released: noActions(), repeat: noActions(), axisX: 0, axisY: 0, device: 'keyboard' }
-  let entry: Session = { lives: 0, score: 0, coins: 0, pips: 0, turbo: false }
+  let entry: Session = { lives: 0, score: 0, coins: 0, pips: 0, turbo: false, reached: '', finished: false, playTicks: 0 }
   let devStart: WorldOpts['checkpoint'] = null
   let boxes = false
   let readout = false
@@ -278,13 +282,18 @@ export function createPlayScene(): PlayScene {
 
   /**
    * RESTART LEVEL and EXIT TO MAP undo the visit: its points, coins and power-ups go, and so
-   * do lives it won, but not lives it lost (or quitting would be a way to win them back).
+   * do lives it won, but not lives it lost (or quitting would be a way to win them back). The
+   * run's own record stays: the level was entered, and the time was played.
    */
   function undoVisit(game: GameCtx): void {
     const s = game.session
     const lives = Math.min(entry.lives, s.lives)
+    const { reached, finished, playTicks } = s
     Object.assign(s, entry)
     s.lives = lives
+    s.reached = reached
+    s.finished = finished
+    s.playTicks = playTicks
   }
 
   function restart(game: GameCtx): void {
@@ -393,6 +402,8 @@ export function createPlayScene(): PlayScene {
     const exit = w.exit ?? 'goal'
     // Read before writeClear sets it: going back to MW08 for its tokens must not mean the whole ending again.
     firstFinish = w.level.id === LAST_LEVEL_ID && !game.save.data.finished
+    // The run beat the game (the leaderboard's trophy), the first time or a replay.
+    if (w.level.id === LAST_LEVEL_ID) s.finished = true
     const news = writeClear(game.save, {
       levelId: w.level.id,
       exit,
@@ -555,6 +566,9 @@ export function createPlayScene(): PlayScene {
         return
       }
       if (!(game.session.lives > 0)) game.resetSession()
+      noteReached(game.session, level.id)
+      // Fresh boards by the time this run ends, so its rank is right when it is offered.
+      game.leaderboard.refresh()
       entry = { ...game.session }
       visitTicks = 0
       tick = 0
@@ -633,6 +647,8 @@ export function createPlayScene(): PlayScene {
         case 'run':
           phaseT++
           run(game, input, w)
+          // The run's time on the board: the level being played, never a pause.
+          if (!paused) game.session.playTicks++
           break
         case 'close':
           renderer?.update(w)

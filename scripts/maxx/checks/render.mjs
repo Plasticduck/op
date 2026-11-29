@@ -457,7 +457,7 @@ export default async ({ page, maxx, outDir }) => {
       }
       return { held: h, pressed: p, released: r, repeat: p, axisX: h.right ? 1 : h.left ? -1 : 0, axisY: 0, device: 'keyboard' }
     }
-    const session = () => ({ lives: 3, score: 0, coins: 0, pips: 3, turbo: false })
+    const session = () => ({ lives: 3, score: 0, coins: 0, pips: 3, turbo: false, reached: '', finished: false, playTicks: 0 })
     const play = () => {
       const w = sim.createWorld(level, { session: session(), seed: 7 })
       const start = w.entities.filter((e) => e.kind === 'decor').map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h, z: e.z, harmful: e.harmful, solid: e.solid, gravity: e.gravity, collides: e.collides }))

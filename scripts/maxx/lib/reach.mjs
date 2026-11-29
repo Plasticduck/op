@@ -423,7 +423,7 @@ export function describeMacro(m) {
 
 /** Build a World for the level with every area's entities made, exactly as entering each would (sim.buildArea). */
 export function buildWorld(sim, level, worldOpts = {}) {
-  const w = sim.createWorld(level, { session: { lives: 3, score: 0, coins: 0, pips: 3, turbo: false }, seed: 1, ...worldOpts })
+  const w = sim.createWorld(level, { session: { lives: 3, score: 0, coins: 0, pips: 3, turbo: false, reached: '', finished: false, playTicks: 0 }, seed: 1, ...worldOpts })
   for (const def of level.areas) if (w.areas[def.id]) sim.buildArea(w, def.id)
   return w
 }

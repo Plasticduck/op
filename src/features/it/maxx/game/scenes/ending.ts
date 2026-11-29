@@ -8,11 +8,22 @@
 // save.finished is set (and committed) on the way in. Confirm moves each part along; each
 // part also moves on by itself.
 //
+// Beating the game ends the run: THE END shows its score, and leaving it offers that score to
+// the company leaderboard (the name entry over the night sky) when it makes the board, or says
+// where the board starts when it does not. Then a fresh run, and the title. Left with a press,
+// the entry comes up a moment after it (a player tapping through the credits keeps tapping);
+// left alone, by itself, and an entry nobody answers closes by itself, so an idle PC still
+// gets back to the title.
+//
 // For checks the scene object exposes `phase` ('thanks' | 'numbers' | 'credits' | 'card' |
-// 'end') and `card` ('rumour' | 'champion' | '').
+// 'end'), `card` ('rumour' | 'champion' | '') and `entry` (the name entry).
 import { VIEW_H, VIEW_W } from '../contract'
 import type { GameCtx, Scene } from '../contract'
 import { PAL, counter, panel } from '../engine/ui'
+import { ENTRY_GAP, createNameEntry } from './shared/nameEntry'
+import type { NameEntry } from './shared/nameEntry'
+import { markOffered, notOnBoard, runToOffer } from './shared/offer'
+import { score7 } from './shared/board'
 import { BOB_LIFT, CAR_KINDS, carBox, drawCar, pose } from './title/cars'
 import { bounce, dim, finalNumbers, noise, say } from './title/kit'
 
@@ -22,6 +33,7 @@ type Card = 'rumour' | 'champion' | ''
 export interface EndingScene extends Scene {
   readonly phase: Phase
   readonly card: Card
+  readonly entry: NameEntry
 }
 
 const HORIZON = 236
@@ -80,6 +92,11 @@ export function createEndingScene(): EndingScene {
   let win: string[] = []
   let gone = false
   let nextHonk = 150
+  const entry = createNameEntry()
+  let offering = false
+  /** THE END's account of the run: its score, and where the board starts when it missed it. */
+  let runLine = ''
+  let notOn: readonly [string, string] | null = null
   /** The car honking now (its number in the parade), and for how much longer. */
   let honkCar = -1
   let honkT = 0
@@ -99,8 +116,22 @@ export function createEndingScene(): EndingScene {
     go(card ? 'card' : 'end')
   }
 
-  function finish(game: GameCtx): void {
+  /** THE END is left (`pressed`: by a press, not by itself): the run's score to the board first, if it makes it. */
+  function finish(game: GameCtx, pressed: boolean): void {
+    const run = runToOffer(game)
+    if (run && game.leaderboard.qualifies(run.score)) {
+      markOffered(game)
+      entry.open(game, run, { delay: pressed ? ENTRY_GAP : 0 })
+      offering = true
+      return
+    }
+    done(game)
+  }
+
+  /** The run is over: a fresh one, and the title. */
+  function done(game: GameCtx): void {
     gone = true
+    game.resetSession()
     game.go('title', {}, 'fade')
   }
 
@@ -201,6 +232,7 @@ export function createEndingScene(): EndingScene {
     get card() {
       return card
     },
+    entry,
     enter(game) {
       const data = game.save.data
       data.finished = true
@@ -242,12 +274,20 @@ export function createEndingScene(): EndingScene {
       ]
       creditY = HORIZON
       go('thanks')
+      game.leaderboard.refresh(15_000)
     },
     update(game, input) {
       t++
       phaseT++
       if (!win.length) win = game.sprites.anim('maxx', 'win')
       if (gone) return
+      if (offering) {
+        if (!entry.update(game, input)) {
+          offering = false
+          done(game)
+        }
+        return
+      }
       const press = input.pressed.confirm && phaseT >= MIN_T
 
       for (let i = 0; i < confetti.length; i += 5) {
@@ -283,9 +323,14 @@ export function createEndingScene(): EndingScene {
         if (creditY < -credits.length * CREDIT_PITCH - 10) nextAfterCredits()
       } else if (phase === 'card') {
         if (phaseT >= CARD_TICKS || press) go('end')
+      } else if (phaseT === 1) {
+        // THE END: what the run scored, and whether it made the board, as the card comes up.
+        const run = runToOffer(game)
+        runLine = run ? 'YOUR SCORE ' + score7(run.score) : ''
+        notOn = run && !game.leaderboard.qualifies(run.score) ? notOnBoard(game.leaderboard) : null
       } else if (phaseT >= END_TICKS || press) {
         game.audio.sfx('menuSelect')
-        finish(game)
+        finish(game, press)
       }
     },
     render(game, g) {
@@ -347,10 +392,24 @@ export function createEndingScene(): EndingScene {
         }
         say(g, '{confirm} NEXT', 506, 250, 1, PAL.grey[4], 'right')
       } else if (phase === 'end') {
-        say(g, 'THE END', cx, 70, 5, PAL.yellow[2], 'center', PAL.red[1], PAL.navy)
-        say(g, 'A MIGHTY WASH PRODUCTION', cx, 128, 1, PAL.white, 'center', undefined, PAL.navy)
-        if (phaseT > 60 && phaseT % 50 < 32) say(g, 'PRESS START', cx, 160, 2, PAL.white, 'center', PAL.navy, PAL.navy)
+        // The run's score goes under THE END, all of it a little higher, clear of the parade.
+        const up = runLine ? 30 : 0
+        say(g, 'THE END', cx, 70 - up, 5, PAL.yellow[2], 'center', PAL.red[1], PAL.navy)
+        say(g, 'A MIGHTY WASH PRODUCTION', cx, 128 - up, 1, PAL.white, 'center', undefined, PAL.navy)
+        if (runLine) say(g, runLine, cx, 118, 2, PAL.yellow[2], 'center', PAL.navy, PAL.navy)
+        if (notOn) {
+          say(g, notOn[0], cx, 140, 1, PAL.white, 'center', undefined, PAL.navy)
+          say(g, notOn[1], cx, 152, 1, PAL.white, 'center', undefined, PAL.navy)
+        }
+        if (phaseT > 60 && phaseT % 50 < 32 && !offering) say(g, 'PRESS START', cx, runLine ? 170 : 160, 2, PAL.white, 'center', PAL.navy, PAL.navy)
       }
+      if (offering && entry.shown) {
+        dim(g)
+        entry.draw(game, g)
+      }
+    },
+    exit(game) {
+      entry.close(game)
     },
   }
   return scene

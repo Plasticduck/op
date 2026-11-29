@@ -15,6 +15,10 @@
 //        shut ('locked', CLEAR MW03 FIRST). Confirm plays the site (COMING SOON while its
 //        level is not built); cancel goes back to the title. Back from a clear, neither counts
 //        until the player has stopped pressing for half a second (ARRIVE_CALM).
+// ask    with a company leaderboard on the page and a run with a score, cancel asks first:
+//        KEEP PLAYING, END RUN (the break is over: the score goes to the board, a fresh run,
+//        the title) or TITLE SCREEN (the run waits for CONTINUE). The bar says {cancel} END RUN.
+// offer  the name entry for that run (or the word that it did not make the board), then the title.
 // walk   along the road's own bends, then a hop on arrival. Confirm in the last moments of a
 //        walk is kept and acted on when he gets there.
 //
@@ -25,8 +29,9 @@
 // look at this save).
 import { VIEW_H, VIEW_W } from '../contract'
 import type { GameCtx, InputFrame, Scene, SceneParams } from '../contract'
-import { drawText } from '../engine/text'
-import { PAL } from '../engine/ui'
+import { drawText, measureText } from '../engine/text'
+import { PAL, createMenu, panel } from '../engine/ui'
+import type { Menu, MenuDrawOpts } from '../engine/ui'
 import { levelById } from '../levels'
 import { LEVEL_META, RIVALS_META } from '../levels/meta'
 import { DynList, createAmbient } from './map/ambient'
@@ -37,9 +42,13 @@ import { pointAt, readLayout } from './map/layout'
 import type { Anim, MapLayout, MapRoad, RoadEnd } from './map/layout'
 import { HQ, RIVALS, RIVAL_COUNT, forgetSeen, has, lastNode, noteNode, noteShown, reach, recordOf, rivalsBeaten, siteState, takeNews, tokenTotals } from './map/progress'
 import type { Reach, RoadNews } from './map/progress'
-import { FOR_SOUND } from './title/kit'
+import { ENTRY_GAP, createNameEntry } from './shared/nameEntry'
+import type { EntryView, NameEntry } from './shared/nameEntry'
+import { markOffered, runToOffer } from './shared/offer'
+import { score7 } from './shared/board'
+import { FOR_SOUND, dim, say as sayText } from './title/kit'
 
-export type MapPhase = 'show' | 'idle' | 'walk' | 'leave'
+export type MapPhase = 'show' | 'idle' | 'walk' | 'ask' | 'offer' | 'leave'
 
 export interface MapState {
   phase: MapPhase
@@ -67,9 +76,13 @@ export interface MapState {
   crown: boolean
   /** The bar's big line and its prompt line, as drawn, and its token pips (null: none shown). */
   bar: { sign: string; name: string; prompt: string; extra: string; tokens: boolean[] | null }
+  /** The question cancel asks (phase 'ask'): its rows and the one under the cursor. */
+  ask: { labels: string[]; index: number }
+  /** The name entry's view in phase 'offer', '' otherwise. */
+  entry: EntryView
 }
 
-export type MapScene = Scene & { state(): MapState; forget(): void }
+export type MapScene = Scene & { state(): MapState; forget(): void; readonly entry: NameEntry }
 
 const SIGNS: Record<string, string> = { [HQ]: 'HQ', [RIVALS]: RIVALS_META.site }
 const NAMES: Record<string, string> = { [HQ]: 'MIGHTY WASH HQ', [RIVALS]: RIVALS_META.name }
@@ -108,6 +121,15 @@ const ARRIVE_CALM = 30
 const ARRIVE_MAX = 120
 /** The note that the browser is holding the sound back stays up a little longer than the rest. */
 const SOUND_NOTE_TICKS = 200
+
+/** The question on cancel, when the run has a score for the board. KEEP PLAYING under the cursor. */
+const ASK_ROWS = ['KEEP PLAYING', 'END RUN', 'TITLE SCREEN'] as const
+const ASK_SAYS = ['BACK TO THE MAP.', 'SAVE YOUR SCORE AND LET THE NEXT PLAYER GO.', 'THE RUN WAITS FOR YOU. CONTINUE PICKS IT UP.'] as const
+const ASK_W = 344
+const ASK_H = 184
+const ASK_X = (VIEW_W - ASK_W) >> 1
+const ASK_Y = 64
+const ASK_LOOK: MenuDrawOpts = { scale: 2, rowHeight: 13, color: PAL.white, selectedColor: PAL.yellow[2], shadow: PAL.outline }
 
 type EvKind = 'road' | 'rival' | 'crown'
 interface Ev {
@@ -200,6 +222,9 @@ export function createMapScene(): MapScene {
   const badges: Record<string, Badge> = {}
   const bar: BarInfo = { sign: '', name: '', line: '', tokens: null, spotless: false, extra: '', lives: '', score: '', gold: '', prompt: '' }
   let barKey = ''
+  const entry = createNameEntry()
+  let ask: Menu | null = null
+  let askScore = ''
 
   const save = () => game!.save
 
@@ -459,6 +484,59 @@ export function createMapScene(): MapScene {
     g.go('play', { level: node }, 'iris')
   }
 
+  /* Ending the run here (the company leaderboard) */
+
+  /** Cancel with a run worth a place on the board: what now? KEEP PLAYING under the cursor. */
+  function askToLeave(g: GameCtx): void {
+    ask ??= createMenu({
+      audio: g.audio,
+      wrap: false,
+      items: [
+        { label: ASK_ROWS[0], onSelect: () => void (phase = 'idle') },
+        { label: ASK_ROWS[1], onSelect: () => endRun(g) },
+        { label: ASK_ROWS[2], onSelect: () => toTitle(g) },
+      ],
+      onCancel: () => void (phase = 'idle'),
+    })
+    askScore = score7(g.session.score)
+    ask.reset(0)
+    noteT = 0
+    phase = 'ask'
+    g.audio.sfx('pause')
+  }
+
+  function toTitle(g: GameCtx): void {
+    phase = 'leave'
+    g.go('title', {}, 'fade')
+  }
+
+  /** The break is over: the run's score to the board (or a kind word that it missed it), then the title. */
+  function endRun(g: GameCtx): void {
+    const run = runToOffer(g)
+    if (!run) return toTitle(g)
+    markOffered(g)
+    // Chosen with a press: the field comes up a moment later, clear of the press after it.
+    if (g.leaderboard.qualifies(run.score)) entry.open(g, run, { delay: ENTRY_GAP })
+    else entry.notice(g, run)
+    phase = 'offer'
+  }
+
+  function drawAsk(c: CanvasRenderingContext2D): void {
+    const m = ask!
+    const cx = VIEW_W >> 1
+    dim(c, 0.45)
+    panel(c, ASK_X, ASK_Y, ASK_W, ASK_H, 'dialog')
+    const lw = measureText('THIS RUN', 2)
+    const left = cx - ((lw + 12 + measureText(askScore, 2)) >> 1)
+    sayText(c, 'THIS RUN', left, ASK_Y + 14, 2, PAL.white, 'left', PAL.outline)
+    sayText(c, askScore, left + lw + 12, ASK_Y + 14, 2, PAL.yellow[2], 'left', PAL.outline)
+    c.fillStyle = PAL.brandBlue
+    c.fillRect(ASK_X + 16, ASK_Y + 40, ASK_W - 32, 1)
+    m.draw(c, ASK_X + 66, ASK_Y + 54, ASK_LOOK)
+    sayText(c, ASK_SAYS[m.index] ?? '', cx, ASK_Y + 136, 1, PAL.blue[4])
+    sayText(c, '{confirm} CHOOSE    {cancel} BACK', cx, ASK_Y + ASK_H - 22, 1, PAL.blue[3])
+  }
+
   /* The status bar */
 
   function refreshBar(): void {
@@ -468,7 +546,8 @@ export function createMapScene(): MapScene {
     const rec = recordOf(s, here)
     const { got, of } = tokenTotals(s)
     const beaten = rivalsBeaten(s)
-    const key = `${here}|${g.session.lives}|${g.session.score}|${got}|${rec?.bestScore}|${rec?.tokens.join()}|${rec?.spotless}|${beaten}|${s.data.champion}|${g.input.device}`
+    const ending = !!runToOffer(g)
+    const key = `${here}|${g.session.lives}|${g.session.score}|${got}|${rec?.bestScore}|${rec?.tokens.join()}|${rec?.spotless}|${beaten}|${s.data.champion}|${g.input.device}|${ending}`
     if (key === barKey) return
     barKey = key
     const playable = here !== HQ && !!levelById(here)
@@ -484,7 +563,9 @@ export function createMapScene(): MapScene {
     bar.score = scoreText(g.session.score)
     bar.gold = `${String(got).padStart(2, '0')}/${of}`
     // HQ is where a new game starts, and nothing else says how to get going from there.
-    bar.prompt = playable ? '{confirm} PLAY  {cancel} TITLE' : here === HQ ? '{move} WALK  {cancel} TITLE' : '{cancel} TITLE'
+    // With a run to put on the company board, cancel is how it ends: the bar says so.
+    const back = ending ? '{cancel} END RUN' : '{cancel} TITLE'
+    bar.prompt = playable ? '{confirm} PLAY  ' + back : here === HQ ? '{move} WALK  ' + back : back
     for (const id of siteIds) {
       const b = badges[id]
       b.state = siteState(s, id, open.sites)
@@ -636,6 +717,7 @@ export function createMapScene(): MapScene {
   const anyDir = (a: InputFrame['held']): boolean => a.left || a.right || a.up || a.down
 
   const scene: MapScene = {
+    entry,
     enter(g, params: SceneParams) {
       game = g
       t = 0
@@ -779,6 +861,19 @@ export function createMapScene(): MapScene {
       const confirmed = !calming && input.pressed.confirm
       const cancelled = !calming && input.pressed.cancel
 
+      if (phase === 'ask') {
+        ask!.update(input)
+        return
+      }
+      if (phase === 'offer') {
+        // Saved, kept for later, skipped or told: the run is over either way.
+        if (!entry.update(g, input)) {
+          g.resetSession()
+          toTitle(g)
+        }
+        return
+      }
+
       if (phase === 'show') {
         if (confirmed) finishShow()
         else stepShow()
@@ -790,6 +885,7 @@ export function createMapScene(): MapScene {
       }
       if (phase !== 'idle') return
       if (cancelled) {
+        if (runToOffer(g)) return askToLeave(g)
         g.audio.sfx('menuBack')
         phase = 'leave'
         g.go('title', {}, 'fade')
@@ -835,9 +931,15 @@ export function createMapScene(): MapScene {
       drawWorld(ctx)
       // The bar is opaque: it covers whatever hangs over the map's bottom edge.
       drawBar(ctx, g, bar, t)
+      if (phase === 'ask' && ask) drawAsk(ctx)
+      else if (phase === 'offer' && entry.shown) {
+        dim(ctx)
+        entry.draw(g, ctx)
+      }
     },
 
-    exit() {
+    exit(g) {
+      entry.close(g)
       game = null
     },
 
@@ -861,6 +963,8 @@ export function createMapScene(): MapScene {
         beatenShown,
         crown: crownShown,
         bar: { sign: bar.sign, name: bar.name, prompt: bar.prompt, extra: bar.extra, tokens: bar.tokens ? [...bar.tokens] : null },
+        ask: { labels: [...ASK_ROWS], index: phase === 'ask' && ask ? ask.index : 0 },
+        entry: entry.view,
       }
     },
 

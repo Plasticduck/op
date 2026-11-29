@@ -2,7 +2,7 @@
 // for scripts/maxx/shot.mjs on the title (user 'campaign'):
 //
 //   node scripts/maxx/serve.mjs --port <port> -- node scripts/maxx/shot.mjs --port <port> --w 1280 --h 830
-//     --q "scene=title&manual=1&fresh=1&user=campaign" --script scripts/maxx/checks/campaign.mjs --out <folder>/end.png
+//     --q "scene=title&manual=1&fresh=1&user=campaign&lbfresh=1" --script scripts/maxx/checks/campaign.mjs --out <folder>/end.png
 //
 // PRESS START, NEW GAME, then on the map Maxx walks to each site in turn and confirm plays it:
 // MW01, MW02, MW03 out by its secret exit, Rival Row along the hidden road that opens, back to
@@ -13,8 +13,10 @@
 // at tick 0, the save on the tick of the clear (cleared, best score and time, tokens, spotless,
 // unlocked, secretFound, the rivals, finished), the tally's stages, the way out, and the map
 // drawing in exactly the roads that clear opened, lighting the next site. Rival Row's clear makes
-// him champion; MW08's leads to the ending (champion card, 8 of 8) and back to a title that
-// offers CONTINUE.
+// him champion; MW08's leads to the ending (champion card, 8 of 8). Leaving THE END offers the
+// run to the company board (the dev page's fake, empty at the start): it is typed in on the
+// keyboard and saved as a run that beat the game. Then a title that offers CONTINUE and names
+// the run's score as its TOP SCORE.
 //
 // The solver records every run from a fresh session (3 lives, no score, no coins, full shine,
 // no turbo nozzle); the play scene builds its world from the session the last level left, and
@@ -72,7 +74,7 @@ const startFacts = (w) => ({
 })
 const differences = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${k} ${JSON.stringify(b[k])}, the solver's ${JSON.stringify(a[k])}`)
 
-export default async ({ page, maxx, outDir }) => {
+export default async ({ page, maxx, outDir, settle }) => {
   const OUT = outDir
   mkdirSync(OUT, { recursive: true })
   const save = saver(OUT)
@@ -485,10 +487,34 @@ export default async ({ page, maxx, outDir }) => {
       const champ = !skipped.has('rivals')
       check(JSON.stringify(phases) === JSON.stringify(['thanks', 'numbers', 'credits', ...(champ ? ['card'] : []), 'end']), `its parts: ${phases.join(' > ')}`)
       check(card === (champ ? 'champion' : ''), champ ? `the last card is the champion's trophy (${card || 'none'})` : `no last card: the secret was found, Rival Row not played (${card || 'none'})`)
-      check((await until("m.scene() === 'title'", 200)) > 0, `THE END, confirm: back to the title (${await scene()})`)
+      // The run is over: its score is offered to the company board, and typed in under a name. The
+      // entry comes up a moment after the press, and takes Enter once its opening calm is over.
+      let entry = await ev(() => window.__maxx.sceneObject()?.entry?.view ?? '')
+      for (let k = 0; k < 40 && entry === 'opening'; k++) {
+        await step(1)
+        entry = await ev(() => window.__maxx.sceneObject()?.entry?.view ?? '')
+      }
+      check(entry === 'entry', `THE END, confirm: the run's name entry (${entry || 'none'})`)
+      if (entry === 'entry') {
+        await step(100)
+        await page.keyboard.type('CAMPAIGN')
+        await step(2)
+        await page.keyboard.press('Enter')
+        await step(2)
+        await settle(200)
+        await step(40)
+        entry = await ev(() => window.__maxx.sceneObject()?.entry?.view ?? '')
+        const posted = await ev(() => (window.__maxxBoard?.all() ?? []).map((e) => `${e.name}:${e.level}:${e.finished}`))
+        check(entry === 'saved' && posted.includes('CAMPAIGN:mw08:true'), `saved on the board as a run that beat the game (${entry}: ${posted.join(', ')})`)
+        story.push({ file: await pic('ending-saved'), caption: 'SAVED!' })
+        await step(30)
+        await tap('confirm')
+      }
+      check((await until("m.scene() === 'title'", 200)) > 0, `then back to the title (${await scene()})`)
       await step(72)
-      t = await ev(() => ({ state: window.__maxx.sceneObject().state }))
+      t = await ev(() => ({ state: window.__maxx.sceneObject().state, foot: window.__maxx.sceneObject().foot }))
       check(t.state === 'press', `on PRESS START (${t.state})`)
+      check(/^TOP SCORE \d{7} CAMPAIGN$/.test(t.foot), `naming the run's score as the TOP SCORE (${t.foot})`)
       await tap('confirm')
       t = await ev(() => ({ state: window.__maxx.sceneObject().state, labels: [...(window.__maxx.sceneObject().labels ?? [])] }))
       check(t.state === 'menu' && t.labels[0] === 'CONTINUE', `and its menu offers CONTINUE first (${t.state}: ${t.labels.join(', ')})`)

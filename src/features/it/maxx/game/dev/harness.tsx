@@ -4,6 +4,8 @@ import '@/index.css'
 import type { SceneId, SceneParams } from '../contract'
 import { MaxxGame } from '../../MaxxGame'
 import { SCENES } from '../scenes'
+import { FAKE_BOARD_MODES, createFakeBoard } from './fakeBoard'
+import type { FakeBoardMode } from './fakeBoard'
 
 // The game's dev page: http://localhost:5311/dev/maxx.html (npx vite --port 5311 --strictPort).
 // No sign-in, debug mode on. Screenshot and drive it with
@@ -19,6 +21,8 @@ import { SCENES } from '../scenes'
 //   debug=0           as players get it: no debug overlays (window.__maxx is then absent too)
 //   strict=1          inside React StrictMode, which mounts everything twice
 //   frame=<w>x<h>     put the game in a box of that size instead of the whole window
+//   lb=local|off|offline|slow|refuse|limit   the leaderboard (see dev/fakeBoard.ts); lbseed=1, lbfresh=1.
+//                    window.__maxxBoard is the fake itself: a check sets its mode mid-run.
 //
 // In debug mode window.__maxx drives the game (see engine/debug.ts for the full list):
 //   ready                    true once sprites are loaded and the first frame is drawn
@@ -56,8 +60,12 @@ const root = document.getElementById('root')!
 root.style.cssText = size ? `position:fixed;left:24px;top:24px;width:${size[1]}px;height:${size[2]}px;outline:1px dashed #e85aa0` : 'position:fixed;inset:0'
 document.body.style.margin = '0'
 
-const game = <MaxxGame userId={user} debug={q.get('debug') !== '0'} startScene={scene} startParams={params} manual={q.get('manual') === '1'} />
+const lbMode = ((FAKE_BOARD_MODES as readonly string[]).includes(q.get('lb') ?? '') ? q.get('lb') : 'local') as FakeBoardMode
+const board = createFakeBoard(lbMode, { seed: q.get('lbseed') === '1', fresh: q.get('lbfresh') === '1' })
+
+const game = <MaxxGame userId={user} leaderboard={board} debug={q.get('debug') !== '0'} startScene={scene} startParams={params} manual={q.get('manual') === '1'} />
 const reactRoot = createRoot(root)
 const mount = () => reactRoot.render(q.get('strict') === '1' ? <StrictMode>{game}</StrictMode> : game)
 mount()
 ;(window as unknown as { __maxxHost?: unknown }).__maxxHost = { mount, unmount: () => reactRoot.render(null) }
+;(window as unknown as { __maxxBoard?: unknown }).__maxxBoard = board

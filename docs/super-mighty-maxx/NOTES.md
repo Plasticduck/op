@@ -25,6 +25,7 @@ disagrees with the bible, this file is right.
 14. [Debug API](#14-debug-api)
 15. [Traps](#15-traps)
 16. [Not verified by anyone yet](#16-not-verified-by-anyone-yet)
+17. [The company leaderboard](#17-the-company-leaderboard)
 
 ---
 
@@ -37,11 +38,11 @@ disagrees with the bible, this file is right.
 | `game/sim/entities/` | One file per family of kinds, loaded by glob. Each header is the reference for its kinds (props, sizes, states for the renderer). |
 | `game/levels/` | `mw01.ts` .. `mw08.ts` and `rivals.ts` (one level each, the default export; `mw03/` and `mw06/` hold their builders), `index.ts` (`LEVELS`, `RIVALS`, `DEV_LEVELS`, `levelById`, `standIn`, `hideLevel`), `meta.ts` (names, themes, songs, clocks of the nine levels), `sandbox.ts` (frozen), `dev/*.ts` (test rooms). |
 | `game/render/` | The world renderer (`world.ts`), tiles, backdrops (`themes.ts`), weather, particles, Maxx (`maxx.ts`), HUD, `clock.ts` (drawing between ticks, section 11.2), and `entities/*.ts` (one renderer file per slice). |
-| `game/scenes/` | `title`, `map`, `play`, `gameover`, `ending`, plus the dev scenes `sandbox` and `viewer`. Sub-folders hold their parts (`play/`, `map/`, `title/`, `shared/`). |
-| `game/engine/` | Shell (`game.ts`), input, save, text, UI kit, sprites, debug API. |
+| `game/scenes/` | `title`, `map`, `play`, `gameover`, `ending`, plus the dev scenes `sandbox` and `viewer`. Sub-folders hold their parts (`play/`, `map/`, `title/`, `shared/`; the leaderboard's screens are in `shared/`, section 17). |
+| `game/engine/` | Shell (`game.ts`), input, save, text, UI kit, sprites, debug API, the leaderboard's cache (`leaderboard.ts`) and name rules (`names.ts`). |
 | `game/audio/` | Synth, effects (`sfx.ts`), the song format (`format.ts`) and `songs/*.ts`. |
 | `game/assets/` | Generated atlases (`<name>.png` + `<name>.atlas.ts`). Never hand-edit. |
-| `game/dev/` | The dev page harness and the text preview page. |
+| `game/dev/` | The dev page harness, its fake leaderboard (`fakeBoard.ts`) and the text preview page. |
 | `scripts/maxx/` | Art generators (`art-*.mjs`), tests, checks, screenshots, the audio tool, the level tools, the stored replays (`replays/`) and the two hand-scripted rides that make some of them (`rides/`). |
 
 Atlases: `maxx`, `fx`, `hud`, `items`, `tiles`, `bg_<theme>` (ten), `cars`, `critters`, `hazards`,
@@ -91,7 +92,7 @@ true about it. Songs, sites and themes are in `levels/meta.ts`.
 | A dev server | `node scripts/maxx/serve.mjs --port <port>` (never `npx vite`) |
 
 `test.mjs` runs `sim.mjs` and then every file in `scripts/maxx/tests/` (a new file there joins by
-itself). Today, 506 tests in all:
+itself). Today, 563 tests in all:
 
 | File | Tests | What it pins |
 | --- | --- | --- |
@@ -110,6 +111,9 @@ itself). Today, 506 tests in all:
 | `input-tab` | 4 | Tab is select only on the game canvas |
 | `scenes-flow` | 17 | the real title, map and play scenes on a stand-in shell (section 10.1) |
 | `scenes-save` | 9 | the save following other tabs; menus where up and down win over left and right |
+| `board` | 44 | the leaderboard on the real scenes with a stand-in board: every offer point, the name entry on the pad, keyboard and taps, prefill, skip, refusals, the queue and its later send, never twice, no board; for the shared PC: the name from last time never saved by A, A or Enter, Enter or by mashing (game over, the ending), an entry left alone closing (and game over then quitting), Enter after the arrows, a refused name staying refused, too many in a row, "yours" as the last post, the queue across two tabs (none twice, none lost, a lost answer one row), a post surviving a fetch out, a removed score leaving TOP SCORE, START on the attract boards, TOP SCORE clear of the sound note; the play scene's record of the run |
+| `names` | 7 | the name rules against the migrations' own lists (read out of 0261 and 0260), real names that must pass (alone, FIRST L., FIRST LAST, the pairs 0260 refused), about 350 bad ones that must fail, and the real names still refused (a decision, not a bug) |
+| `input-text` | 6 | the input's text mode (typing keys act as nothing else), taps, the bumpers |
 | `kit` | 2 | the test kit itself |
 
 Each file's header has its own flags (`rivals-a.mjs --full`, `rivals-b.mjs --trace` and `--record
@@ -148,7 +152,11 @@ if any check fails. If shot.mjs exits 2 (the page reloaded under it) that check 
 | `map` | the world map: every save state, flourishes (also across a reload), every road both ways, the pad, COMING SOON (a level hidden for the moment) | 158 |
 | `render` | the world renderer through the viewer on `dev-render`: every area of every level (Rival Row included), tile rules, seams, chunks, z order, margins, tick hooks, allocation | 192 |
 | `replay` | the level tools: the solver plays the sandbox in Node, then the page replays that run with nothing patched and its world hash is compared every 300 ticks | 4 |
-| `campaign` | the whole game from a fresh save through the real scenes: PRESS START, NEW GAME, the map walked site by site, every level played from its stored goal run (MW03 by its secret exit, then Rival Row along the hidden road), the save, tally, way out and map checked after each, MW08 into the ending and back to a title offering CONTINUE (user `campaign`, about 25 to 55 s) | 166 |
+| `campaign` | the whole game from a fresh save through the real scenes: PRESS START, NEW GAME, the map walked site by site, every level played from its stored goal run (MW03 by its secret exit, then Rival Row along the hidden road), the save, tally, way out and map checked after each, MW08 into the ending, its name entry typed on the keyboard and saved to the (fake) board, and back to a title offering CONTINUE with the run as TOP SCORE (user `campaign`, about 25 to 55 s) | 169 |
+| `board` | the company leaderboard (section 17) on the fake board: the empty board's invitation, game over on the keyboard (a Z held from the level types nothing), END RUN on the map with a stand-in pad (the name from last time, B clearing it, the grid, Menu to OK), NEW GAME over a run left behind with the mouse on the letters, runs that miss the board, a name refused here and one refused by the server, skip, no connection and the later send, the ending's run saved with the trophy, the attract pages, TOP SCORE, LEADERBOARD on the keyboard and the bumpers, then reloaded with `lb=off`: nothing about a board anywhere. Also A to hurry GAME OVER and A again on the pad saving nothing under the name from last time (the entry a moment late, OK dim until the presses stop), an entry left alone closing and game over then quitting to the title, Enter after the arrows pressing DEL, a refused name staying refused, too many posts in a row (NOT JUST YET.), START on an attract board opening the menu | 88 |
+
+`play`, `title` and `map` run with `lb=off`: the game as it was before it had a board. What a board
+changes in those scenes is the `board` check's.
 
 The campaign plays each level from the start its stored run was made with (3 lives, no score, no
 turbo), not from what the level before left: score, coins and the turbo nozzle carry over in the
@@ -201,6 +209,11 @@ node scripts/maxx/shot.mjs --port <p> --out x.png [--q "<dev page query>"] [--w 
 | `debug=0` | as players get it (no overlays, and no `window.__maxx`) |
 | `strict=1` | inside React StrictMode |
 | `frame=<w>x<h>` | the game in a box of that size |
+| `lb=` | the company leaderboard (section 17): `local` (default, a working board kept in localStorage `smm.dev.board.v1`), `off` (no board: nothing about one shows), `offline`, `slow` (answers after 1.5 s), `refuse` (every name refused), `limit` (every post refused as one too many in a row) |
+| `lbseed=1`, `lbfresh=1` | fill the fake board with twelve made-up scores first; empty it first |
+
+`window.__maxxBoard` is the fake board itself: a check sets `.mode` mid-run (offline, then back),
+reads `.all()` (every entry, best first) and `.calls` (submits that reached it).
 
 Text and UI preview: `/dev/maxx-text.html?sheet=charset|sentences|prompts|ui&zoom=3`.
 
@@ -517,6 +530,30 @@ For tool writers: `createReach(sim, contract, level, { hover, late, share, fine 
   Everything alive has a face; things that hurt read as dangerous, things that help as friendly.
 
 ## 4. What changed in the later rounds
+
+### 4.0 After shipping: the company leaderboard
+
+All of it is in section 17. In short: the contract's `Session` gained `reached`, `finished` and
+`playTicks` (the play scene keeps them), and the board's types; `GameCtx.leaderboard`
+(`engine/leaderboard.ts`); `engine/names.ts`; the input's text mode, taps and bumpers
+(`ShellInput.setTextMode`, `typed`, `tapAt`, `tap`, `shoulder`; section 13); a `{trophy}` font
+token; the name entry and the board in `scenes/shared/`; game over, the ending, the map (END RUN)
+and the title (attract pages, TOP SCORE, LEADERBOARD, NEW GAME over a run left behind) offer and
+show it. Stand-in sessions in `scripts/maxx` carry the new fields; stand-in shells carry a
+`leaderboard` (`noLeaderboard()`).
+
+Its review round, for the one shared office PC: the name from last time can no longer be saved by
+a press meant for the screen before (the entry comes up a moment late and its calm counts from the
+last press, OK drawn dim meanwhile); an entry left alone closes by itself (a name typed there is
+saved, the one filled in never is) and game over then quits to the title; Enter after the arrows
+presses the cell; a refused name stays refused and is never remembered; the queue lives in
+localStorage alone, every tab shares it, each run carries a uuid (`RunResult.id`) and a lock
+keeps one tab sending; a post survives a fetch already out; a change notice refetches; "yours" is
+the last post, for ten minutes; too many posts in a row says NOT JUST YET.; START on an attract
+board opens the menu; TOP SCORE moves up a line clear of the sound note. Outside the game: migration
+0261 dates posts on the server, holds the limit under posts sent
+together and replaces the name rules (17.1, 17.6; `names.ts` follows it); the page stores a run under
+its uuid; and the page's Leaderboard panel covers the game (`covered`, `onCoveredBack`; 17.1).
 
 ### 4.1 The final pass (reviews, fixes, level polish)
 
@@ -1165,18 +1202,25 @@ play  --> map { from, exit: 'goal' | 'secret' | 'quit' }      a clear, or EXIT T
       --> ending { from: 'mw08', exit }                       the first clear of mw08 (a replay of
                                                               it goes back to the map)
       --> gameover { from }                                   on the last life
-gameover --> map (CONTINUE, fresh lives, progress kept) | title (QUIT)
+gameover --> map (CONTINUE, fresh lives, progress kept) | title (QUIT, or a minute with nobody there)
 ending --> title
 ```
 
-- `title`: PRESS START, then CONTINUE (only with progress) / NEW GAME (asks before erasing) / HOW TO
-  PLAY / OPTIONS (/ SANDBOX on the dev page). Menus start on confirm, never on the shell's pause.
-  CONTINUE keeps the session (lives, score, coins, turbo) while it has lives, and starts a fresh one
-  only at 0; NEW GAME and SANDBOX always start fresh. A menu that is open when another tab writes
-  progress is rebuilt (CONTINUE appears, the cursor stays on its row). Left 20 s on PRESS START it
-  plays the attract story. State for checks: `state`, `index`, `labels`, `note`, `carStage`.
+- `title`: PRESS START, then CONTINUE (only with progress) / NEW GAME (asks before erasing) /
+  LEADERBOARD (with a board) / HOW TO PLAY / OPTIONS (/ SANDBOX on the dev page). Menus start on
+  confirm, never on the shell's pause. CONTINUE keeps the session (lives, score, coins, turbo)
+  while it has lives, and starts a fresh one only at 0; NEW GAME and SANDBOX always start fresh
+  (NEW GAME over a session with a score offers that run to the board first, section 17). A menu
+  that is open when another tab writes progress is rebuilt (CONTINUE appears, the cursor stays on
+  its row). Left 20 s on PRESS START it plays the attract loop: the board's THIS WEEK and ALL TIME
+  pages (with a board), then the story; confirm on a board page opens the menu. The foot of PRESS
+  START and the menu shows TOP SCORE (the company's best) once the board is known, else HI SCORE,
+  a line higher when it would run into the line centred there (`footY`). State for checks: `state`, `page`,
+  `index`, `labels`, `note`, `carStage`, `foot`, `entry`, `board`.
 - `map`: Maxx walks the roads; confirm on a site plays its level (COMING SOON without one), cancel
-  goes to the title. At HQ the bar says `{move} WALK  {cancel} TITLE`, and confirm there points to
+  goes to the title (with a board and a run that has a score, cancel asks first: KEEP PLAYING /
+  END RUN / TITLE SCREEN, and the bar says `{cancel} END RUN`; section 17). At HQ the bar says
+  `{move} WALK  {cancel} TITLE`, and confirm there points to
   the first open site not yet cleared. Back from a clear (exit `goal` or `secret`), confirm and
   cancel are ignored until 30 quiet ticks with no transition (a press starts the count over; never
   longer than 120), so a player mashing through the tally does not walk straight back in. Flourishes
@@ -1203,9 +1247,15 @@ ending --> title
 - Hurry: under 60 s left the song plays at 1.25x with HURRY UP!; it turns off if the clock rises again.
 - The versus card (170 ticks, confirm skips after 30, Start pauses) draws the fighter with its own
   renderer at 2x or 3x by its measured painted size: no portrait art is needed.
-- `gameover` (`{ from }`): its jingle, then CONTINUE / QUIT side by side after 86 ticks.
+- `gameover` (`{ from }`): its jingle, then CONTINUE / QUIT side by side after 86 ticks (first the
+  name entry when the run makes the board, or two lines saying where the board starts). A press
+  before then only hurries it (the entry then comes up ENTRY_GAP ticks later). Both start a fresh
+  run; a minute on the choice with nobody there is QUIT (`CHOICE_IDLE`), so an idle PC gets back to
+  the title's board. State for checks: `index`, `ready`, `entry`.
 - `ending`: sets `finished`, plays `ending`; thanks, numbers, credits (hold confirm to speed them),
-  the champion or rumour card, THE END. About 70 s left alone.
+  the champion or rumour card, THE END (with the run's score). About 70 s left alone. Leaving THE
+  END offers the run to the board, then starts a fresh run and goes to the title (an entry nobody
+  answers closes by itself, so this still happens left alone).
 - Shared overlays (`scenes/shared/options.ts`, `howto.ts`) draw a panel only; the caller shades the
   scene first. The How To Play text is `PAGE_TEXT` in `howto.ts`: change it there if a rule changes.
 
@@ -1408,6 +1458,15 @@ door coming free), `whir` (blower gust, brush turning at a rail end; one sweep, 
 - Prompts follow the device in use; the shell has called `bindGlyphs`.
 - Rumble: forward `rumble` events to `game.input.rumble(strong, weak, ms)`; it fires only while the
   controller is in use and `settings.rumble` is on (`applySettings()` after a change).
+- Text mode (`ShellInput.setTextMode`, for the name entry): keys that type a character type it into
+  `input.typed` (per poll, capitals; Backspace `\b`, Enter `\n`, Esc `\x1b`) and act as nothing
+  else, so A D W S Z X type instead of moving or jumping, M does not mute and F does not go
+  fullscreen; Backspace is no longer cancel; Enter, Esc and the arrows keep their actions; Ctrl,
+  Meta and Alt stay the browser's; a key held from before types nothing. The shell turns it off on
+  every scene change. `tests/input-text.mjs`.
+- Taps: a pointer down on the canvas (finger, mouse or pen) reaches `input.tap` for one poll, in
+  game pixels (`tapAt` from the shell's listener). `input.shoulder` is LB (-1) or RB (1) going down
+  on the controller in use (RB is still spray as well).
 - Sound unlocks on the first key, click or tap (`audio.locked` says whether it still waits); a tap
   counts when the finger lifts (`MaxxGame.tsx` unlocks on pointerup too). The header's sound button
   says "Click for sound" ("Tap for sound" on touch) while the browser holds sound back, and the click
@@ -1489,7 +1548,7 @@ see its header and `tests/kit.mjs`).
 - **Moving the folder again** means changing `dev/maxx.html`, `dev/maxx-text.html`, `GAME_REL` in
   `scripts/maxx/paths.mjs` and the `include` of `scripts/maxx/tsconfig.json` together. The game
   was built in a staging folder (`maxx-wip/`) and moved here when it shipped. The route
-  `/app/super-mighty-maxx` is lazy-loaded (its chunk, about 660 kB raw and 225 kB gzipped with the
+  `/app/super-mighty-maxx` is lazy-loaded (its chunk, about 710 kB raw and 245 kB gzipped with the
   art's PNGs beside it, loads with this page alone), full-bleed (`AppShell.FULL_BLEED_PATTERNS`), for
   owner, manager and technician, inside React StrictMode, which mounts the game twice: the shell
   and the sprite loader allow that. The stored replays name their level file
@@ -1521,3 +1580,281 @@ see its header and `tests/kit.mjs`).
   inputs play differently. Try those two fights with a carried turbo.
 - Frame rate on an office PC or a phone; Firefox, Safari and a real phone; the game inside the
   signed-in app shell.
+- The leaderboard with people (section 17): a name typed on the real pad's grid, a keyboard with a
+  layout other than US (accented letters arrive through `nameChar`), a real phone tapping the
+  letters (the cells are 24 x 21 game pixels, small on an upright phone; the on-screen pad and A
+  work there too), the real Supabase board behind it (only the dev page's fake has been used here),
+  and whether the attract loop's timing (20 s on PRESS START, 8 s a board) suits the break room.
+  Also by feel: whether the entry's calm (1.2 s with no press, OK dim meanwhile) reads as "wait"
+  rather than "stuck", whether 45 s before an untouched entry gives up (and a minute on game over's
+  choice) is right for people on a break, and whether NOT YOU? is noticed before the one press.
+  Two tabs sharing the queue were tested with two instances in Node and the browser's lock is
+  Chrome's own; two real tabs offline and back have not been tried by hand. The page's Leaderboard
+  panel holding the game still (`covered`) and B or Menu closing it were tried only with a stand-in
+  pad, and migration 0261's SQL only in PGlite (one connection, so never two posts racing).
+
+## 17. The company leaderboard
+
+Asked for by the client: the game is played on one office PC with an Xbox pad, one person after
+another on their break, and the board is the reason to come back. A run's score goes on the
+company's board under a typed name (arcade style, after the run); the title shows the board like
+an arcade cabinet. The app shows it too (a Leaderboard panel in the game's header and a top 5 on
+the Dashboard); those are the page's, not the game's.
+
+### 17.1 How it fits together
+
+```
+page (MaxxGame's leaderboard prop: LeaderboardApi)        src/lib/queries/maxxScores.ts in the app,
+  |                                                        game/dev/fakeBoard.ts on the dev page
+engine/leaderboard.ts  createLeaderboard(): GameCtx.leaderboard, the synchronous cache scenes read
+  |                    (entries, qualifies, rankFor, submit that never rejects, refresh, lastName, queue)
+scenes                 shared/offer.ts (which run, when), shared/nameEntry.ts (the overlay),
+                       shared/board.ts (the rows, drawn), shared/boardScreen.ts (LEADERBOARD)
+```
+
+Without a `leaderboard` prop (`lb=off` on the dev page) `leaderboard.available` is false and
+nothing about a board shows anywhere: no name entry, no LEADERBOARD, no attract pages, the map's
+cancel goes straight to the title, the foot says HI SCORE. The database is
+`supabase/migrations/0260_maxx_scores.sql` (table `maxx_scores`, readable and writable by whoever
+can open the game, a name check, a limit of 6 posts by one login in 2 minutes).
+
+`0261_maxx_scores_review.sql` (written and tested, NOT YET APPLIED to production: Kevan held it on
+2026-11-29; apply it the project's way, never with db push, then run `supabase/tests/maxx_scores.sql`)
+dates every post with the database's clock (a caller's
+`created_at` is ignored, so nothing sits on THIS WEEK for good), keeps that limit under posts sent
+together (a lock per login before the count), and replaced the name rules (17.6). A run carries its
+own `id`: sent again, it is a duplicate key, and `postMaxxScore` answers with the row already stored.
+
+The page covers the game with its Leaderboard panel: it passes `covered` to `MaxxGame`, which stops
+the loop (`setManual`, a frame after the panel took focus so the shell has asked for its pause;
+when no tick fell in that frame the level stands still unpaused behind the panel and the pause
+lands on the first tick after it closes),
+makes the game's root `inert`, keeps keys typed with focus on nothing away from the game (they scroll
+the list instead), and reports B or Menu on a controller as `onCoveredBack` (the page closes the
+panel). Uncovered, the input is cleared and read once, so a button still held from closing the
+panel is not a fresh press.
+
+The app's side imports only the game's contract types, never its code, so the Dashboard's chunks
+stay free of the game (checked by reading a production build): `src/lib/queries/maxxScores.ts` (fetch, post, remove, realtime, and
+`createMaxxLeaderboardApi()` for the game; the week starts Monday 00:00 local), `useMaxxBoard.ts`
+and `MaxxBoardBits.tsx` (shared by the panel and the card), `MaxxLeaderboardPanel.tsx` (top 25;
+owners and the super admin also see who posted and can remove), and
+`src/features/dashboard/MaxxLeaderboardCard.tsx` (top 5, This week / All time, Play): on the
+all-sites Dashboard after the IT tiles, at the foot of a single site's, and on the Employee
+Dashboard only with a grant; shown to whoever the menu shows the game to (`usePageVisible`).
+
+The game is Mighty Wash's alone: its menu item carries the `mighty_wash` nav flag (Sidebar.tsx,
+`MIGHTY_WASH_ACCOUNT_ID`), the route sits behind `RequireMightyWash` (routes/guards.tsx), and the
+card follows the menu, so no other account, and not the public demo, sees the game, its board or
+the card. The table's RLS is per account regardless.
+
+### 17.2 A run
+
+A run is the `Session` from one `resetSession()` to the next; its score is `session.score`. The
+play scene keeps the rest of it (`scenes/play/record.ts` `noteReached`):
+
+- `reached`: the furthest level entered, the main level with the highest number; `rivals` only
+  while no main level has been entered. Test rooms and the sandbox leave it alone.
+- `finished`: MW08 cleared in this run (a first clear or a replay): the board's trophy.
+- `playTicks`: ticks in the play scene's `run` phase, pauses not counted. Posted as seconds.
+
+RESTART LEVEL and EXIT TO MAP undo a visit's points, never these three.
+
+### 17.3 Where a run is offered
+
+`runToOffer(game)` gives the run as the board takes it, or null: no board, no score, a run that
+never entered one of the nine levels (the table refuses any other level, and a queued run the
+server refuses for anything but its name would block the queue for good), or a run already
+offered (`markOffered`, kept per session object). Then, where the run ends:
+
+| Where | Makes the board | Does not |
+| --- | --- | --- |
+| Game over, after the animation, before CONTINUE / QUIT (both start a fresh run) | the name entry, then the choice | two lines under the score: NOT ON THE BOARD THIS TIME. and where this week's top 10 starts |
+| The ending: leaving THE END (it shows YOUR SCORE) | the name entry over the night sky | the same two lines on THE END |
+| The map: cancel asks KEEP PLAYING / END RUN / TITLE SCREEN (only with a board and a run with a score; the bar says `{cancel} END RUN`); END RUN | the name entry | NICE RUN!, the score and the two lines, one press |
+| The title: NEW GAME (after YES when it erases progress) over a session with a score (someone walked away) | the name entry, THE LAST RUN SCORED ... | the same, THE LAST RUN SCORED ... |
+
+After the ending, END RUN and NEW GAME the session is reset at once; after game over, by the
+choice. "Makes the board" is `leaderboard.qualifies(score)`: a place in either top 10 as cached,
+or the board not known (never fetched, offline). The scenes ask for a fresh board as a run nears
+its end (`refresh` on entering a level, game over, the ending, and the entry itself).
+
+Where a press opened it (GAME OVER hurried along, THE END left with confirm, END RUN, NEW GAME or
+its YES), the entry comes up `ENTRY_GAP` (24) ticks after the press (`open(..., { delay })`, view
+`opening`, nothing drawn, the scene not dimmed), never on the next tick: that press and the next one
+in the same rhythm (A to hurry GAME OVER, A for CONTINUE, as it was before the board) fall on
+nothing.
+
+### 17.4 The name entry (`scenes/shared/nameEntry.ts`)
+
+An overlay, drawn by its scene over a dimmed picture, like OPTIONS. NEW HIGH SCORE! (SAVE YOUR
+SCORE when the board is not known), the score, where it lands (`#3 THIS WEEK   #8 ALL TIME`), a
+field of `NAME_MAX` (12), and a grid: three rows of 13 characters (A-M, N-Z, 0-9 . - ') and SPACE,
+DEL, OK.
+
+- Controller: stick or D-pad move the cursor (repeating when held, wrapping round), A presses the
+  cell, B deletes the last letter (held, it repeats; on an empty name a fresh press asks SKIP?),
+  Menu jumps to OK and a second Menu saves. A full name moves the cursor to OK.
+- Keyboard: the input's text mode (section 13): letters, digits, space, . - ' type; Backspace
+  deletes; Enter saves; Esc asks SKIP? (a second Esc backs out). The arrows move the grid's cursor,
+  and once they have, Enter presses the cell under it (a letter types, DEL deletes, SPACE types a
+  space; on OK it saves) until a key is typed again; the prompt then says `{key_ENTER} PICK`.
+- Touch and mouse: a tap on a cell moves the cursor there and presses it. The touch screen's pad
+  and A and B work as on the controller.
+- The name typed last on this PC (`leaderboard.lastName`, localStorage `smm.board.name.v1`, one per
+  device, since the office PC's login is not who is playing) is filled in and selected, cursor on
+  OK: a returning player saves with one press; typing replaces it; B (or DEL) clears it at once and
+  puts the cursor on A. The line under the field says NOT YOU? and how to clear it (only while it
+  is that name, untouched: `prefilled`). It is remembered only once the board has the score (or
+  will: queued), never for a name refused.
+- On a shared PC that name is usually the last player's, so the one press must be meant: after the
+  opening moment (17.3), A, B, Menu, Enter, Esc and taps do nothing until `CALM` (72) ticks have
+  gone by with no press of A, B, Menu, Enter or Esc; each starts the count over, however long the
+  mashing goes on (there is no cap: a cap let a long mash through). Meanwhile OK and the cursor are
+  drawn dim (`calm`), so a player sees why nothing happens, and a moment's pause lights them. Moving
+  the cursor works throughout; a key typed on the keyboard types and ends the calm (typing is
+  meant, and it has replaced the name from last time). What
+  is left: someone who waits and then presses A once without reading still saves under the name
+  shown, which is what filling it in means.
+- Nothing strands a player: buttons held from the screen before do nothing until let go; once
+  saving, presses do nothing; a save with no answer in 10 s says STILL SENDING... and goes on (the
+  post finishes or is queued in the background); every other view leaves on a press or by itself
+  after a few seconds.
+- Left alone (`ENTRY_IDLE`, 45 s with no button or direction down, no key typed, no tap; the last
+  10 s counted down in the panel's corner) the field or SKIP? closes by itself: a name typed or
+  changed here, and allowed, is saved; anything else (the name filled in, untouched; an empty or
+  refused one; SKIP? up) is let go, as `skipped`. Then the scene goes on as after a skip: game over
+  to its choice (and a minute later to the title), the ending to the title.
+- OK checks the name first (`cleanName`, `nameOk`): PLEASE PICK ANOTHER NAME. with the name
+  selected, or TYPE YOUR NAME FIRST. Then SAVING..., and:
+  - saved: SAVED!, the rank, and the board it landed on with the new row flashing under the cursor,
+    the panel as tall as the board (7 s, or a press);
+  - queued, no connection: NO CONNECTION. THE BOARD CANNOT BE REACHED. YOUR SCORE WILL BE SENT LATER.;
+  - queued, too many posts in a row by this login (`SubmitOutcome.reason` 'limit'): NOT JUST YET.
+    LOTS OF SCORES WERE SENT FROM HERE AT ONCE. YOUR SCORE WILL BE SENT LATER.;
+  - refused by the server: back to the field with PLEASE PICK ANOTHER NAME.
+  A refused name's message stays until the name changes.
+- SKIP? THIS SCORE WILL NOT BE SAVED. NO (under the cursor) / YES.
+- State for checks: `view` ('opening' 'entry' 'skip' 'saving' 'saved' 'queued' 'notice' or ''),
+  `shown`, `result` ('saved' 'queued' 'skipped' 'told'), `name`, `selected`, `prefilled`, `cell`,
+  `message`, `heading`, `rank`, `calm`, `idle`. `cellRect(i, ENTRY_TOP)` gives a cell's box on
+  screen (the board check clicks them).
+
+### 17.5 The board on the title
+
+- The attract loop (20 s idle on PRESS START): TOP 10 THIS WEEK (8 s), TOP 10 ALL TIME (8 s), the
+  story (13 s), PRESS START again. On a board page, which says PRESS START TO PLAY, confirm (Start,
+  A, Enter) opens the menu at once; any other press, or any press on the story, goes back to PRESS
+  START. An empty board invites: NO SCORES THIS WEEK YET. BE THE FIRST!; one not reached yet says
+  LOADING or that it cannot be reached.
+- TOP SCORE sits at the foot on the right. With a long name it would run into the line centred on
+  the foot (the sound note while sound is held back, the menu's keys): then it goes up a line
+  (`footY` in `title.ts`; `tests/board.mjs` measures the widest name against each).
+- Rows (`shared/board.ts`, scale 2): rank (1, 2, 3 in gold, silver and bronze), name, 7-digit
+  score, the site plate of the furthest level (MW05; RIVAL) or the trophy (`{trophy}`, a font
+  token) for a run that beat the game. The row posted last from this page sits on a dark blue bar
+  for ten minutes (`leaderboard.mine` holds that one id): only the last, since on the break room's
+  PC every score of the day is posted from the same page. Strings are made when
+  `leaderboard.version` changes, never while drawing.
+- LEADERBOARD (the menu): THIS WEEK / ALL TIME, switched by left and right, LB and RB, or a tap on
+  a tab; B, Esc or confirm go back. Offline it shows the boards last fetched and says so; scores
+  waiting on this PC are counted.
+- `refresh()` when the title opens (at once when a score is waiting to be sent, so a score kept
+  offline goes on the next visit to the title), on each board page and on LEADERBOARD. A change
+  notice from the page (`LeaderboardApi.watch`: a score posted or removed anywhere, an Admin's
+  remove in the panel among them) fetches the boards again by itself half a second later, without
+  sending the queue (every open tab hears every notice), so TOP SCORE drops a removed name even
+  while somebody keeps pressing on the title. A notice or a post that lands while a fetch is out
+  makes the next refresh fetch again, and a post made meanwhile is kept in what that fetch brings
+  back.
+
+### 17.6 Moderation
+
+The board hangs in a corporate office. `engine/names.ts` holds the same rules as the database's
+`maxx_name_ok()` (migration 0261, which replaced 0260's) and the table's character check (0260),
+word for word: capitals, digits, space, . - ', 1 to 12, no space at either end or twice.
+
+A name is read once for each way of reading its digits (0 O, 1 I or L, 3 E, 4 A, 5 S, 7 T, 8 B, and
+6 or 9 G, 2 Z). Its words are its runs of letters, single letters in a row joined into one (A.S.S,
+F U C K). Each word is also read squeezed: a letter three times or more counts twice, then a doubled
+vowel once (SHIIIT is SHIT); doubled consonants stay (BASS, PISS). Then four lists:
+
+- HARD: refused anywhere in the letters run together (NI GGER, FU CKER).
+- SOFT (SHIT, SLUT, WANK, PORN, PISS, WHORE, PENIS, DILDO, MOLEST, INCEST, SCHLONG, SHLONG): inside
+  a word, or across words only from where a word starts (SH IT, PEN IS). JAMES LUTHER, JOSH ITO,
+  PEPE NISHI, ADIL DOYLE and MEMO LESTER pass.
+- EDGE (two everyday words joined, JACKASS, MYDICK, SEXGOD; and words a real pair holds from its
+  start, MARICON, REDSKIN, DOTHEAD, CHINGON, RAHOWA, PUNETA): inside a word, or across words from a
+  word's start to a word's end. JACK ASS is refused; JACK ASSAD, AMY DICKSON, MARI CONNOR, REED
+  SKINNER and LAURA HOWARD pass.
+- WHOLE: only as a word of its own (Hancock, Sexton, Cassidy pass), or as all the letters of a name
+  made of short pieces (AS S).
+
+ALLOW lists real names that hold a word (HARSHIT, AKSHITA, ISHITA, YAMASHITA, YOSHITO, WANKHEDE and
+the like); ALLOW_PAIRS two-word names that hold a WHOLE word (VAN DYKE, DEL NEGRO). 1488 is refused
+among the name's digits however they are spaced (14 88, 1-4-8-8). 8---D and B---D are refused; B.D
+and B-D (someone's initials) pass.
+
+Still refused, by choice; the client decides each (an allowed word is also a way to put the word it
+holds on the board): SHITAL, ASHIT, SHITTU, SWANK, WANKE, WANKEL, PENISTON, SLUTSKY (they hold a
+word); FAGG, NIGG, NIGGLI; KIKE (a nickname for Enrique), DICK, COON, MARICA, SEMEN, ANAL, BONER,
+SAMBO, KLAN, FUK, FUX, TARD (WHOLE words that are also rare names); JAAP and HOOE (squeezed to JAP
+and HOE); the name SHI before a surname starting with T (SHI TAYLOR), FU K., FU Q., FU X., PUNEET A.,
+and F. LAST forms that run into a word (S. LUTZ, S. HITT, P. ORNELAS, P. ISSA, F. AGGARWAL).
+`tests/names.mjs` lists them (`KNOWN_REFUSED`), so a change to any is a decision, not an accident.
+Known misses: some doubled endings (DICKK, SEXX), an EDGE word split with a plural (RED SKINS), and
+anything on no list. No list is complete: an Admin removes an entry from the app's Leaderboard panel.
+
+Measured: of 1,812 real first names and surnames, 12 are refused (0260: 31); of 630,001 FIRST LAST
+pairs that fit in 12, 44 (0260: 794); the database and the game agreed on all 114,350 names tried
+in a real Postgres (PGlite) when 0261 was written.
+
+Until 0261 is applied the server still runs 0260's rules. Either way round is safe: a name the
+server refuses comes back as `refused: 'name'` (PLEASE PICK ANOTHER NAME.), and the game refuses
+before sending what 0261 refuses.
+
+To change the rules: a new migration replacing `maxx_name_ok`, the same change in `names.ts`, and
+point the test's `RULES` at the new file; the test passes only when they agree.
+
+### 17.7 Offline, and the queue
+
+A post that fails for anything but the name is kept in localStorage `smm.board.queue.v1.<login>`
+(at most 20, newest kept) and sent, oldest first, by the next `refresh()` before it fetches; the
+flush stops at the first failure that is not the name's (a name refused then is dropped, and so
+is a run the board says it already had: code 'posted'). The title sends at once on each visit while
+something waits. Posts that hit the database's limit (6 in 2 minutes by one login) are queued the
+same way and go later; the entry says NOT JUST YET. for those, not NO CONNECTION.
+
+More than one game can hold the queue at once (two tabs on the PC; a game left and opened again
+while a send is out; StrictMode in dev), so localStorage is the queue and nothing else is: each
+change reads the stored list and writes it back (a run added, or taken out by its id), a flush reads
+it before each run, `queued` reads it, and a `storage` event from another tab bumps `version`.
+Only one tab flushes at a time: `navigator.locks` (`smm.board.queue.<login>`, `ifAvailable`, so a tab
+that finds another sending fetches the boards and leaves the queue to that one; nothing ever waits
+on the lock). Each run gets a uuid when first posted (`RunResult.id`, `newRunId()`; crypto.randomUUID
+where the page is secure, getRandomValues otherwise) and keeps it on every retry; the page stores
+the row under it, so a run sent twice anyway (an answer lost after the insert) is one row, and a
+re-send answers with the row it already has. A kept run without an id (a build before this) is given
+one when read. If localStorage refuses a write, the queue lives in that tab for the sitting.
+
+### 17.8 Checks and traps
+
+- `tests/board.mjs` (Node, the real scenes, a stand-in board), `tests/names.mjs`,
+  `tests/input-text.mjs`, and `checks/board.mjs` in the browser. `play`, `title` and `map` run with
+  `lb=off`; `campaign` types CAMPAIGN into the ending's entry.
+- A scene that hosts the name entry calls `entry.close(game)` in its `exit()`; the shell also turns
+  text mode off on every scene change, so a field left open can never keep the keyboard typing.
+- In a check, two key presses on consecutive ticks are one long press (the menus need to see the
+  button up in between): step 2 ticks per key, as `checks/board.mjs` does.
+- A check or test that presses its way into the entry must step through the opening moment
+  (`opened()` in `checks/board.mjs`, `throughOpening()` in `tests/board.mjs`) and then the calm
+  (`calm()`: 100 ticks with no A, B, Menu, Enter or Esc) before a confirm or cancel counts. A key
+  typed on the keyboard ends the calm.
+- The queue's tests share one stand-in localStorage between two `createLeaderboard()` instances
+  (`onePC()` in `tests/board.mjs`); Node 24 has `navigator.locks`, so they go through the lock as
+  Chrome does.
+- The page moves the canvas when the touch buttons appear (the device turns to touch): let it
+  settle before clicking a cell by its screen position.
+- A run must never be posted with a level outside the nine or a score outside 1..9,999,999: the
+  server would refuse it for good and, queued, it would hold back every later score.
+  `runToOffer` is the only way runs reach the board.

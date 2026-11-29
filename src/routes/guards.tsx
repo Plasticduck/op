@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/Button'
 import { permRole, type Role, type PermRole } from '@/lib/rbac'
 import { usePageAccess } from '@/lib/pageAccess'
-import { pageForPath } from '@/components/layout/Sidebar'
+import { MIGHTY_WASH_ACCOUNT_ID, pageForPath } from '@/components/layout/Sidebar'
 
 function FullScreenLoader() {
   return (
@@ -112,6 +112,15 @@ export function RequireSitePerformance({ children }: { children: ReactNode }) {
   const { profile } = useAuth()
   if (!profile) return null
   if (!profile.site_performance_enabled) return <Navigate to="/app/dashboard" replace />
+  return <>{children}</>
+}
+
+// Built for Mighty Wash itself (Super Mighty Maxx is set in its sites): other accounts, the
+// public demo among them, that reach the URL directly are bounced to the dashboard.
+export function RequireMightyWash({ children }: { children: ReactNode }) {
+  const { profile } = useAuth()
+  if (!profile) return null
+  if (profile.account_id !== MIGHTY_WASH_ACCOUNT_ID) return <Navigate to="/app/dashboard" replace />
   return <>{children}</>
 }
 

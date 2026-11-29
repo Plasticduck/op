@@ -179,7 +179,7 @@ expectations: reach|not|fair <targets> [with <modes>] [unless <modes>] [within <
 
 const FONT = new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\":;-+*/\\|()%&<>=#$@_^~`[]{} ")
 const ACTION_TOKENS = ['jump', 'spray', 'confirm', 'cancel', 'pause', 'select', 'left', 'right', 'up', 'down', 'move']
-const SYMBOL_TOKENS = ['heart', 'drop', 'star', 'times', 'coin', 'check', 'lock', 'pointer', 'arrow_left', 'arrow_right', 'arrow_up', 'arrow_down']
+const SYMBOL_TOKENS = ['heart', 'drop', 'star', 'times', 'coin', 'check', 'lock', 'pointer', 'trophy', 'arrow_left', 'arrow_right', 'arrow_up', 'arrow_down']
 const SHIPPING = /^(mw0[1-8]|rivals)$/
 /** The words' room on a sign's board: SIGN_WIDTH 240 in render/entities/objects.ts less the panel's 8 px each side. */
 const SIGN_ROOM = 224

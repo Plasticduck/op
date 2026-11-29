@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Gamepad2, Maximize, Minimize, Pause, Volume2, VolumeX } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { Action, SceneId, SceneParams } from './game/contract'
+import type { Action, LeaderboardApi, SceneId, SceneParams } from './game/contract'
 import { createGame } from './game/engine/game'
 import type { GameHandle, GameStatus } from './game/engine/game'
 
@@ -20,6 +20,17 @@ export interface MaxxGameProps {
   startParams?: SceneParams
   /** Dev page only: time moves only when a script steps it. */
   manual?: boolean
+  /** The company leaderboard. Read once, when the game starts (keep it stable). */
+  leaderboard?: LeaderboardApi
+  /** Shown in the header beside the sound button (the page's Leaderboard button). */
+  headerExtra?: ReactNode
+  /**
+   * Something of the page's is over the game (the Leaderboard panel): the game stands still and
+   * takes no key, button or tap until it is uncovered.
+   */
+  covered?: boolean
+  /** B or Menu on a controller while covered: a controller cannot click the panel shut. */
+  onCoveredBack?: () => void
   className?: string
 }
 
@@ -58,11 +69,28 @@ const headerButton =
   'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-invert-muted transition ' +
   'hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent'
 
-export function MaxxGame({ userId, debug = false, startScene, startParams, manual = false, className }: MaxxGameProps) {
+/** B, or Menu: what backs out of a screen in the game. Menu is 9 on the standard layout, 7 on a raw Xbox driver (engine/input.ts reads them the same way). */
+function backDown(p: Gamepad): boolean {
+  const down = (i: number) => !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5)
+  const raw = p.mapping !== 'standard' && p.axes.length >= 8 && p.buttons.length <= 11
+  return down(1) || down(raw ? 7 : 9)
+}
+
+function connectedPads(): Gamepad[] {
+  try {
+    return Array.from(navigator.getGamepads?.() ?? []).filter((p): p is Gamepad => !!p && p.connected)
+  } catch {
+    return []
+  }
+}
+
+export function MaxxGame({ userId, debug = false, startScene, startParams, manual = false, leaderboard, headerExtra, covered = false, onCoveredBack, className }: MaxxGameProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gameRef = useRef<GameHandle | null>(null)
   const paramsRef = useRef(startParams)
+  // Read when the game starts, like startParams: a new object from a re-render must not restart the game.
+  const boardRef = useRef(leaderboard)
   const [status, setStatus] = useState<GameStatus | null>(null)
   const [failed, setFailed] = useState(false)
   // Until the game reports in: the same guess it starts from.
@@ -79,6 +107,7 @@ export function MaxxGame({ userId, debug = false, startScene, startParams, manua
         startScene,
         startParams: paramsRef.current,
         manual,
+        leaderboard: boardRef.current,
         fullscreenTarget: rootRef.current,
         onStatus: setStatus,
       })
@@ -96,6 +125,59 @@ export function MaxxGame({ userId, debug = false, startScene, startParams, manua
       game.destroy()
     }
   }, [userId, debug, startScene, manual])
+
+  // The latest one, so a new function from the page does not restart the hold below.
+  const backRef = useRef(onCoveredBack)
+  useEffect(() => {
+    backRef.current = onCoveredBack
+  })
+
+  // Covered: the loop stops, so a controller press cannot resume a level or save a name behind the
+  // panel (the game reads the controller only in its loop), and a key pressed with focus on nothing,
+  // after a click on the panel's text, goes to the browser (Space and the arrows scroll the list),
+  // never to the game (M would mute it, F take it fullscreen under the panel).
+  useEffect(() => {
+    const game = gameRef.current
+    if (!covered || !game) return
+    let frozen = false
+    let wasManual = false
+    let raf = 0
+    // Each controller's back buttons as last seen: one already down when the cover came is no press.
+    const seen = new Map<number, boolean>()
+    const watch = () => {
+      for (const p of connectedPads()) {
+        const down = backDown(p)
+        if (down && seen.get(p.index) === false) backRef.current?.()
+        seen.set(p.index, down)
+      }
+      raf = requestAnimationFrame(watch)
+    }
+    // A frame later: the panel takes focus as it opens, after this, and the game asks for its own
+    // pause on that only while its clock runs. Stopped first, a level would go on when it closes.
+    raf = requestAnimationFrame(() => {
+      wasManual = game.manual
+      game.setManual(true)
+      frozen = true
+      watch()
+    })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.target === document.body || e.target === document.documentElement) e.stopImmediatePropagation()
+    }
+    // Ahead of the game's own listener, which is on the window too.
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', onKey, true)
+      if (!frozen || gameRef.current !== game) return
+      const input = game.ctx.input
+      // What was pressed or let go while covered is no news to the game: read once and thrown away,
+      // so a button still down from closing the panel (B) does not also act on the first frame back.
+      input.clear()
+      input.poll()
+      game.setManual(wasManual)
+    }
+  }, [covered])
 
   const focusCanvas = useCallback(() => canvasRef.current?.focus({ preventScroll: true }), [])
   const setTouch = useCallback<SetTouch>((action, down) => gameRef.current?.ctx.input.setTouch(action, down), [])
@@ -143,6 +225,8 @@ export function MaxxGame({ userId, debug = false, startScene, startParams, manua
   return (
     <div
       ref={rootRef}
+      // Covered, nothing in here takes focus or a click: Shift+Tab out of the panel skips the canvas.
+      inert={covered}
       // touch-none: a thumb that slips off a button must not scroll, zoom or pull the page down to reload it.
       className={cn('flex h-full min-h-0 w-full touch-none select-none flex-col overflow-hidden text-ink-invert', fullscreen ? 'bg-black' : 'bg-shell', className)}
       onPointerDown={onPointerDown}
@@ -170,6 +254,7 @@ export function MaxxGame({ userId, debug = false, startScene, startParams, manua
             </span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            {headerExtra}
             <button
               type="button"
               className={headerButton}

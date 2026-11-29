@@ -13,6 +13,7 @@ const { createPlayScene } = await t.loadModule('scenes/play.ts')
 const { createTitleScene } = await t.loadModule('scenes/title.ts')
 const { createOptions } = await t.loadModule('scenes/shared/options.ts')
 const { FOR_SOUND } = await t.loadModule('scenes/title/kit.ts')
+const { noLeaderboard } = await t.loadModule('engine/leaderboard.ts')
 const levels = await t.loadModule('levels/index.ts')
 
 // The real atlases, so the map reads its real layout; nothing is drawn.
@@ -49,6 +50,8 @@ function shell(opts = {}) {
     audio,
     input: { device: opts.device ?? 'gamepad', gamepadConnected: true, rumble() {}, setRumbleEnabled() {}, glyph: () => 'pad_a', touchUsed() {}, poll() {}, destroy() {} },
     sprites,
+    // The page gave no board: nothing about one shows (tests/board.mjs has the board).
+    leaderboard: opts.leaderboard ?? noLeaderboard(),
     save: createSave('flow', storage, opts.events ?? null),
     session,
     tick: 0,

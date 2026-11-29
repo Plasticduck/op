@@ -9,7 +9,7 @@
 // - Rival Row (level id 'rivals'): `rivalsBeaten` follows world.flags.rivalsBeaten as it
 //   rises, committed at once so a beaten rival stays beaten; `champion` at 4.
 // - Leaving any other way (EXIT TO MAP, game over) writes nothing but `hiScore`.
-import type { LevelRecord, SaveApi } from '../../contract'
+import type { LevelRecord, SaveApi, Session } from '../../contract'
 import { MAIN_LEVELS, RIVALS } from '../../engine/save'
 import { LEVEL_META, RIVALS_META } from '../../levels/meta'
 
@@ -75,6 +75,20 @@ export function noteScore(save: SaveApi, sessionScore: number): void {
   if (!(sessionScore > save.data.hiScore)) return
   save.data.hiScore = Math.floor(sessionScore)
   save.commit()
+}
+
+/**
+ * The run (not the save) on entering a level: session.reached is the furthest level entered,
+ * the main level with the highest number; Rival Row only while no main level has been entered.
+ * Test rooms and the sandbox leave it alone (a run that saw only those has nothing to post).
+ */
+export function noteReached(session: Session, levelId: string): void {
+  const at = LEVEL_META.findIndex((m) => m.id === levelId)
+  if (at >= 0) {
+    if (LEVEL_META.findIndex((m) => m.id === session.reached) < at) session.reached = levelId
+  } else if (levelId === RIVALS_ID && !session.reached) {
+    session.reached = levelId
+  }
 }
 
 /** Rival Row: copy the count of beaten rivals up into the save when it has risen. */

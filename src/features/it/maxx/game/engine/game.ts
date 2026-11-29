@@ -1,13 +1,14 @@
 // The shell: the fixed 60 Hz loop, scene switching, fitting the 640x360 frame to the
 // screen, and pausing when the player leaves.
 import { MAX_PIPS, START_LIVES, STEP_HZ, VIEW_H, VIEW_W } from '../contract'
-import type { AudioApi, GameCtx, InputDevice, InputFrame, Scene, SceneId, SceneParams, Session, Sprites, Transition } from '../contract'
+import type { AudioApi, GameCtx, InputDevice, InputFrame, LeaderboardApi, Scene, SceneId, SceneParams, Session, Sprites, Transition } from '../contract'
 import { createAudio } from '../audio'
 import type { MaxxAudio } from '../audio'
 import { SCENES } from '../scenes'
 import { frameClock } from '../render/clock'
 import { installDebug, uninstallDebug } from './debug'
 import { createInput } from './input'
+import { createLeaderboard } from './leaderboard'
 import type { ShellInput } from './input'
 import { createSave } from './save'
 import { emptySprites, loadSprites, missingSheets, warmSheets } from './sprites'
@@ -26,6 +27,8 @@ export interface GameOpts {
   fullscreenTarget?: HTMLElement | null
   /** Tests: a stand-in for the audio module. */
   audio?: AudioApi
+  /** The company leaderboard. Without it the game shows no board and asks no name. */
+  leaderboard?: LeaderboardApi
   onStatus?: (status: GameStatus) => void
 }
 
@@ -130,7 +133,7 @@ function idleFrame(device: InputDevice): InputFrame {
 }
 
 function freshSession(): Session {
-  return { lives: START_LIVES, score: 0, coins: 0, pips: MAX_PIPS, turbo: false }
+  return { lives: START_LIVES, score: 0, coins: 0, pips: MAX_PIPS, turbo: false, reached: '', finished: false, playTicks: 0 }
 }
 
 function readMuted(): boolean {
@@ -278,6 +281,7 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
   const gate = gateAudio(opts.audio ?? createAudio())
   const save = createSave(opts.userId)
   const session = freshSession()
+  const leaderboard = createLeaderboard(opts.leaderboard, { userId: opts.userId })
 
   const fsTarget = (): FullscreenEl => opts.fullscreenTarget ?? canvas
   const fsElement = (): Element | null => {
@@ -391,6 +395,7 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
     sprites,
     save,
     session,
+    leaderboard,
     debug,
     get tick() {
       return tickNo
@@ -532,6 +537,7 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
     cut = null
     leaveScene(old, () => {})
     gate.sceneChanged()
+    input.setTextMode(false)
     scene = crashScene(message)
     sceneFresh = true
   }
@@ -552,6 +558,8 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
     scene = null
     leaveScene(old, (err) => console.error(`[maxx] ${sceneId} exit`, err))
     gate.sceneChanged()
+    // A name field the scene before left open must not keep the keyboard typing.
+    input.setTextMode(false)
     sceneId = to.id
     try {
       const make = Object.prototype.hasOwnProperty.call(SCENES, to.id) ? SCENES[to.id] : null
@@ -817,6 +825,13 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
     else if (e.target === canvas && document.hasFocus()) comeBack()
   }
   const onResize = () => layout()
+  // A tap or click on the picture, in game pixels, for screens that take one (the name entry's letters).
+  const onCanvasPointer = (e: PointerEvent) => {
+    if (destroyed || e.button > 0) return
+    const r = canvas.getBoundingClientRect()
+    if (!(r.width > 0 && r.height > 0)) return
+    input.tapAt(((e.clientX - r.left) * VIEW_W) / r.width, ((e.clientY - r.top) * VIEW_H) / r.height)
+  }
   const onFullscreen = () => {
     if (destroyed) return
     const on = isFullscreen()
@@ -837,6 +852,7 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
   window.addEventListener('blur', onBlur)
   window.addEventListener('focus', onFocus)
   window.addEventListener('resize', onResize)
+  canvas.addEventListener('pointerdown', onCanvasPointer)
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => layout())
   if (canvas.parentElement) observer?.observe(canvas.parentElement)
 
@@ -926,7 +942,9 @@ export function createGame(canvas: HTMLCanvasElement, opts: GameOpts): GameHandl
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('resize', onResize)
+      canvas.removeEventListener('pointerdown', onCanvasPointer)
       save.dispose()
+      leaderboard.dispose()
       const old = scene
       scene = null
       try {

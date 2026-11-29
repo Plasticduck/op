@@ -3,7 +3,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, useParams, useRouteError } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { RouteProgress } from '@/components/feedback/TopLoadingBar'
-import { RequireAuth, RequireRole, RequirePermRole, RequireGmBonus, RequireSitePerformance, RequireSuperAdmin, RequireEmails, RequireEmailsOrRoles, RedirectIfAuthed } from '@/routes/guards'
+import { RequireAuth, RequireRole, RequirePermRole, RequireGmBonus, RequireSitePerformance, RequireMightyWash, RequireSuperAdmin, RequireEmails, RequireEmailsOrRoles, RedirectIfAuthed } from '@/routes/guards'
 import { RouteStub } from '@/routes/RouteStub'
 import { BillingGate } from '@/features/settings/billing/BillingGate'
 import { IT_INVENTORY_EMAILS } from '@/features/it/inventory/access'
@@ -255,7 +255,7 @@ export const router = createBrowserRouter([
           { path: 'issuetrak', element: tech(<IssuetrakPage />) },
           { path: 'it-field-checklist', element: tech(<ItFieldChecklistPage />) },
           { path: 'it-field-checklist/:id', element: tech(<ItFieldChecklistPage />) },
-          { path: 'super-mighty-maxx', element: tech(<SuperMightyMaxxPage />) },
+          { path: 'super-mighty-maxx', element: tech(<RequireMightyWash><SuperMightyMaxxPage /></RequireMightyWash>) },
           { path: 'it-inventory', element: <RequireEmails allow={IT_INVENTORY_EMAILS}>{tech(<ItInventoryPage />)}</RequireEmails> },
           { path: 'it-inventory/stickers', element: <RequireEmails allow={IT_INVENTORY_EMAILS}>{tech(<ItInventoryPage />)}</RequireEmails> },
           { path: 'it-inventory/import', element: <RequireEmails allow={IT_INVENTORY_EMAILS}>{tech(<ItInventoryPage />)}</RequireEmails> },
