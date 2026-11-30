@@ -26,6 +26,7 @@ import {
   sendInviteEmail,
   revokeInvitation,
   updateUserRoleLocations,
+  updateUserJobRole,
   inviteUrl,
   type AccountUser,
   type InvitableRole,
@@ -34,6 +35,7 @@ import {
 } from '@/lib/queries/account'
 import { employees, type Employee } from '@/lib/queries/people'
 import { isSuperAdmin } from '@/lib/pageAccessLogic'
+import { JOB_ROLES, type JobRole } from '@/lib/jobRoles'
 import { RoleAccessEditor, UserAccessModal } from '@/features/settings/team/AccessEditor'
 
 // Invitations carry a fixed 72h window (DB default and resendInvitation both use
@@ -77,6 +79,18 @@ export function TeamPage() {
   const [permTarget, setPermTarget] = useState<AccountUser | null>(null)
   const superAdmin = isSuperAdmin(profile?.email)
   const [busy, setBusy] = useState(false)
+  // Employee role (GM, AGM...): Admins pick it per person and it saves right away.
+  const canSetJobRoles = profile?.role === 'owner'
+  const [jobRoleError, setJobRoleError] = useState<string | null>(null)
+  const setJobRole = async (u: AccountUser, value: JobRole | null) => {
+    setJobRoleError(null)
+    setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, job_role: value } : x)))
+    const { data, error } = await updateUserJobRole(u.id, value)
+    if (error || !data?.length) {
+      setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, job_role: u.job_role } : x)))
+      setJobRoleError(`Couldn't save ${u.name}'s employee role${error ? `: ${error.message}` : '.'}`)
+    }
+  }
 
   const locNameById = useMemo(
     () => Object.fromEntries(locations.map((l) => [l.id, l.name])),
@@ -148,7 +162,7 @@ export function TeamPage() {
               Team members ({users.length})
             </h2>
             <p className="mt-0.5 text-xs text-ink-muted">
-              People who can log into Operator, and their role and site access. For the staff roster used by scheduling and HR, see People, Employees.
+              People who can log into Operator, their role and site access, and their employee role at the wash. For the staff roster used by scheduling and HR, see People, Employees.
             </p>
           </div>
           <Button
@@ -160,12 +174,14 @@ export function TeamPage() {
           </Button>
         </div>
 
+        {jobRoleError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{jobRoleError}</p>}
         <div className="overflow-x-auto rounded-md border border-border bg-card">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[880px] text-sm">
             <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
               <tr>
                 <th className="px-3 py-2.5 font-medium">Name</th>
                 <th className="px-3 py-2.5 font-medium">Role</th>
+                <th className="px-3 py-2.5 font-medium" title="What they do at the wash. It doesn't change what they can do in Operator.">Employee role</th>
                 <th className="px-3 py-2.5 font-medium">Locations</th>
                 <th className="px-3 py-2.5 font-medium">Last active</th>
                 <th className="px-3 py-2.5" />
@@ -182,6 +198,23 @@ export function TeamPage() {
                     <Badge tone={u.role === 'owner' ? 'accent' : 'neutral'}>
                       {displayRole(u.role, u.role_category)}
                     </Badge>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {canSetJobRoles ? (
+                      <div className="w-40">
+                        <Select
+                          value={u.job_role ?? ''}
+                          onChange={(e) => void setJobRole(u, (e.target.value || null) as JobRole | null)}
+                          aria-label={`Employee role for ${u.name}`}
+                          className={u.job_role ? '' : 'text-ink-subtle'}
+                        >
+                          <option value="">Not set</option>
+                          {JOB_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        </Select>
+                      </div>
+                    ) : (
+                      <span className={u.job_role ? 'text-ink' : 'text-ink-subtle'}>{u.job_role ?? 'Not set'}</span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 text-ink-muted">
                     {u.role === 'owner'

@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { SITE_URL } from '@/lib/siteUrl'
 import { fnErrorMessage } from '@/lib/fnError'
 import type { Role, RoleCategory } from '@/lib/rbac'
+import type { JobRole } from '@/lib/jobRoles'
 
 // Roles that can be handed out via an invite link. An owner (Admin) can invite
 // another owner; the invite UI only offers that option to owners.
@@ -17,6 +18,8 @@ export type AccountUser = {
   location_ids: string[]
   last_seen_at: string | null
   created_at: string
+  // What they do at the wash (Team page). Not an Operator permission.
+  job_role: JobRole | null
 }
 
 export type Invitation = {
@@ -54,8 +57,14 @@ export type LocationFull = {
 export async function listUsers() {
   return supabase
     .from('users')
-    .select('id, name, email, role, role_category, location_ids, last_seen_at, created_at')
+    .select('id, name, email, role, role_category, location_ids, last_seen_at, created_at, job_role')
     .order('created_at')
+}
+
+// The person's employee role at the wash (null clears it). Admins only, by RLS.
+// Returns the updated row so a blocked change can be told apart from success.
+export async function updateUserJobRole(id: string, job_role: JobRole | null) {
+  return supabase.from('users').update({ job_role }).eq('id', id).select('id')
 }
 
 export async function updateUserRoleLocations(

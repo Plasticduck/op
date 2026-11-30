@@ -15380,6 +15380,7 @@ export type Database = {
           created_at: string
           email: string
           id: string
+          job_role: string | null
           last_seen_at: string | null
           location_ids: string[]
           name: string
@@ -15398,6 +15399,7 @@ export type Database = {
           created_at?: string
           email: string
           id: string
+          job_role?: string | null
           last_seen_at?: string | null
           location_ids?: string[]
           name: string
@@ -15416,6 +15418,7 @@ export type Database = {
           created_at?: string
           email?: string
           id?: string
+          job_role?: string | null
           last_seen_at?: string | null
           location_ids?: string[]
           name?: string
