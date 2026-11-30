@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/lib/database.types'
+import type { JobRole } from '@/lib/jobRoles'
 
 type T = Database['public']['Tables']
 export type Employee = T['employees']['Row']
@@ -31,6 +32,10 @@ export const employees = {
     supabase.from('employees').insert(row).select().single(),
   update: (id: string, patch: T['employees']['Update']) =>
     supabase.from('employees').update(patch).eq('id', id),
+  // Employee role (GM, AGM...) for someone on the roster; null clears it. Returns the
+  // updated row so a change RLS blocked can be told apart from success.
+  setJobRole: (id: string, job_role: JobRole | null) =>
+    supabase.from('employees').update({ job_role }).eq('id', id).select('id'),
   setPin: (employeeId: string, pin: string) =>
     supabase.rpc('set_employee_pin', { p_employee_id: employeeId, p_pin: pin }),
   byUser: (userId: string) =>

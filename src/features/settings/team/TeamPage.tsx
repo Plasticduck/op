@@ -64,6 +64,32 @@ function isProtectedUser(name: string): boolean {
   return (name ?? '').trim().toLowerCase() === 'kevan jowers'
 }
 
+// Employee role cell, used for logins and roster staff alike: a dropdown that saves
+// on change for Admins, plain text for everyone else.
+function JobRoleCell({ value, editable, name, onChange }: {
+  value: JobRole | null
+  editable: boolean
+  name: string
+  onChange: (value: JobRole | null) => void
+}) {
+  if (!editable) {
+    return <span className={value ? 'text-ink' : 'text-ink-subtle'}>{value ?? 'Not set'}</span>
+  }
+  return (
+    <div className="w-40">
+      <Select
+        value={value ?? ''}
+        onChange={(e) => onChange((e.target.value || null) as JobRole | null)}
+        aria-label={`Employee role for ${name}`}
+        className={value ? '' : 'text-ink-subtle'}
+      >
+        <option value="">Not set</option>
+        {JOB_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+      </Select>
+    </div>
+  )
+}
+
 export function TeamPage() {
   const { profile } = useAuth()
   const [users, setUsers] = useState<AccountUser[]>([])
@@ -89,6 +115,19 @@ export function TeamPage() {
     if (error || !data?.length) {
       setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, job_role: u.job_role } : x)))
       setJobRoleError(`Couldn't save ${u.name}'s employee role${error ? `: ${error.message}` : '.'}`)
+    }
+  }
+  // Same for roster staff without a login. Their role carries to their login if
+  // they're converted later (migration 0267).
+  const [rosterJobRoleError, setRosterJobRoleError] = useState<string | null>(null)
+  const setRosterJobRole = async (emp: Employee, value: JobRole | null) => {
+    setRosterJobRoleError(null)
+    setNonUsers((list) => list.map((x) => (x.id === emp.id ? { ...x, job_role: value } : x)))
+    const { data, error } = await employees.setJobRole(emp.id, value)
+    if (error || !data?.length) {
+      setNonUsers((list) => list.map((x) => (x.id === emp.id ? { ...x, job_role: emp.job_role } : x)))
+      const name = `${emp.first_name} ${emp.last_name ?? ''}`.trim()
+      setRosterJobRoleError(`Couldn't save ${name}'s employee role${error ? `: ${error.message}` : '.'}`)
     }
   }
 
@@ -200,21 +239,12 @@ export function TeamPage() {
                     </Badge>
                   </td>
                   <td className="px-3 py-2.5">
-                    {canSetJobRoles ? (
-                      <div className="w-40">
-                        <Select
-                          value={u.job_role ?? ''}
-                          onChange={(e) => void setJobRole(u, (e.target.value || null) as JobRole | null)}
-                          aria-label={`Employee role for ${u.name}`}
-                          className={u.job_role ? '' : 'text-ink-subtle'}
-                        >
-                          <option value="">Not set</option>
-                          {JOB_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                        </Select>
-                      </div>
-                    ) : (
-                      <span className={u.job_role ? 'text-ink' : 'text-ink-subtle'}>{u.job_role ?? 'Not set'}</span>
-                    )}
+                    <JobRoleCell
+                      value={u.job_role}
+                      editable={canSetJobRoles}
+                      name={u.name}
+                      onChange={(v) => void setJobRole(u, v)}
+                    />
                   </td>
                   <td className="px-3 py-2.5 text-ink-muted">
                     {u.role === 'owner'
@@ -362,12 +392,14 @@ export function TeamPage() {
               These people are on your schedules and time clock but can't sign in. Convert one to a user to email them a link to set a password.
             </p>
           </div>
+          {rosterJobRoleError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{rosterJobRoleError}</p>}
           <div className="overflow-x-auto rounded-md border border-border bg-card">
             <table className="w-full min-w-[720px] text-sm">
               <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
                 <tr>
                   <th className="px-3 py-2.5 font-medium">Name</th>
                   <th className="px-3 py-2.5 font-medium">Location</th>
+                  <th className="px-3 py-2.5 font-medium" title="What they do at the wash. It stays with them if they're converted to a user.">Employee role</th>
                   <th className="px-3 py-2.5" />
                 </tr>
               </thead>
@@ -379,6 +411,14 @@ export function TeamPage() {
                     </td>
                     <td className="px-3 py-2.5 text-ink-muted">
                       {locNameById[e.location_id] ?? '—'}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <JobRoleCell
+                        value={e.job_role as JobRole | null}
+                        editable={canSetJobRoles}
+                        name={`${e.first_name} ${e.last_name ?? ''}`.trim()}
+                        onChange={(v) => void setRosterJobRole(e, v)}
+                      />
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <Button variant="ghost" size="sm" onClick={() => setConvertTarget(e)}>

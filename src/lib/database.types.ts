@@ -3097,6 +3097,7 @@ export type Database = {
           hourly_rate: number | null
           id: string
           isolved_number: string | null
+          job_role: string | null
           last_name: string
           location_id: string
           phone: string | null
@@ -3116,6 +3117,7 @@ export type Database = {
           hourly_rate?: number | null
           id?: string
           isolved_number?: string | null
+          job_role?: string | null
           last_name: string
           location_id: string
           phone?: string | null
@@ -3135,6 +3137,7 @@ export type Database = {
           hourly_rate?: number | null
           id?: string
           isolved_number?: string | null
+          job_role?: string | null
           last_name?: string
           location_id?: string
           phone?: string | null
