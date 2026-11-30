@@ -66,17 +66,18 @@ function isProtectedUser(name: string): boolean {
 
 // Employee role cell, used for logins and roster staff alike: a dropdown that saves
 // on change for Admins, plain text for everyone else.
-function JobRoleCell({ value, editable, name, onChange }: {
+function JobRoleCell({ value, editable, name, onChange, className = 'w-40' }: {
   value: JobRole | null
   editable: boolean
   name: string
   onChange: (value: JobRole | null) => void
+  className?: string
 }) {
   if (!editable) {
     return <span className={value ? 'text-ink' : 'text-ink-subtle'}>{value ?? 'Not set'}</span>
   }
   return (
-    <div className="w-40">
+    <div className={className}>
       <Select
         value={value ?? ''}
         onChange={(e) => onChange((e.target.value || null) as JobRole | null)}
@@ -88,6 +89,66 @@ function JobRoleCell({ value, editable, name, onChange }: {
       </Select>
     </div>
   )
+}
+
+// Site names sort as MW01, MW02 ... MW10, not MW1, MW10, MW2.
+const bySiteName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+
+// A person's sites. Regional and corporate logins can hold 30 or more, so the
+// list stops at `limit` with a "+N more" toggle instead of stretching the row.
+function SiteChips({ role, ids, nameById, activeIds, limit }: {
+  role: Role
+  ids: string[]
+  nameById: Record<string, string>
+  activeIds: string[]
+  limit: number
+}) {
+  const [open, setOpen] = useState(false)
+  // Owners and technicians span every site (see EditUserModal).
+  if (role === 'owner' || role === 'technician') {
+    return <span className="text-ink-muted">All locations</span>
+  }
+  const sites = ids
+    .flatMap((id) => (nameById[id] ? [{ id, name: nameById[id] }] : []))
+    .sort((a, b) => bySiteName(a.name, b.name))
+  if (!sites.length) return <span className="text-ink-subtle">No locations</span>
+  const held = new Set(ids)
+  if (activeIds.length > 1 && activeIds.every((id) => held.has(id))) {
+    return <span className="text-ink-muted">All {activeIds.length} locations</span>
+  }
+  // Hiding a single name saves no space, so only collapse past limit + 1.
+  const collapsible = sites.length > limit + 1
+  const shown = collapsible && !open ? sites.slice(0, limit) : sites
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {shown.map((s) => <Badge key={s.id} tone="neutral">{s.name}</Badge>)}
+      {collapsible && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="rounded-full px-2 py-1 text-xs font-medium text-accent hover:underline"
+        >
+          {open ? 'Show less' : `+${sites.length - limit} more`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function lastActive(u: AccountUser): string {
+  return u.last_seen_at ? formatDistanceToNow(new Date(u.last_seen_at), { addSuffix: true }) : 'Never'
+}
+
+// The invite/resend action always sets expires_at to now + the fixed TTL, so
+// the last time it was sent is expires_at - TTL.
+function inviteTiming(inv: Invitation) {
+  const expires = new Date(inv.expires_at)
+  return {
+    expires,
+    expired: expires < new Date(),
+    lastSent: new Date(expires.getTime() - INVITE_TTL_MS),
+  }
 }
 
 export function TeamPage() {
@@ -133,6 +194,10 @@ export function TeamPage() {
 
   const locNameById = useMemo(
     () => Object.fromEntries(locations.map((l) => [l.id, l.name])),
+    [locations],
+  )
+  const activeLocIds = useMemo(
+    () => locations.filter((l) => !l.archived).map((l) => l.id),
     [locations],
   )
 
@@ -187,6 +252,79 @@ export function TeamPage() {
     void load()
   }
 
+  // A member's actions, shared by the table and the stacked phone list. Null
+  // when this viewer has nothing to offer for them.
+  const memberButtons = (u: AccountUser) => {
+    if (u.id === profile?.id) return null
+    // The super admin edits anyone's pages, Admins included.
+    const canPerms = profile?.role === 'owner' && (u.role !== 'owner' || superAdmin)
+    const canEdit = u.role !== 'owner'
+    // Admins (owners) can remove anyone, including other admins, except
+    // themselves and the protected user.
+    const canRemove = profile?.role === 'owner' && !isProtectedUser(u.name)
+    if (!canPerms && !canEdit && !canRemove) return null
+    return (
+      <>
+        {canPerms && (
+          <Button variant="ghost" size="sm" onClick={() => setPermTarget(u)}>
+            Permissions
+          </Button>
+        )}
+        {canEdit && (
+          <Button variant="ghost" size="sm" onClick={() => setEditUser(u)}>
+            Edit
+          </Button>
+        )}
+        {canRemove && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-danger hover:text-danger"
+            onClick={() => { setRemoveError(null); setRemoveTarget(u) }}
+          >
+            Remove
+          </Button>
+        )}
+      </>
+    )
+  }
+
+  const inviteButtons = (inv: Invitation) => (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => navigator.clipboard.writeText(inviteUrl(inv.token))}
+      >
+        <Copy className="size-3.5" />
+        Copy link
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={async () => {
+          // Refresh the 72h window and email the link again.
+          await resendInvitation(inv.id)
+          await sendInviteEmail(inv.id)
+          void load()
+        }}
+      >
+        Resend
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-danger hover:text-danger"
+        onClick={async () => {
+          await revokeInvitation(inv.id)
+          void load()
+        }}
+      >
+        Revoke
+      </Button>
+    </>
+  )
+
   if (loading) {
     return <p className="text-sm text-ink-muted">Loading team…</p>
   }
@@ -195,7 +333,7 @@ export function TeamPage() {
     <div className="flex flex-col gap-6">
       {/* Members */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-ink">
               Team members ({users.length})
@@ -205,6 +343,7 @@ export function TeamPage() {
             </p>
           </div>
           <Button
+            className="self-start sm:shrink-0"
             onClick={() => setInviteOpen(true)}
             title="Emails an app login invite. When accepted, it also creates their Employees roster record automatically."
           >
@@ -214,7 +353,62 @@ export function TeamPage() {
         </div>
 
         {jobRoleError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{jobRoleError}</p>}
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
+        {/* Below lg (where the sidebar gives way to the bottom nav) the table
+            would scroll sideways, so each person stacks instead. */}
+        <ul className="divide-y divide-border rounded-md border border-border bg-card lg:hidden">
+          {users.map((u) => {
+            const buttons = memberButtons(u)
+            return (
+              <li key={u.id} className="flex flex-col gap-3 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate font-medium text-ink">{u.name}</span>
+                      {u.id === profile?.id && <span className="shrink-0 text-xs text-ink-subtle">You</span>}
+                    </div>
+                    <div className="truncate text-xs text-ink-muted">{u.email}</div>
+                  </div>
+                  <Badge className="shrink-0" tone={u.role === 'owner' ? 'accent' : 'neutral'}>
+                    {displayRole(u.role, u.role_category)}
+                  </Badge>
+                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-ink-muted">Employee role</dt>
+                    <dd className="mt-1">
+                      <JobRoleCell
+                        className="w-full"
+                        value={u.job_role}
+                        editable={canSetJobRoles}
+                        name={u.name}
+                        onChange={(v) => void setJobRole(u, v)}
+                      />
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-ink-muted">Last active</dt>
+                    <dd className="mt-1 text-ink">{lastActive(u)}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-xs text-ink-muted">Locations</dt>
+                    <dd className="mt-1">
+                      <SiteChips
+                        role={u.role}
+                        ids={u.location_ids}
+                        nameById={locNameById}
+                        activeIds={activeLocIds}
+                        limit={4}
+                      />
+                    </dd>
+                  </div>
+                </dl>
+                {buttons && <div className="-mx-1 -mb-1 flex flex-wrap justify-end gap-1">{buttons}</div>}
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="hidden overflow-x-auto rounded-md border border-border bg-card lg:block">
           <table className="w-full min-w-[880px] text-sm">
             <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
               <tr>
@@ -234,7 +428,7 @@ export function TeamPage() {
                     <div className="text-xs text-ink-muted">{u.email}</div>
                   </td>
                   <td className="px-3 py-2.5">
-                    <Badge tone={u.role === 'owner' ? 'accent' : 'neutral'}>
+                    <Badge className="whitespace-nowrap" tone={u.role === 'owner' ? 'accent' : 'neutral'}>
                       {displayRole(u.role, u.role_category)}
                     </Badge>
                   </td>
@@ -247,45 +441,20 @@ export function TeamPage() {
                     />
                   </td>
                   <td className="px-3 py-2.5 text-ink-muted">
-                    {u.role === 'owner'
-                      ? 'All locations'
-                      : u.location_ids.map((id) => locNameById[id] ?? '—').join(', ') ||
-                        '—'}
+                    <SiteChips
+                      role={u.role}
+                      ids={u.location_ids}
+                      nameById={locNameById}
+                      activeIds={activeLocIds}
+                      limit={6}
+                    />
                   </td>
-                  <td className="px-3 py-2.5 text-ink-muted">
-                    {u.last_seen_at
-                      ? formatDistanceToNow(new Date(u.last_seen_at), { addSuffix: true })
-                      : 'Never'}
-                  </td>
+                  <td className="px-3 py-2.5 text-ink-muted">{lastActive(u)}</td>
                   <td className="px-3 py-2.5 text-right">
                     {u.id === profile?.id ? (
                       <span className="text-xs text-ink-subtle">You</span>
                     ) : (
-                      <div className="flex justify-end gap-1">
-                        {/* The super admin edits anyone's pages, Admins included. */}
-                        {profile?.role === 'owner' && (u.role !== 'owner' || superAdmin) && (
-                          <Button variant="ghost" size="sm" onClick={() => setPermTarget(u)}>
-                            Permissions
-                          </Button>
-                        )}
-                        {u.role !== 'owner' && (
-                          <Button variant="ghost" size="sm" onClick={() => setEditUser(u)}>
-                            Edit
-                          </Button>
-                        )}
-                        {/* Admins (owners) can remove anyone, including other admins,
-                            except themselves and the protected user. */}
-                        {profile?.role === 'owner' && !isProtectedUser(u.name) && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-danger hover:text-danger"
-                            onClick={() => { setRemoveError(null); setRemoveTarget(u) }}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </div>
+                      <div className="flex justify-end gap-1">{memberButtons(u)}</div>
                     )}
                   </td>
                 </tr>
@@ -301,7 +470,34 @@ export function TeamPage() {
           <h2 className="text-sm font-semibold text-ink">
             Pending invitations ({invites.length})
           </h2>
-          <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <ul className="divide-y divide-border rounded-md border border-border bg-card lg:hidden">
+            {invites.map((inv) => {
+              const { expires, expired, lastSent } = inviteTiming(inv)
+              return (
+                <li key={inv.id} className="flex flex-col gap-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-all text-sm font-medium text-ink">{inv.email}</span>
+                    <Badge className="shrink-0" tone="neutral">{displayRole(inv.role, inv.role_category)}</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
+                    <span title={lastSent.toLocaleString()}>
+                      Sent {formatDistanceToNow(lastSent, { addSuffix: true })}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="size-3.5" />
+                      {expired ? (
+                        <span className="text-danger">Expired</span>
+                      ) : (
+                        `Expires ${formatDistanceToNow(expires, { addSuffix: true })}`
+                      )}
+                    </span>
+                  </div>
+                  <div className="-mx-1 -mb-1 flex flex-wrap justify-end gap-1">{inviteButtons(inv)}</div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-md border border-border bg-card lg:block">
             <table className="w-full min-w-[720px] text-sm">
               <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
                 <tr>
@@ -314,10 +510,7 @@ export function TeamPage() {
               </thead>
               <tbody>
                 {invites.map((inv) => {
-                  const expired = new Date(inv.expires_at) < new Date()
-                  // The invite/resend action always sets expires_at to now + the
-                  // fixed TTL, so the last time it was sent is expires_at - TTL.
-                  const lastSent = new Date(new Date(inv.expires_at).getTime() - INVITE_TTL_MS)
+                  const { expires, expired, lastSent } = inviteTiming(inv)
                   return (
                     <tr key={inv.id} className="border-t border-border hover:bg-content">
                       <td className="px-3 py-2.5 text-ink">{inv.email}</td>
@@ -333,44 +526,12 @@ export function TeamPage() {
                           {expired ? (
                             <span className="text-danger">expired</span>
                           ) : (
-                            formatDistanceToNow(new Date(inv.expires_at), { addSuffix: true })
+                            formatDistanceToNow(expires, { addSuffix: true })
                           )}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => navigator.clipboard.writeText(inviteUrl(inv.token))}
-                          >
-                            <Copy className="size-3.5" />
-                            Copy link
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={async () => {
-                              // Refresh the 72h window and email the link again.
-                              await resendInvitation(inv.id)
-                              await sendInviteEmail(inv.id)
-                              void load()
-                            }}
-                          >
-                            Resend
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-danger hover:text-danger"
-                            onClick={async () => {
-                              await revokeInvitation(inv.id)
-                              void load()
-                            }}
-                          >
-                            Revoke
-                          </Button>
-                        </div>
+                        <div className="flex justify-end gap-1">{inviteButtons(inv)}</div>
                       </td>
                     </tr>
                   )
@@ -393,7 +554,36 @@ export function TeamPage() {
             </p>
           </div>
           {rosterJobRoleError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{rosterJobRoleError}</p>}
-          <div className="overflow-x-auto rounded-md border border-border bg-card">
+          <ul className="divide-y divide-border rounded-md border border-border bg-card lg:hidden">
+            {convertibleNonUsers.map((e) => {
+              const name = `${e.first_name} ${e.last_name ?? ''}`.trim()
+              return (
+                <li key={e.id} className="flex flex-col gap-2 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-ink">{name}</div>
+                      <div className="text-xs text-ink-muted">{locNameById[e.location_id] ?? 'No location'}</div>
+                    </div>
+                    <Button className="shrink-0" variant="ghost" size="sm" onClick={() => setConvertTarget(e)}>
+                      <UserPlus className="size-3.5" />
+                      Convert to user
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="shrink-0 text-xs text-ink-muted">Employee role</span>
+                    <JobRoleCell
+                      className="min-w-0 flex-1"
+                      value={e.job_role as JobRole | null}
+                      editable={canSetJobRoles}
+                      name={name}
+                      onChange={(v) => void setRosterJobRole(e, v)}
+                    />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-md border border-border bg-card lg:block">
             <table className="w-full min-w-[720px] text-sm">
               <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
                 <tr>
