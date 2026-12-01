@@ -11,8 +11,8 @@
 //   { start, end, carWashIds? }          a backfill window (YYYY-MM-DD, at most 10
 //                                        days): service role or the super admin only
 //
-// Callers: the cron (service role), or someone who can open the page
-// (kevan@washlyfe.com, or a page grant from the super admin).
+// Callers: the cron (service role), or someone who can open the page (a Mighty
+// Wash Admin, or a page grant from the super admin), as msa_transcripts_reader().
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { pageGranted } from '../_shared/page_access.ts'
@@ -21,7 +21,6 @@ import { toRow, type Site } from './classify.ts'
 // deno-lint-ignore no-explicit-any
 type Any = any
 
-const READERS = ['kevan@washlyfe.com']
 const SUPER_ADMIN = 'kevan@washlyfe.com'
 const PAGE = '/app/msa-transcripts'
 // A page is ~2 KB an order. One run tops out near 25K orders (WORKER_RESOURCE_LIMIT
@@ -66,8 +65,10 @@ Deno.serve(async (req) => {
     const { data: u } = await userClient.auth.getUser()
     if (!u.user) return json({ error: 'unauthorized' }, 401, origin)
     const email = (u.user.email ?? '').toLowerCase()
-    if (!READERS.includes(email) && !(await pageGranted(svc, u.user.id, PAGE))) {
-      return json({ error: 'forbidden', message: 'MSA Transcripts is restricted.' }, 403, origin)
+    const { data: me } = await svc.from('users').select('role, account_id').eq('id', u.user.id).maybeSingle()
+    const admin = me?.role === 'owner' && me?.account_id === MW_ACCOUNT
+    if (!admin && !(await pageGranted(svc, u.user.id, PAGE))) {
+      return json({ error: 'forbidden', message: 'MSA Transcripts is for Admins.' }, 403, origin)
     }
     superAdmin = email === SUPER_ADMIN
   }

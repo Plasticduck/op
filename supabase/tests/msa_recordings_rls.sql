@@ -1,5 +1,5 @@
--- MSA Transcripts: who can read msa_recordings and the dashboard, and that the read
--- rule runs once per query (0271), not per row.
+-- MSA Transcripts: who can read msa_recordings and the dashboard (every Admin, plus
+-- page grants, 0272), and that the read rule runs once per query (0271), not per row.
 --
 -- One transaction that always rolls back. A failure raises "FAIL n: ...", a clean run
 -- ends by raising "ALL PASS". Needs msa_recordings filled (msa-transcripts-sync).
@@ -34,12 +34,13 @@ begin
 end $$;
 reset role;
 
--- 2. Another Admin (owner) without a grant sees nothing.
+-- 2. Every Admin (owner) reads it too, with no grant (0272).
 select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.owner'), 'role', 'authenticated', 'email', 'not-kevan@example.com')::text, true);
 set local role authenticated;
 do $$ begin
-  if current_setting('t.owner', true) <> '' and (select count(*) from public.msa_recordings) <> 0 then raise exception 'FAIL 4: an Admin without a grant can read recordings'; end if;
-  if current_setting('t.owner', true) <> '' and (public.msa_transcript_dashboard(current_date - 30, current_date)->'totals'->>'recorded')::int <> 0 then raise exception 'FAIL 5: dashboard leaks to an Admin without a grant'; end if;
+  if current_setting('t.owner', true) = '' then raise exception 'FAIL 4: no second Admin to test with'; end if;
+  if (select count(*) from public.msa_recordings) <> current_setting('t.total')::int then raise exception 'FAIL 4: another Admin does not see every recording'; end if;
+  if (public.msa_transcript_dashboard(current_date - 30, current_date)->'totals'->>'recorded')::int = 0 then raise exception 'FAIL 5: dashboard is empty for another Admin'; end if;
 end $$;
 reset role;
 

@@ -4,7 +4,7 @@ import type { Database } from '@/lib/database.types'
 
 // MSA Transcripts: FlexWash's recorded orders (POS / drive-thru audio with a
 // transcript), copied hourly into msa_recordings by msa-transcripts-sync
-// (migration 0269). Readable only by the people in msa_transcripts_reader().
+// (migration 0269). Readable by every Admin and by page grants (msa_transcripts_reader, 0272).
 
 export type MsaKind = 'membership_sale' | 'retail' | 'member' | 'fleet' | 'issue' | 'other'
 

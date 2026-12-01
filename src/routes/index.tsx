@@ -11,7 +11,6 @@ import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
-import { MSA_TRANSCRIPT_EMAILS } from '@/features/opssuite/msaTranscripts/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -339,7 +338,7 @@ export const router = createBrowserRouter([
           { path: 'cameras', element: mgr(<CamerasPage />) },
           { path: 'bonuses', element: mgr(<RequireGmBonus><BonusesPage /></RequireGmBonus>) },
           { path: 'commissions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<CommissionsPage />)}</RequireEmails> },
-          { path: 'msa-transcripts', element: <RequireEmails allow={MSA_TRANSCRIPT_EMAILS}>{s(<MsaTranscriptsPage />)}</RequireEmails> },
+          { path: 'msa-transcripts', element: <RequireRole allow={['owner']}><RequireSitePerformance>{s(<MsaTranscriptsPage />)}</RequireSitePerformance></RequireRole> },
           { path: 'quickbooks', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<QuickBooksPage />)}</RequireEmails> },
           // Kevan's page. The model's data is kept to the fpa_readers list in the database.
           { path: 'fpa', element: <RequireEmails allow={FPA_PAGE_EMAILS}>{s(<FpaPage />)}</RequireEmails> },

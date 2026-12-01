@@ -91,7 +91,6 @@ import { IT_INVENTORY_EMAILS } from '@/features/it/inventory/access'
 import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
-import { MSA_TRANSCRIPT_EMAILS } from '@/features/opssuite/msaTranscripts/access'
 
 type NavItem = {
   to: string
@@ -220,13 +219,12 @@ export const NAV_GROUPS: NavGroup[] = [
         emails: ['kevan@washlyfe.com'],
       },
       {
-        // FlexWash's recorded orders + transcripts (customer names, staff side talk),
-        // so pre-launch it's Kevan's; the list is in msaTranscripts/access.ts.
+        // FlexWash's recorded orders + transcripts (customer names, staff side talk):
+        // every Admin, and anyone else only by a super admin grant (migration 0272).
         to: '/app/msa-transcripts',
         label: 'MSA Transcripts',
         icon: AudioLines,
         roles: ['owner'],
-        emails: MSA_TRANSCRIPT_EMAILS,
         flag: 'site_performance',
       },
       {
