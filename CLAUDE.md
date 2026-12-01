@@ -65,6 +65,12 @@ but not what RLS allows. See **Access control** below.
   access rules decide what they get (as on Labor Data / On the Clock). `isolved-live`
   returns every site, so a Regional Manager is narrowed to their region there. Mighty Wash
   owner/manager only, never the Corporate Display login.
+  House accounts: `house_accounts` (`ask-operator/house_accounts.ts`) reads MW19's house
+  accounts (commercial fleets such as Devon Energy, entered as "DEVON #ARI" and the like)
+  live from SiteWatch through `drb-house-accounts`: revenue by account against a compare
+  period, or (`action: 'vehicles'`) every vehicle on matching accounts with plate, VIN,
+  year/make/model, visits and services. A visit is a day with a net charge, since a void
+  and its re-ring are separate tickets. Mighty Wash owner/manager, as on the page.
   Conversation history: each person's Operator AI conversations are kept in
   `ai_conversations` / `ai_messages` (migration 0237, RLS: their own only; the app can
   read, rename and delete, ask-operator writes the turns with the service role so an
@@ -215,7 +221,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0267.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0268.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

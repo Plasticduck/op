@@ -18,6 +18,8 @@
 // it is the immediately preceding equal-length period.
 //
 // Body: { start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', compareStart?: 'YYYY-MM-DD', compareEnd?: 'YYYY-MM-DD' }
+// or, for each vehicle serviced on matching accounts (Operator AI's house_accounts tool):
+//       { action: 'vehicles', start, end, search: 'devon', visits?: true }
 // Auth: owner/manager of the Mighty Wash account, or the service role.
 // Secrets: MW_DASHBOARD_PASSWORD (503 if absent), MW_DASHBOARD_URL (optional).
 
@@ -152,6 +154,101 @@ async function washOnLubeTickets(base: string, cookie: string, startTs: string, 
   return { tickets: Math.round(num(r[0])), revenue: Math.round(num(r[1]) * 100) / 100 }
 }
 
+// Vehicle activity (body.action = 'vehicles'): every vehicle serviced on house
+// accounts whose name, plate or VIN contains `search` (e.g. "devon"), for Operator
+// AI. In SiteWatch a lube customer record is one vehicle: YR/MAKE/MODEL/VIN on
+// CUSTOMER (MAKE and MODEL are CARMAKE/CARMODEL ids), the plate is the CUSTOMERCODE
+// rung up. A void and its re-ring are separate tickets (a void's charge is
+// positive), so a visit is a day whose net charge for the vehicle is above zero,
+// not a ticket. Services are the priced lube lines on that day's charge tickets.
+type Visit = { date: string; spent: number; services: string[] }
+type Vehicle = {
+  plate: string; vin: string | null; year: string | null; make: string | null; model: string | null
+  account: string; visits: number; spent: number; firstVisit: string | null; lastVisit: string | null
+  services: { name: string; count: number }[]; visitList?: Visit[]
+}
+const searchText = (s: unknown): string =>
+  String(s ?? '').replace(/[^A-Za-z0-9 #&.\-/]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+
+async function vehicleActivity(base: string, cookie: string, startTs: string, endTs: string, search: string, withVisits: boolean) {
+  const q = search.toUpperCase()
+  const match =
+    `(c.FIRSTNAME CONTAINING '${q}' OR c.LASTNAME CONTAINING '${q}' OR c.COMPANY CONTAINING '${q}' ` +
+    `OR cc.CODE CONTAINING '${q}' OR c.VIN CONTAINING '${q}')`
+  const tickets: Any[][] = []
+  let truncated = true
+  for (let page = 0; page < 5; page++) {
+    const sql =
+      `SELECT FIRST ${PAGE} SKIP ${tickets.length} s.OBJID, s.LOGDATE, c.OBJID, TRIM(c.FIRSTNAME), TRIM(c.LASTNAME), ` +
+      `TRIM(cc.CODE), TRIM(c.YR), TRIM(mk.NAME), TRIM(mo.NAME), TRIM(c.VIN), SUM(si.AMT), ` +
+      `(SELECT LIST(TRIM(it.NAME), '|') FROM SALEITEMS li JOIN ITEM it ON it.OBJID = li.ITEM ` +
+      `JOIN ITEMRPTCATEGORY rc ON rc.OBJID = it.REPORTCATEGORY ` +
+      `WHERE li.SITE = s.SITE AND li.SALEID = s.OBJID AND rc.BRANCH STARTING WITH '001003' AND li.AMT <> 0) ` +
+      `FROM SALE s ` +
+      `JOIN SALEITEMS si ON si.SITE = s.SITE AND si.SALEID = s.OBJID ` +
+      `JOIN CUSTOMERCODE cc ON cc.OBJID = s.CUSTOMERCODE ` +
+      `JOIN CUSTOMER c ON c.OBJID = cc.CUSTOMER ` +
+      `LEFT JOIN CARMAKE mk ON mk.ID = c.MAKE ` +
+      `LEFT JOIN CARMODEL mo ON mo.ID = c.MODEL ` +
+      `WHERE s.SITE = ${LUBE_SITE} AND si.ITEM = ${HOUSE_CHARGE_ITEM} ` +
+      `AND s.LOGDATE >= '${startTs}' AND s.LOGDATE < '${endTs}' AND ${HAS_LUBE} AND ${match} ` +
+      `GROUP BY s.OBJID, s.SITE, s.LOGDATE, c.OBJID, TRIM(c.FIRSTNAME), TRIM(c.LASTNAME), TRIM(cc.CODE), ` +
+      `TRIM(c.YR), TRIM(mk.NAME), TRIM(mo.NAME), TRIM(c.VIN) ` +
+      `ORDER BY s.OBJID`
+    const res = await runSql(base, cookie, sql)
+    const got = res.rows ?? []
+    tickets.push(...got)
+    if (got.length === 0 || (got.length < PAGE && !res.truncated)) { truncated = false; break }
+  }
+
+  const str = (v: unknown) => (v == null || String(v).trim() === '' ? null : String(v).trim())
+  // vehicle key -> its details and its tickets grouped by day
+  const byVehicle = new Map<string, { v: Vehicle; days: Map<string, { net: number; services: Set<string> }> }>()
+  for (const r of tickets) {
+    const plate = str(r[5]) ?? '(no plate)'
+    const key = `${r[2]}|${plate}`
+    let e = byVehicle.get(key)
+    if (!e) {
+      e = {
+        v: {
+          plate, vin: str(r[9]), year: str(r[6]), make: str(r[7]), model: str(r[8]),
+          account: nameOf(r[3], r[4], r[2]), visits: 0, spent: 0, firstVisit: null, lastVisit: null, services: [],
+        },
+        days: new Map(),
+      }
+      byVehicle.set(key, e)
+    }
+    const date = String(r[1] ?? '').slice(0, 10)
+    let d = e.days.get(date)
+    if (!d) { d = { net: 0, services: new Set() }; e.days.set(date, d) }
+    const amt = num(r[10])
+    d.net += -amt // AMT is negative for a charge, positive for a void
+    if (amt < 0) for (const s of String(r[11] ?? '').split('|')) if (s.trim()) d.services.add(s.trim())
+  }
+
+  const vehicles: Vehicle[] = []
+  for (const { v, days } of byVehicle.values()) {
+    const counts = new Map<string, number>()
+    const visits: Visit[] = []
+    for (const [date, d] of [...days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const spent = Math.round(d.net * 100) / 100
+      if (spent <= 0) continue // voided outright
+      visits.push({ date, spent, services: [...d.services] })
+      for (const s of d.services) counts.set(s, (counts.get(s) ?? 0) + 1)
+    }
+    if (!visits.length) continue
+    v.visits = visits.length
+    v.spent = Math.round(visits.reduce((s, x) => s + x.spent, 0) * 100) / 100
+    v.firstVisit = visits[0].date
+    v.lastVisit = visits[visits.length - 1].date
+    v.services = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))
+    if (withVisits) v.visitList = visits.reverse()
+    vehicles.push(v)
+  }
+  vehicles.sort((a, b) => b.spent - a.spent)
+  return { vehicles, truncated }
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin')
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) })
@@ -175,13 +272,44 @@ Deno.serve(async (req) => {
     if (p.account_id !== MW_ACCOUNT) return json({ error: 'unsupported_account' }, 400, origin)
   }
 
-  let body: { start?: unknown; end?: unknown; compareStart?: unknown; compareEnd?: unknown } = {}
+  let body: { start?: unknown; end?: unknown; compareStart?: unknown; compareEnd?: unknown; action?: unknown; search?: unknown; visits?: unknown } = {}
   try { body = await req.json() } catch { /* empty */ }
   if (!isDate(body.start) || !isDate(body.end) || body.start > body.end) {
     return json({ error: 'bad_request', message: 'start and end must be YYYY-MM-DD with start <= end.' }, 400, origin)
   }
   const start = body.start as string
   const end = body.end as string
+
+  if (body.action === 'vehicles') {
+    const search = searchText(body.search)
+    if (search.length < 2) {
+      return json({ error: 'bad_request', message: 'search needs at least 2 letters or digits of an account name, plate or VIN.' }, 400, origin)
+    }
+    if (Date.parse(end) - Date.parse(start) > 731 * 86400_000) {
+      return json({ error: 'bad_request', message: 'Pick a range of two years or less.' }, 400, origin)
+    }
+    try {
+      const cookie = await login(base, password)
+      const { vehicles, truncated } = await vehicleActivity(base, cookie, `${start} 00:00:00`, `${addDays(end, 1)} 00:00:00`, search, body.visits === true)
+      return json({
+        ok: true,
+        site: LUBE_SITE,
+        siteLabel: 'MW19',
+        range: { start, end },
+        search,
+        summary: {
+          vehicles: vehicles.length,
+          visits: vehicles.reduce((s, v) => s + v.visits, 0),
+          spent: Math.round(vehicles.reduce((s, v) => s + v.spent, 0) * 100) / 100,
+        },
+        vehicles,
+        truncated,
+        note: 'House-charged lube visits at MW19 for accounts whose name, plate or VIN contains the search. A visit is a day with a net house charge; voided charges are netted out. Services are the priced lube lines rung up.',
+      }, 200, origin)
+    } catch (e) {
+      return json({ error: 'query_failed', message: e instanceof Error ? e.message : String(e) }, 502, origin)
+    }
+  }
   const hasCompare = body.compareStart != null || body.compareEnd != null
   if (hasCompare && (!isDate(body.compareStart) || !isDate(body.compareEnd) || body.compareStart > body.compareEnd)) {
     return json({ error: 'bad_request', message: 'compareStart and compareEnd must be YYYY-MM-DD with compareStart <= compareEnd.' }, 400, origin)

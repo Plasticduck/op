@@ -38,6 +38,7 @@ import type { McpSession } from '../_shared/mcp.ts'
 import { HOURLY_TOOL, hourlyCars } from './hourly.ts'
 import { ISOLVED_LABOR_TOOL, ISOLVED_NOTE, ISOLVED_ON_CLOCK_TOOL, isolvedLabor, isolvedOnTheClock } from './isolved.ts'
 import { fpaPrompt, type FpaVersionInfo } from './fpa.ts'
+import { HOUSE_ACCOUNTS_NOTE, HOUSE_ACCOUNTS_TOOL, houseAccounts } from './house_accounts.ts'
 import { appendUserNote, recoverCutOff } from './cutoff.ts'
 import { RECALL_TOOL, openConversation, recall, recentNote, saveAnswer, type Convo } from './history.ts'
 
@@ -320,8 +321,14 @@ const TOOL_DETAIL: Record<string, string> = {
   recall_conversations: 'Looking back through your past conversations',
   isolved_labor: 'Pulling labor hours from iSolved',
   isolved_on_the_clock: 'Checking who is on the clock in iSolved',
+  house_accounts: 'Pulling house accounts from SiteWatch',
 }
-const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock'])
+const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock', 'house_accounts'])
+
+// Sent when a round ends with no words at all (it happens now and then right after
+// tool results). The next round has no tools, so it has to write the answer.
+const NO_TEXT_NOTE =
+  'You stopped without writing anything. Write your answer to the question now from what you have found. If you could not find it, say plainly what you checked and what was missing, and suggest what to ask instead.'
 
 // Rows in a CoreNav answer, when it's JSON with a list in it.
 function countRows(text: string): number {
@@ -599,6 +606,9 @@ Deno.serve(async (req) => {
   // own access rules decide what each one gets. Never on the shared office login.
   const isolvedAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT && profile.role_category !== 'corporate_display'
   if (isolvedAvailable) tools.push(ISOLVED_LABOR_TOOL, ISOLVED_ON_CLOCK_TOOL)
+  // MW19 house accounts from SiteWatch: same people as the House Accounts page.
+  const houseAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT
+  if (houseAvailable) tools.push(HOUSE_ACCOUNTS_TOOL)
   const isolvedCtx = { userClient, svc, uid, accountId: profile.account_id as string, roleCategory: (profile.role_category ?? null) as string | null }
   // The FP&A model, described only to the people on its reader list (asked as the
   // user, so it's their access that decides); RLS keeps the rows from everyone else.
@@ -676,14 +686,16 @@ Deno.serve(async (req) => {
     // The next round picks up a written answer that was cut off mid-sentence.
     let resuming = false
     let cutOffs = 0
+    let askedForText = false
     for (let i = 0; i < MAX_STEPS; i++) {
       emit({ t: 'phase', phase: 'thinking' })
       // On the last allowed round, withhold the tools so the model can only
       // reply with prose. That turns "too many steps" into a real answer built
-      // from whatever it has already gathered. Running late, or a second reply
-      // cut off at the length limit, ends the same way.
+      // from whatever it has already gathered. Running late, a second reply
+      // cut off at the length limit, or a round that came back blank ends the
+      // same way.
       const late = Date.now() - startedAt > LATE_MS
-      const finalRound = i === MAX_STEPS - 1 || late || cutOffs >= 2
+      const finalRound = i === MAX_STEPS - 1 || late || cutOffs >= 2 || askedForText
       const turn = anthropic.messages.stream({
         model: MODEL,
         max_tokens: late ? LATE_TOKENS : MAX_TOKENS,
@@ -700,6 +712,7 @@ Deno.serve(async (req) => {
               `Today is ${today}. Answer for this user's data only. ${perfNote}${restrictedNote}` +
               (flex ? ` ${flexUserNote(flexAccess, flex.ownLogin)}` : '') +
               (isolvedAvailable ? ` ${ISOLVED_NOTE}` : '') +
+              (houseAvailable ? ` ${HOUSE_ACCOUNTS_NOTE}` : '') +
               (fpaNote ? `\n\n${fpaNote}\n` : '') +
               (connectNotes.length ? ` ${connectNotes.join(' ')}` : '') +
               historyNote +
@@ -750,6 +763,14 @@ Deno.serve(async (req) => {
       resuming = false
 
       if (resp.stop_reason !== 'tool_use') {
+        // A blank round after tool results would otherwise end as "I could not
+        // find an answer." Ask once for the written answer instead.
+        if (!shown.trim() && !askedForText && !finalRound && i < MAX_STEPS - 1) {
+          console.warn(`ask-operator: round ${i + 1} ended with no text (${resp.stop_reason}); asking for the answer`)
+          askedForText = true
+          appendUserNote(messages, NO_TEXT_NOTE)
+          continue
+        }
         return { answer: shown.trim() || 'I could not find an answer.', steps }
       }
 
@@ -910,6 +931,24 @@ Deno.serve(async (req) => {
               : await isolvedOnTheClock((block.input ?? {}) as { site?: string }, isolvedCtx)
             if (content.startsWith('NO_ACCESS')) step.rowCount = 0
             else try { const d = JSON.parse(content); step.rowCount = (d.employees ?? d.sites ?? []).length } catch { /* not counted */ }
+          } catch (e) {
+            step.error = e instanceof Error ? e.message : String(e)
+            content = `ERROR: ${step.error}`
+          }
+          steps.push(step)
+          emit({ t: 'step', step })
+          toolResults.push({ type: 'tool_result', tool_use_id: block.id, content, ...(step.error ? { is_error: true } : {}) })
+          continue
+        }
+
+        if (block.name === 'house_accounts' && houseAvailable) {
+          const input = (block.input ?? {}) as Parameters<typeof houseAccounts>[0]
+          const step: Step = { tool: 'house_accounts', sql: `House accounts ${JSON.stringify(input)}` }
+          let content: string
+          try {
+            const r = await houseAccounts(input, userClient)
+            content = r.text
+            step.rowCount = r.rows
           } catch (e) {
             step.error = e instanceof Error ? e.message : String(e)
             content = `ERROR: ${step.error}`
