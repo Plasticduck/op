@@ -11,6 +11,7 @@ import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
+import { MSA_TRANSCRIPT_EMAILS } from '@/features/opssuite/msaTranscripts/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -144,6 +145,7 @@ const InteriorReportingPage = lz(() => import('@/features/opssuite/InteriorRepor
 const CamerasPage = lz(() => import('@/features/cameras/CamerasPage'))
 const BonusesPage = lz(() => import('@/features/opssuite/BonusesPage'))
 const CommissionsPage = lz(() => import('@/features/opssuite/CommissionsPage'))
+const MsaTranscriptsPage = lz(() => import('@/features/opssuite/msaTranscripts/MsaTranscriptsPage'))
 const QuickBooksPage = lz(() => import('@/features/quickbooks/QuickBooksPage'))
 const FpaPage = lz(() => import('@/features/fpa/FpaPage'))
 const EventPayPage = lz(() => import('@/features/opssuite/EventPayPage'))
@@ -337,6 +339,7 @@ export const router = createBrowserRouter([
           { path: 'cameras', element: mgr(<CamerasPage />) },
           { path: 'bonuses', element: mgr(<RequireGmBonus><BonusesPage /></RequireGmBonus>) },
           { path: 'commissions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<CommissionsPage />)}</RequireEmails> },
+          { path: 'msa-transcripts', element: <RequireEmails allow={MSA_TRANSCRIPT_EMAILS}>{s(<MsaTranscriptsPage />)}</RequireEmails> },
           { path: 'quickbooks', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<QuickBooksPage />)}</RequireEmails> },
           // Kevan's page. The model's data is kept to the fpa_readers list in the database.
           { path: 'fpa', element: <RequireEmails allow={FPA_PAGE_EMAILS}>{s(<FpaPage />)}</RequireEmails> },

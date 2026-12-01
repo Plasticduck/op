@@ -11860,6 +11860,98 @@ export type Database = {
           },
         ]
       }
+      msa_recordings: {
+        Row: {
+          account_id: string
+          audio_id: string | null
+          audio_url: string | null
+          car_wash_id: string
+          customer_id: string | null
+          customer_name: string | null
+          employee_id: string | null
+          employee_name: string | null
+          id: string
+          kind: string
+          line_items: Json
+          local_at: string
+          local_date: string | null
+          local_hour: number | null
+          pitched: boolean | null
+          plan_tier: string | null
+          purchased: string[]
+          segments: Json | null
+          site_number: number
+          synced_at: string
+          topics: string[] | null
+          total_cents: number
+          transcribed: boolean | null
+          transcript: string | null
+          word_count: number | null
+        }
+        Insert: {
+          account_id: string
+          audio_id?: string | null
+          audio_url?: string | null
+          car_wash_id: string
+          customer_id?: string | null
+          customer_name?: string | null
+          employee_id?: string | null
+          employee_name?: string | null
+          id: string
+          kind: string
+          line_items?: Json
+          local_at: string
+          local_date?: never
+          local_hour?: never
+          pitched?: never
+          plan_tier?: string | null
+          purchased?: string[]
+          segments?: Json | null
+          site_number: number
+          synced_at?: string
+          topics?: never
+          total_cents?: number
+          transcribed?: never
+          transcript?: string | null
+          word_count?: never
+        }
+        Update: {
+          account_id?: string
+          audio_id?: string | null
+          audio_url?: string | null
+          car_wash_id?: string
+          customer_id?: string | null
+          customer_name?: string | null
+          employee_id?: string | null
+          employee_name?: string | null
+          id?: string
+          kind?: string
+          line_items?: Json
+          local_at?: string
+          local_date?: never
+          local_hour?: never
+          pitched?: never
+          plan_tier?: string | null
+          purchased?: string[]
+          segments?: Json | null
+          site_number?: number
+          synced_at?: string
+          topics?: never
+          total_cents?: number
+          transcribed?: never
+          transcript?: string | null
+          word_count?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "msa_recordings_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           created_at: string
@@ -18995,6 +19087,20 @@ export type Database = {
       mw_daily_summary:
         | { Args: never; Returns: Json }
         | { Args: { p_day: string }; Returns: Json }
+      msa_topics: { Args: { t: string }; Returns: string[] }
+      msa_transcript_dashboard: {
+        Args: {
+          p_employee?: string
+          p_end: string
+          p_sites?: number[]
+          p_start: string
+        }
+        Returns: Json
+      }
+      msa_transcripts_reader: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       notify_location_managers: {
         Args: { p_kind: string; p_location_id: string; p_payload: Json }
         Returns: undefined
