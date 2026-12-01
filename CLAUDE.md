@@ -33,7 +33,10 @@ but not what RLS allows. See **Access control** below.
   `suggest-schedule`, `suggest-social-post`, `analyze-market-deals`,
   `extract-drb-gsr`, `invoice-inbound`,
   `fetch-competitor-data`, `classify-work-order`, `tunnel-from-photos` (a tunnel
-  drawing from photos, on `claude-opus-5-5`). Model id lives in each
+  drawing from photos, on `claude-opus-5-5`), `msa-pitch-grade` (grades MSA Transcripts
+  conversations against the W.A.S.H. sales pitch into `msa_pitch_grades`, migrations
+  0273-0274: `claude-sonnet-5-5` through the Message Batches API on a 20-minute cron;
+  rubric and tests in its `rubric.ts`). Model id lives in each
   function; default `claude-sonnet-4-6` (`ask-operator` also honors an
   `ANTHROPIC_MODEL` secret; `classify-work-order` uses `claude-opus-5-5`).
   Operator AI's replies can run to 12,000 tokens (a report covering every site needs

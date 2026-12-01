@@ -20,7 +20,7 @@ const dayLabel = (d: string) => { const [, m, dd] = d.split('-').map(Number); re
 const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 const hourName = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString('en-US', { hour: 'numeric' })
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+export function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{label}</div>
@@ -30,7 +30,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   )
 }
 
-function Card({ title, sub, actions, children, className }: { title: string; sub?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, sub, actions, children, className }: { title: string; sub?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-xl border border-border bg-card', className)}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
@@ -61,9 +61,9 @@ function RateTip({ title, r }: { title: string; r: RateCounts }) {
 }
 
 // ---- sortable table ------------------------------------------------------------
-type Col<T> = { key: string; label: string; get: (r: T) => number | string | null; show?: (r: T) => ReactNode; left?: boolean; title?: string }
+export type Col<T> = { key: string; label: string; get: (r: T) => number | string | null; show?: (r: T) => ReactNode; left?: boolean; title?: string }
 
-function SortTable<T>({ rows, cols, initial, rowKey, onRow, rowTitle }: {
+export function SortTable<T>({ rows, cols, initial, rowKey, onRow, rowTitle }: {
   rows: T[]; cols: Col<T>[]; initial: string; rowKey: (r: T) => string; onRow?: (r: T) => void; rowTitle?: string
 }) {
   const [sort, setSort] = useState<{ key: string; desc: boolean }>({ key: initial, desc: true })

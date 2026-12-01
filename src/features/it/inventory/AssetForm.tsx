@@ -419,7 +419,7 @@ export function AssetForm({
         // Empty = follow the model's warranty from the purchase date.
         warranty_end_date: form.warranty_end_date || null,
         notes: form.notes.trim() || null,
-        custom_values: customValues() as Json,
+        custom_values: customValues() as NonNullable<Json>,
       }
 
       if (mode === 'edit' && asset) {

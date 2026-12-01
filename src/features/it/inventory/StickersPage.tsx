@@ -554,7 +554,7 @@ function Calibrate({ row, refs, logo, onSaved }: { row: ItLabelTemplate; refs: I
     setError(null)
     const { error: err } = await itInventory.updateTemplate(row.id, {
       offset_x_mm: tpl.offset_x_mm, offset_y_mm: tpl.offset_y_mm, scale: Math.round(tpl.scale * 1000) / 1000,
-      layout: tpl.layout as unknown as Json,
+      layout: tpl.layout as unknown as NonNullable<Json>,
     })
     setSaving(false)
     if (err) setError(err.message)
@@ -857,8 +857,8 @@ function AddSizeDialog({ refs, accountId, logo, onClose, onAdded }: {
       account_id: accountId,
       name: name.trim(),
       kind,
-      page_spec: built.spec as unknown as Json,
-      layout: built.layout as unknown as Json,
+      page_spec: built.spec as unknown as NonNullable<Json>,
+      layout: built.layout as unknown as NonNullable<Json>,
       is_outdoor: outdoor,
       sort_order: Math.max(0, ...refs.templates.map((t) => t.sort_order)) + 10,
     })

@@ -49,19 +49,19 @@ export const itFieldChecklists = {
   start: (row: { account_id: string; location_id: string; tech_id: string; tech_name: string | null }) =>
     supabase
       .from('it_field_checklists')
-      .insert({ ...row, items: blankItems() as unknown as Json })
+      .insert({ ...row, items: blankItems() as unknown as NonNullable<Json> })
       .select('id')
       .single(),
   save: (id: string, items: ItChecklistItem[], notes: string) =>
     supabase
       .from('it_field_checklists')
-      .update({ items: items as unknown as Json, notes: notes || null, updated_at: new Date().toISOString() })
+      .update({ items: items as unknown as NonNullable<Json>, notes: notes || null, updated_at: new Date().toISOString() })
       .eq('id', id),
   submit: (id: string, items: ItChecklistItem[], notes: string) =>
     supabase
       .from('it_field_checklists')
       .update({
-        items: items as unknown as Json,
+        items: items as unknown as NonNullable<Json>,
         notes: notes || null,
         status: 'submitted',
         submitted_at: new Date().toISOString(),

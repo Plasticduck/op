@@ -146,7 +146,7 @@ export default function EventPayPage() {
       requester_name: requesterName.trim(),
       submitted_by: profile.id,
       submitter_name: profile.name || null,
-      attendees: attendees as unknown as Json,
+      attendees: attendees as unknown as NonNullable<Json>,
       notes: notes.trim() || null,
     })
     if (err || !data) {
