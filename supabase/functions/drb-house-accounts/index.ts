@@ -161,9 +161,11 @@ async function washOnLubeTickets(base: string, cookie: string, startTs: string, 
 // rung up. A void and its re-ring are separate tickets (a void's charge is
 // positive), so a visit is a day whose net charge for the vehicle is above zero,
 // not a ticket. Services are the priced lube lines on that day's charge tickets.
+// One truck can sit on several customer records and plates (temporary tags, a plate
+// change, the end of the VIN typed as the plate), so vehicles are keyed by VIN.
 type Visit = { date: string; spent: number; services: string[] }
 type Vehicle = {
-  plate: string; vin: string | null; year: string | null; make: string | null; model: string | null
+  plate: string; otherPlates?: string[]; vin: string | null; year: string | null; make: string | null; model: string | null
   account: string; visits: number; spent: number; firstVisit: string | null; lastVisit: string | null
   services: { name: string; count: number }[]; visitList?: Visit[]
 }
@@ -202,22 +204,29 @@ async function vehicleActivity(base: string, cookie: string, startTs: string, en
   }
 
   const str = (v: unknown) => (v == null || String(v).trim() === '' ? null : String(v).trim())
-  // vehicle key -> its details and its tickets grouped by day
-  const byVehicle = new Map<string, { v: Vehicle; days: Map<string, { net: number; services: Set<string> }> }>()
+  const realVin = (v: string | null) => !!v && v.length >= 11 && !/^(.)\1+$/.test(v)
+  // vehicle key -> its details, the plates it was rung up under (latest last) and
+  // its tickets grouped by day. Tickets come oldest first, so later ones win.
+  const byVehicle = new Map<string, { v: Vehicle; plates: string[]; days: Map<string, { net: number; services: Set<string> }> }>()
   for (const r of tickets) {
     const plate = str(r[5]) ?? '(no plate)'
-    const key = `${r[2]}|${plate}`
+    const vin = str(r[9])
+    const key = realVin(vin) ? `vin:${vin!.toUpperCase()}` : `${r[2]}|${plate}`
     let e = byVehicle.get(key)
     if (!e) {
       e = {
         v: {
-          plate, vin: str(r[9]), year: str(r[6]), make: str(r[7]), model: str(r[8]),
+          plate, vin, year: str(r[6]), make: str(r[7]), model: str(r[8]),
           account: nameOf(r[3], r[4], r[2]), visits: 0, spent: 0, firstVisit: null, lastVisit: null, services: [],
         },
+        plates: [],
         days: new Map(),
       }
       byVehicle.set(key, e)
     }
+    e.plates = [...e.plates.filter((p) => p !== plate), plate]
+    e.v.plate = plate
+    e.v.account = nameOf(r[3], r[4], r[2])
     const date = String(r[1] ?? '').slice(0, 10)
     let d = e.days.get(date)
     if (!d) { d = { net: 0, services: new Set() }; e.days.set(date, d) }
@@ -227,7 +236,8 @@ async function vehicleActivity(base: string, cookie: string, startTs: string, en
   }
 
   const vehicles: Vehicle[] = []
-  for (const { v, days } of byVehicle.values()) {
+  for (const { v, plates, days } of byVehicle.values()) {
+    if (plates.length > 1) v.otherPlates = plates.slice(0, -1).reverse()
     const counts = new Map<string, number>()
     const visits: Visit[] = []
     for (const [date, d] of [...days.entries()].sort(([a], [b]) => a.localeCompare(b))) {
@@ -304,7 +314,7 @@ Deno.serve(async (req) => {
         },
         vehicles,
         truncated,
-        note: 'House-charged lube visits at MW19 for accounts whose name, plate or VIN contains the search. A visit is a day with a net house charge; voided charges are netted out. Services are the priced lube lines rung up.',
+        note: 'House-charged lube visits at MW19 for accounts whose name, plate or VIN contains the search. One row per VIN (otherPlates = earlier plates it was rung up under). A visit is a day with a net house charge; voided charges are netted out. Services are the priced lube lines rung up.',
       }, 200, origin)
     } catch (e) {
       return json({ error: 'query_failed', message: e instanceof Error ? e.message : String(e) }, 502, origin)

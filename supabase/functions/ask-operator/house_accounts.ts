@@ -12,7 +12,7 @@ export const HOUSE_ACCOUNTS_TOOL: Anthropic.Tool = {
   name: 'house_accounts',
   description:
     "MW19 (the Lube Shop) house accounts, live from SiteWatch: commercial fleets that charge oil changes and lube services to an account (also called fleet accounts or fleet activity). A company usually has many account records, one per vehicle or driver, entered loosely: Devon Energy's trucks are \"DEVON #ARI\", \"DEVON ENERGY ARI\", \"ARI Devon Energy\" and so on, so search by the company's key word (devon), not the full name. " +
-    "mode 'vehicles' (for any question about a company's vehicles or what was done to them): every vehicle serviced on accounts whose name, plate or VIN contains search, with plate, VIN, year, make, model, visits, dollars charged, first and last visit, and the services done (counted by visit); visits: true adds each visit's date, dollars and services (best with a narrow search such as one plate). " +
+    "mode 'vehicles' (for any question about a company's vehicles or what was done to them): every vehicle serviced on accounts whose name, plate or VIN contains search, one row per VIN, with its latest plate (other_plates = earlier plates or temporary tags it was rung up under), year, make, model, visits, dollars charged, first and last visit, and the services done (counted by visit); visits: true adds each visit's date, dollars and services (best with a narrow search such as one plate). A search word can also match a person's name (a driver called Devon), so mention rows whose account name doesn't look like the company. " +
     "mode 'accounts' (for revenue and trends): each account's charges for start-end against a compare period (the period just before, same length, unless compare_start/compare_end are given), with % change, tickets, average ticket, last visit, new and lapsed flags; search narrows to matching names, and without search the top accounts and companies come back. " +
     "Only lube tickets count (wash-only house charges are left out). This is not Mighty Wash's own trucks: those are in Verizon Reveal (fleet_people, vehicle_site_visits).",
   input_schema: {
@@ -72,6 +72,7 @@ export async function houseAccounts(input: Input, client: SupabaseClient): Promi
     const vehicles = ((d.vehicles ?? []) as Any[]).map((v) => {
       const row: Record<string, unknown> = {
         plate: v.plate,
+        ...(Array.isArray(v.otherPlates) && v.otherPlates.length ? { other_plates: v.otherPlates.join(', ') } : {}),
         vin: v.vin,
         year: v.year,
         vehicle: [v.make, v.model].filter(Boolean).join(' ') || null,

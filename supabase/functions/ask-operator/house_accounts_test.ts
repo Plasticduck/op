@@ -44,6 +44,14 @@ Deno.test('vehicles: asks for the vehicles action and trims each row', async () 
   assert(!('truncated' in out))
 })
 
+Deno.test('vehicles: earlier plates for the same VIN are listed', async () => {
+  const v = { ...vehicle('XLD6993-TX'), otherPlates: ['26373-NM', 'YAM5D0V1-OK'] }
+  const { client } = fakeClient(() => ({ data: { ok: true, summary: {}, vehicles: [v, vehicle('726XNA-NM')] } }))
+  const out = JSON.parse((await houseAccounts({ mode: 'vehicles', start: '2025-12-01', end: '2026-11-30', search: 'devon' }, client)).text)
+  assertEquals(out.vehicles[0].other_plates, '26373-NM, YAM5D0V1-OK')
+  assert(!('other_plates' in out.vehicles[1]))
+})
+
 Deno.test('vehicles: visit lists stop once the answer gets long, and say so', async () => {
   const many = Array.from({ length: 400 }, (_, i) => vehicle(`P${i}`, 8))
   const { client } = fakeClient(() => ({ data: { ok: true, summary: {}, vehicles: many } }))
