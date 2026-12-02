@@ -67,7 +67,9 @@ but not what RLS allows. See **Access control** below.
   call `isolved-labor` / `isolved-live` with the person's own login, so those functions'
   access rules decide what they get (as on Labor Data / On the Clock). `isolved-live`
   returns every site, so a Regional Manager is narrowed to their region there. Mighty Wash
-  owner/manager only, never the Corporate Display login.
+  owner/manager only, never the Corporate Display login. iSolved is the only source of
+  labor hours Operator AI gives: SiteWatch's are kept out of `get_site_performance` and
+  `run_sql` (`ask-operator/labor_hours.ts`).
   House accounts: `house_accounts` (`ask-operator/house_accounts.ts`) reads MW19's house
   accounts (commercial fleets such as Devon Energy, entered as "DEVON #ARI" and the like)
   live from SiteWatch through `drb-house-accounts`: revenue by account against a compare

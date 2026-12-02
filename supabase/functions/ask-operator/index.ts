@@ -18,6 +18,8 @@
 //                          isolved-labor / isolved-live functions with the caller's
 //                          own login, so their access rules apply (see isolved.ts).
 //                          Mighty Wash owner/manager, never the shared office login.
+//                          The only source of labor hours: SiteWatch's are kept out
+//                          (see labor_hours.ts).
 //   corenav_*            — the read-only tools of the person's own CoreNav login,
 //                          when they've connected it (Connections > Connect to
 //                          CoreNav; see mcp-oauth and _shared/connect.ts).
@@ -37,6 +39,7 @@ import { CONNECT_ACCOUNT, PROVIDERS, ReconnectNeeded, openSession, type Provider
 import type { McpSession } from '../_shared/mcp.ts'
 import { HOURLY_TOOL, hourlyCars } from './hourly.ts'
 import { ISOLVED_LABOR_TOOL, ISOLVED_NOTE, ISOLVED_ON_CLOCK_TOOL, isolvedLabor, isolvedOnTheClock } from './isolved.ts'
+import { NO_ISOLVED_HOURS_NOTE, siteWatchHoursRefusal, withoutHours } from './labor_hours.ts'
 import { fpaPrompt, type FpaVersionInfo } from './fpa.ts'
 import { HOUSE_ACCOUNTS_NOTE, HOUSE_ACCOUNTS_TOOL, houseAccounts } from './house_accounts.ts'
 import { appendUserNote, recoverCutOff } from './cutoff.ts'
@@ -125,7 +128,7 @@ calendar_events(id, location_id, title, start_at, end_at, all_day)
 documents(id, location_id, name, category, archived, created_at)
 weather_days(id, account_id, location_id, date, weather_code, conditions, temp_max, temp_min, precip_in): archived daily weather per site. conditions is a label (Clear, Partly cloudy, Overcast, Fog, Drizzle, Rain, Snow, Showers, Snow showers, Storm). temp in fahrenheit, precip_in in inches. Use this to explain a day's results (rain/snow suppress car counts).
 weather_forecast_vs_actual(account_id, location_id, location_name, station, forecast_date, issued_date, lead_days, forecast_high, actual_high, forecast_low, actual_low, precip_chance, precip_chance_night, forecast_precip_in, forecast_precip_in_night, actual_precip_in, actual_conditions): what the National Weather Service forecast (National Blend of Models) said a day would be, issued each morning 0-10 days ahead (lead_days; 0 = that morning), next to what happened (weather_days). Since 2026-05-01, per site via its nearest airport station. precip_chance/forecast_precip_in are daytime (about 7am-7pm Central), *_night the overnight before. forecast_low is null on lead 0. Use for "what was the forecast", forecast accuracy, or whether a busy/slow day was forecast. Raw rows: weather_forecasts(station, issued_date, forecast_date, lead_days, ...) and weather_forecast_stations(location_id, station, distance_mi).
-site_performance_days(id, account_id, site, site_number, date, cars, hours, cars_per_hour, sales, labor_cost, labor_pct, recharge): archived DAILY per-site performance. This is the historical store behind Site Performance and covers ALL sites including the FlexWash sites (17, 18). site_number ties to a site (e.g. 17 = Mighty Wash #17); sales and recharge are dollars. Use this for historical car counts, sales, recharge, cars per hour, and labor % by date range. FlexWash sites have cars/sales/recharge but no hours/labor. This is separate from the live get_site_performance tool (which is today/recent only).
+site_performance_days(id, account_id, site, site_number, date, cars, cars_per_hour, sales, labor_cost, labor_pct, recharge): archived DAILY per-site performance. This is the historical store behind Site Performance and covers ALL sites including the FlexWash sites (17, 18). site_number ties to a site (e.g. 17 = Mighty Wash #17); sales and recharge are dollars. Use this for historical car counts, sales, recharge, cars per hour, and labor % by date range. FlexWash sites have cars/sales/recharge but no cars per hour or labor. This is separate from the live get_site_performance tool (which is today/recent only).
 site_hourly_car_counts(date, site_number, hour, cars, drb_cars, flex_cars, test_cars): cars washed per site per HOUR of the day (hour 0-23, the site's local time) from 2026-01-01, DRB + FlexWash, test cars already left out of cars (matches Site Performance). Updated hourly. Prefer the hourly_cars tool (it also refreshes today live); use this for custom hourly SQL such as ranking sites by their peak hour.
 notes: joins are by the *_id columns. Use locations.name to label sites; join via location_id. Employee names are first_name + last_name. work_orders.status values include 'open','in_progress','on_hold','done'. Dates are timestamptz unless typed date.`
 
@@ -145,11 +148,11 @@ You have two tools:
 2. get_site_performance — the LIVE operations feed from the Mighty Wash dashboard. This is the ONLY source for these metrics (they are NOT in the SQL database):
    - Car counts (cars washed) per day and per site
    - cars_per_hour (cars per labor hour — "cars per manpower")
-   - labor_pct (labor cost as a percent of sales) and labor hours
+   - labor_pct (labor cost as a percent of sales)
    - conversion_pct (membership conversion) — today and month-to-date
    - recharge revenue (member recharge dollars) — month-to-date and daily
    - churn (voluntary_churn_pct, cc_churn_pct) per site
-   Call it with no arguments to get a month-to-date/rolling summary for every site the user can see (window_totals covers roughly the last 30 days). Pass {"site": "<name or number>"} to get that one site's day-by-day detail (cars, hours, cars_per_hour, sales, labor_pct, recharge). Optionally pass {"days": N}.
+   Call it with no arguments to get a month-to-date/rolling summary for every site the user can see (window_totals covers roughly the last 30 days). Pass {"site": "<name or number>"} to get that one site's day-by-day detail (cars, cars_per_hour, sales, labor_pct, recharge). It has no labor hours. Optionally pass {"days": N}.
 
 Choosing a tool:
 - Use get_site_performance for anything about cars washed, car counts, cars per hour/manpower, labor %, membership conversion, recharge revenue, or churn (today / recent daily detail).
@@ -401,6 +404,7 @@ function buildPerf(feed: any, allowed: Set<number> | null, siteFilter: string | 
     )
     const latest = series.length ? series[series.length - 1] : null
 
+    // No hours: SiteWatch's, and labor hours come from iSolved only (labor_hours.ts).
     const entry: Record<string, unknown> = {
       site: name,
       number: n,
@@ -411,12 +415,10 @@ function buildPerf(feed: any, allowed: Set<number> | null, siteFilter: string | 
         sales: round(latest.sales),
         cars_per_hour: latest.cars_per_hour,
         labor_pct: latest.labor_pct,
-        hours: latest.hours,
       },
       window_totals: {
         cars: totals.cars,
         sales: round(totals.sales),
-        hours: round(totals.hours, 1),
         cars_per_hour: totals.hours ? round(totals.cars / totals.hours, 2) : null,
         labor_pct: totals.sales ? round((100 * totals.labor_cost) / totals.sales, 1) : null,
       },
@@ -430,7 +432,6 @@ function buildPerf(feed: any, allowed: Set<number> | null, siteFilter: string | 
         conversion_pct: msa.today_conversion_pct,
         eligible_washes: msa.today_eligible_washes,
         sales: round(msa.today_sales),
-        hours_worked: msa.today_hours_worked ?? null,
       },
       recharge_mtd: round(findByNum<number>(rechargeMtd, n)),
       churn: churn && {
@@ -442,7 +443,6 @@ function buildPerf(feed: any, allowed: Set<number> | null, siteFilter: string | 
       entry.days = series.map((d: any) => ({ // deno-lint-ignore-line no-explicit-any
         date: d.date,
         cars: d.cars,
-        hours: d.hours,
         cars_per_hour: d.cars_per_hour,
         sales: round(d.sales),
         labor_pct: d.labor_pct,
@@ -606,6 +606,7 @@ Deno.serve(async (req) => {
   // own access rules decide what each one gets. Never on the shared office login.
   const isolvedAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT && profile.role_category !== 'corporate_display'
   if (isolvedAvailable) tools.push(ISOLVED_LABOR_TOOL, ISOLVED_ON_CLOCK_TOOL)
+  const hoursNote = isolvedAvailable ? ISOLVED_NOTE : profile.account_id === CONNECT_ACCOUNT ? NO_ISOLVED_HOURS_NOTE : ''
   // MW19 house accounts from SiteWatch: same people as the House Accounts page.
   const houseAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT
   if (houseAvailable) tools.push(HOUSE_ACCOUNTS_TOOL)
@@ -711,7 +712,7 @@ Deno.serve(async (req) => {
             text:
               `Today is ${today}. Answer for this user's data only. ${perfNote}${restrictedNote}` +
               (flex ? ` ${flexUserNote(flexAccess, flex.ownLogin)}` : '') +
-              (isolvedAvailable ? ` ${ISOLVED_NOTE}` : '') +
+              (hoursNote ? ` ${hoursNote}` : '') +
               (houseAvailable ? ` ${HOUSE_ACCOUNTS_NOTE}` : '') +
               (fpaNote ? `\n\n${fpaNote}\n` : '') +
               (connectNotes.length ? ` ${connectNotes.join(' ')}` : '') +
@@ -801,12 +802,13 @@ Deno.serve(async (req) => {
           const query = String((block.input as { query?: string })?.query ?? '').trim()
           const step: Step = { tool: 'run_sql', sql: query }
           let content: string
-          const { data, error } = await userClient.rpc('operator_ask_sql', { query })
+          const refusal = siteWatchHoursRefusal(query)
+          const { data, error } = refusal ? { data: null, error: { message: refusal } } : await userClient.rpc('operator_ask_sql', { query })
           if (error) {
             step.error = error.message
             content = `ERROR: ${error.message}`
           } else {
-            const rows = (data ?? []) as unknown[]
+            const rows = withoutHours(query, (data ?? []) as unknown[])
             step.rowCount = rows.length
             let text = JSON.stringify(rows)
             if (text.length > 16000) text = text.slice(0, 16000) + '…(truncated)'
@@ -856,6 +858,7 @@ Deno.serve(async (req) => {
           const step: Step = { tool: 'query_dashboard' }
           let content: string
           try {
+            if (/hours|manpower/i.test(String(input.metric ?? ''))) throw new Error('Labor hours come from iSolved only, not the dashboard.')
             const { data, error } = await userClient.functions.invoke('site-performance', {
               body: {
                 api: {

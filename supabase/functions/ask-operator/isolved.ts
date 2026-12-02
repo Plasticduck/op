@@ -9,6 +9,7 @@
 
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { ISOLVED_ONLY } from './labor_hours.ts'
 
 export const ISOLVED_LABOR_TOOL: Anthropic.Tool = {
   name: 'isolved_labor',
@@ -41,7 +42,7 @@ export const ISOLVED_ON_CLOCK_TOOL: Anthropic.Tool = {
 }
 
 export const ISOLVED_NOTE =
-  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
+  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. ' + ISOLVED_ONLY + ' Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
 
 type LaborInput = { start?: string; end?: string; salaried?: string; site?: string; employee?: string; region?: string }
 type LiveInput = { site?: string }
