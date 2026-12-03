@@ -176,6 +176,7 @@ const LaborDataPage = lz(() => import('@/features/hr/LaborDataPage'))
 const OnTheClockPage = lz(() => import('@/features/hr/OnTheClockPage'))
 const SalariedLaborPage = lz(() => import('@/features/hr/SalariedLaborPage'))
 const ServiceBoardPage = lz(() => import('@/features/facilities/ServiceBoardPage'))
+const OrderTrackerPage = lz(() => import('@/features/ordertracker/OrderTrackerPage'))
 const HouseholdFinderPage = lz(() => import('@/features/opssuite/HouseholdFinderPage'))
 const LubeShopPage = lz(() => import('@/features/opssuite/LubeShopPage'))
 const LubeLeaderboardPage = lz(() => import('@/features/opssuite/LubeLeaderboardPage'))
@@ -331,6 +332,7 @@ export const router = createBrowserRouter([
           { path: 'hr/on-the-clock', element: <RequireEmails allow={['kevan@washlyfe.com', 'lkeith@mighty-wash.com', 'kellyspiller@mighty-wash.com', 'kspiller@mighty-wash.com', 'zachary@mighty-wash.com', 'mcanales@mighty-wash.com', 'isabel@mighty-wash.com', 'rbreed@mighty-wash.com', 'djones@mighty-wash.com']}>{s(<OnTheClockPage />)}</RequireEmails> },
           { path: 'hr/salaried-labor', element: <RequireSuperAdmin>{s(<SalariedLaborPage />)}</RequireSuperAdmin> },
           { path: 'facilities', element: SERVICE_BOARD_VISIBLE ? s(<ServiceBoardPage />) : <Navigate to="/app/dashboard" replace /> },
+          { path: 'order-tracker', element: <RequireRole allow={['owner']}>{s(<OrderTrackerPage />)}</RequireRole> },
           { path: 'details', element: mgr(<InteriorDetailsPage />) },
           { path: 'msa-performance', element: mgr(<MsaPerformancePage />) },
           { path: 'msa-sale-audit', element: mgr(<MsaSaleAuditPage />) },

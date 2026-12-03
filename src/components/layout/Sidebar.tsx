@@ -52,6 +52,7 @@ import {
   MonitorSmartphone,
   NotebookPen,
   Droplets,
+  PackageCheck,
   PackageOpen,
   ShoppingCart,
   Palmtree,
@@ -400,6 +401,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FileSignature,
         roles: ['owner', 'manager', 'technician'],
         emails: PURCHASE_REQUEST_EMAILS ?? undefined, // pre-launch list in features/purchasing/access.ts
+      },
+      {
+        to: '/app/order-tracker',
+        label: 'Order Tracker',
+        icon: PackageCheck,
+        roles: ['owner'], // every Admin (Kevan, 2026-12-03); RLS is the same (migration 0275)
       },
       {
         to: '/app/per-diem',

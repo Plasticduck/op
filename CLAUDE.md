@@ -195,6 +195,12 @@ src/
                             purchase_request_delete() (migration 0254) takes its envelopes, files and
                             notifications, keeps consents, and logs it in purchase_request_deletions.
                             Pre-launch list: PURCHASE_REQUEST_EMAILS in purchasing/access.ts
+    ordertracker/           Finance > Order Tracker (/app/order-tracker, every Admin; RLS the same, a super admin grant
+                            or block counts): equipment orders with PO, payment schedule, ship / delivery / install
+                            dates, files and an activity log written by triggers (migration 0275). order-tracker-notify
+                            emails the person who placed it, the CFO and AP (order_tracker_settings, set on the page)
+                            at 8am Central as payments and dates come due (rules + tests in its logic.ts), Mondays an
+                            overview for the CFO and AP, and a new-order email; equipment_order_reminders keeps each send once
     secretshoppers/         Secret Shoppers: ShopperApp is a separate phone app (ss.html ->
                             src/ss.tsx, served at /ss, own manifest + home-screen icon, no
                             Operator login): PIN sign-in or self-made PIN, sites picked by address
@@ -226,7 +232,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0268.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0276.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

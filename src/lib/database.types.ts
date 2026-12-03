@@ -3351,6 +3351,415 @@ export type Database = {
           },
         ]
       }
+      equipment_order_events: {
+        Row: {
+          account_id: string
+          actor_id: string | null
+          actor_name: string | null
+          at: string
+          data: NonNullable<Json>
+          id: string
+          kind: string
+          order_id: string
+          text: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          actor_id?: string | null
+          actor_name?: string | null
+          at?: string
+          data?: NonNullable<Json>
+          id?: string
+          kind: string
+          order_id: string
+          text?: string | null
+        }
+        Update: {
+          account_id?: string
+          actor_id?: string | null
+          actor_name?: string | null
+          at?: string
+          data?: NonNullable<Json>
+          id?: string
+          kind?: string
+          order_id?: string
+          text?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_order_events_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "equipment_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_order_files: {
+        Row: {
+          account_id: string
+          created_at: string
+          id: string
+          kind: string
+          mime: string | null
+          name: string
+          order_id: string
+          path: string
+          size: number | null
+          uploaded_by: string | null
+          uploaded_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          id?: string
+          kind?: string
+          mime?: string | null
+          name: string
+          order_id: string
+          path: string
+          size?: number | null
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          mime?: string | null
+          name?: string
+          order_id?: string
+          path?: string
+          size?: number | null
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_order_files_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_files_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "equipment_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_files_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_order_payments: {
+        Row: {
+          account_id: string
+          amount: number
+          created_at: string
+          due_date: string | null
+          id: string
+          kind: string
+          label: string | null
+          method: string | null
+          notes: string | null
+          order_id: string
+          paid_by: string | null
+          paid_by_name: string | null
+          paid_date: string | null
+          reference: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          amount: number
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          kind?: string
+          label?: string | null
+          method?: string | null
+          notes?: string | null
+          order_id: string
+          paid_by?: string | null
+          paid_by_name?: string | null
+          paid_date?: string | null
+          reference?: string | null
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          amount?: number
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          kind?: string
+          label?: string | null
+          method?: string | null
+          notes?: string | null
+          order_id?: string
+          paid_by?: string | null
+          paid_by_name?: string | null
+          paid_date?: string | null
+          reference?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_order_payments_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "equipment_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_payments_paid_by_fkey"
+            columns: ["paid_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_order_reminders: {
+        Row: {
+          account_id: string
+          created_at: string
+          due_date: string
+          id: string
+          order_id: string | null
+          recipients: string[]
+          ref: string
+          sent_on: string
+          stage: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          due_date: string
+          id?: string
+          order_id?: string | null
+          recipients?: string[]
+          ref: string
+          sent_on: string
+          stage: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          due_date?: string
+          id?: string
+          order_id?: string | null
+          recipients?: string[]
+          ref?: string
+          sent_on?: string
+          stage?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_order_reminders_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_order_reminders_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "equipment_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      equipment_orders: {
+        Row: {
+          account_id: string
+          cancelled_reason: string | null
+          carrier: string | null
+          category: string | null
+          created_at: string
+          created_by: string | null
+          date_placed: string
+          delivered_date: string | null
+          expected_delivery_date: string | null
+          expected_ship_date: string | null
+          freight: number
+          gl_code: string | null
+          id: string
+          install_date: string | null
+          installed_date: string | null
+          items: NonNullable<Json>
+          location_id: string | null
+          notes: string | null
+          notify_user_ids: string[]
+          number: number
+          ordered_by: string | null
+          ordered_by_name: string | null
+          po_number: string | null
+          received_by: string | null
+          reminders_paused: boolean
+          shipped_date: string | null
+          status: string
+          subtotal: number
+          tax: number
+          title: string
+          total: number
+          tracking_number: string | null
+          updated_at: string
+          vendor: string | null
+          vendor_contact: string | null
+          vendor_email: string | null
+          vendor_phone: string | null
+          vendor_ref: string | null
+          warranty_until: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          cancelled_reason?: string | null
+          carrier?: string | null
+          category?: string | null
+          created_at?: string
+          created_by?: string | null
+          date_placed?: string
+          delivered_date?: string | null
+          expected_delivery_date?: string | null
+          expected_ship_date?: string | null
+          freight?: number
+          gl_code?: string | null
+          id?: string
+          install_date?: string | null
+          installed_date?: string | null
+          items?: NonNullable<Json>
+          location_id?: string | null
+          notes?: string | null
+          notify_user_ids?: string[]
+          number?: number
+          ordered_by?: string | null
+          ordered_by_name?: string | null
+          po_number?: string | null
+          received_by?: string | null
+          reminders_paused?: boolean
+          shipped_date?: string | null
+          status?: string
+          subtotal?: number
+          tax?: number
+          title: string
+          total?: number
+          tracking_number?: string | null
+          updated_at?: string
+          vendor?: string | null
+          vendor_contact?: string | null
+          vendor_email?: string | null
+          vendor_phone?: string | null
+          vendor_ref?: string | null
+          warranty_until?: string | null
+        }
+        Update: {
+          account_id?: string
+          cancelled_reason?: string | null
+          carrier?: string | null
+          category?: string | null
+          created_at?: string
+          created_by?: string | null
+          date_placed?: string
+          delivered_date?: string | null
+          expected_delivery_date?: string | null
+          expected_ship_date?: string | null
+          freight?: number
+          gl_code?: string | null
+          id?: string
+          install_date?: string | null
+          installed_date?: string | null
+          items?: NonNullable<Json>
+          location_id?: string | null
+          notes?: string | null
+          notify_user_ids?: string[]
+          number?: number
+          ordered_by?: string | null
+          ordered_by_name?: string | null
+          po_number?: string | null
+          received_by?: string | null
+          reminders_paused?: boolean
+          shipped_date?: string | null
+          status?: string
+          subtotal?: number
+          tax?: number
+          title?: string
+          total?: number
+          tracking_number?: string | null
+          updated_at?: string
+          vendor?: string | null
+          vendor_contact?: string | null
+          vendor_email?: string | null
+          vendor_phone?: string | null
+          vendor_ref?: string | null
+          warranty_until?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_orders_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_orders_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_orders_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "equipment_orders_ordered_by_fkey"
+            columns: ["ordered_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       esign_consents: {
         Row: {
           account_id: string
@@ -12746,6 +13155,46 @@ export type Database = {
           },
         ]
       }
+      order_tracker_settings: {
+        Row: {
+          account_id: string
+          ap_ids: string[]
+          cfo_ids: string[]
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          ap_ids?: string[]
+          cfo_ids?: string[]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          ap_ids?: string[]
+          cfo_ids?: string[]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_tracker_settings_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_tracker_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       page_access: {
         Row: {
           account_id: string
@@ -17646,6 +18095,13 @@ export type Database = {
         Args: { p_location_id: string }
         Returns: string[]
       }
+      equipment_order_actor: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          name: string
+        }[]
+      }
       esign_can_view: { Args: { p_envelope: string }; Returns: boolean }
       esign_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       esign_verify_pdf: {
@@ -19580,6 +20036,11 @@ export type Database = {
         Returns: undefined
       }
       operator_ask_sql: { Args: { query: string }; Returns: Json }
+      order_tracker_reader: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      order_tracker_reader_for: { Args: { p_user: string }; Returns: boolean }
       page_access_save: { Args: { p_changes: Json }; Returns: number }
       page_granted_for: {
         Args: { p_page: string; p_user: string }

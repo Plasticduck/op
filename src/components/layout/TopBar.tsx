@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Bell, Check, ChevronDown, CreditCard, FileSignature, LogOut, Search, Wrench } from 'lucide-react'
+import { AlertTriangle, Bell, Check, ChevronDown, CreditCard, FileSignature, LogOut, PackageCheck, Search, Wrench } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { PresentationToggle } from '@/components/ui/PresentationToggle'
@@ -33,6 +33,12 @@ function renderNotification(n: Notification): { icon: typeof Bell; text: string;
         icon: FileSignature,
         text: String(p.text ?? `Update on ${String(p.number ?? 'a purchase request')}`),
         to: `/app/purchase-requests?r=${String(p.request_id ?? '')}`,
+      }
+    case 'order_tracker':
+      return {
+        icon: PackageCheck,
+        text: String(p.text ?? `Update on ${String(p.number ?? 'an order')}`),
+        to: `/app/order-tracker?o=${String(p.order_id ?? '')}`,
       }
     case 'flexwash_api_change':
       return { icon: AlertTriangle, text: String(p.text ?? 'FlexWash changed its API.'), to: '/app/dashboard' }
