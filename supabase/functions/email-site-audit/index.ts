@@ -26,6 +26,7 @@ const FIXED_TO = [
   'kjowers@mighty-wash.com', 'jay@mighty-wash.com', 'staci@mymightywash.com',
   'kstaton@mighty-wash.com', 'debra@mighty-wash.com', 'justin.gamboa@mighty-wash.com',
   'zachary@mighty-wash.com', 'ernest@mighty-wash.com', 'lkeith@mighty-wash.com',
+  'ben@corenav.ai',
 ]
 // Regional manager per site (keyed by the normalized site name). Alignment of
 // 2026-11-16 (migrations 0239-0240; MW04 to New Mexico 2026-11-23, 0259). Central Region (MW27-30, Spotless) has no

@@ -40,10 +40,12 @@ type Any = any
 // mw05@mighty-wash.com) and the site's Regional Manager this quarter. Texts go to
 // those of them whose Operator login has a phone and is signed up for texts, looked
 // up at send time, so anyone who signs up later starts getting them.
+// ben@corenav.ai added by Kevan 2026-12-03 (email only: no Operator login, so no texts).
 const LEADERSHIP = [
   'kjowers@mighty-wash.com', 'jay@mighty-wash.com', 'staci@mymightywash.com',
   'kstaton@mighty-wash.com', 'debra@mighty-wash.com', 'justin.gamboa@mighty-wash.com',
   'zachary@mighty-wash.com', 'ernest@mighty-wash.com', 'lkeith@mighty-wash.com',
+  'ben@corenav.ai',
 ]
 const TEST_EMAIL = ['kjowers@mighty-wash.com']
 const TEST_SMS = [{ to: '+19408676366', name: 'Kevan Jowers' }]
