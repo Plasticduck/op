@@ -91,6 +91,7 @@ import { IT_INVENTORY_EMAILS } from '@/features/it/inventory/access'
 import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
+import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 
 type NavItem = {
   to: string
@@ -147,6 +148,20 @@ const ACADEMY_ACCOUNT_ID = '54f3e299-1f61-4ed2-9921-3d02160b72e6' // Mighty Wash
 export function navItemLabel(item: Pick<NavItem, 'to' | 'label'>, accountId: string | null | undefined): string {
   if (item.to === '/app/training' && accountId === ACADEMY_ACCOUNT_ID) return 'Mighty Wash Academy'
   return item.label
+}
+
+// Off for every account for now (features/facilities/access.ts).
+const FACILITIES_GROUP: NavGroup = {
+  label: 'Facilities',
+  roles: ['owner', 'manager', 'employee', 'technician'],
+  items: [
+    {
+      to: '/app/facilities',
+      label: 'Service Board',
+      icon: Hammer,
+      roles: ['owner', 'manager', 'employee', 'technician'],
+    },
+  ],
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -652,18 +667,7 @@ export const NAV_GROUPS: NavGroup[] = [
       },
     ],
   },
-  {
-    label: 'Facilities',
-    roles: ['owner', 'manager', 'employee', 'technician'],
-    items: [
-      {
-        to: '/app/facilities',
-        label: 'Service Board',
-        icon: Hammer,
-        roles: ['owner', 'manager', 'employee', 'technician'],
-      },
-    ],
-  },
+  ...(SERVICE_BOARD_VISIBLE ? [FACILITIES_GROUP] : []),
   {
     label: 'People',
     items: [

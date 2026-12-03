@@ -11,6 +11,7 @@ import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
+import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -329,7 +330,7 @@ export const router = createBrowserRouter([
           { path: 'hr/payroll-labor', element: <RequireEmailsOrRoles allow={['kevan@washlyfe.com', 'lkeith@mighty-wash.com']} roles={['regional_manager']}>{s(<LaborDataPage />)}</RequireEmailsOrRoles> },
           { path: 'hr/on-the-clock', element: <RequireEmails allow={['kevan@washlyfe.com', 'lkeith@mighty-wash.com', 'kellyspiller@mighty-wash.com', 'kspiller@mighty-wash.com', 'zachary@mighty-wash.com', 'mcanales@mighty-wash.com', 'isabel@mighty-wash.com', 'rbreed@mighty-wash.com', 'djones@mighty-wash.com']}>{s(<OnTheClockPage />)}</RequireEmails> },
           { path: 'hr/salaried-labor', element: <RequireSuperAdmin>{s(<SalariedLaborPage />)}</RequireSuperAdmin> },
-          { path: 'facilities', element: s(<ServiceBoardPage />) },
+          { path: 'facilities', element: SERVICE_BOARD_VISIBLE ? s(<ServiceBoardPage />) : <Navigate to="/app/dashboard" replace /> },
           { path: 'details', element: mgr(<InteriorDetailsPage />) },
           { path: 'msa-performance', element: mgr(<MsaPerformancePage />) },
           { path: 'msa-sale-audit', element: mgr(<MsaSaleAuditPage />) },
