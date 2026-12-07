@@ -1,6 +1,6 @@
 // Run from op/: DENO_NO_PACKAGE_JSON=1 npx deno test --no-lock supabase/functions/ask-operator/isolved_test.ts
 import { assert, assertEquals } from 'jsr:@std/assert@1'
-import { siteKey, summarizeLabor, summarizeLive } from './isolved.ts'
+import { laborRequest, siteKey, summarizeLabor, summarizeLive } from './isolved.ts'
 
 Deno.test('sites by number, code or name', () => {
   assertEquals(['5', 'MW5', 'mw05', '#05', 'Mighty Wash 5', 'Corporate', 'corp', 'Spotless', 'spotless car wash'].map(siteKey),
@@ -38,6 +38,35 @@ Deno.test('labor: every site, the top people by cost, and plain names for the sc
   // Nobody who didn't work in the default list.
   assert(!s.employees.some((e) => e.hours === 0 && e.cost === 0))
   assert(s.employees_note.includes('63 employees worked'))
+})
+
+Deno.test('labor hours count the GMs unless asked for hourly only', () => {
+  const r = laborRequest({ start: '2026-12-01', end: '2026-12-06' })
+  assertEquals(r.salariedScope, 'exclude-corporate')
+  assertEquals(r.gmHours, true)
+  assertEquals(laborRequest({ start: '2026-12-01', end: '2026-12-06', salaried: 'exclude' }).salariedScope, 'none')
+  assertEquals(laborRequest({ start: '2026-12-01', end: '2026-12-06', salaried: 'only' }).salariedScope, 'only')
+  assertEquals(laborRequest({ start: '2026-12-01', end: '2026-12-06', salaried: 'bogus' }).salariedScope, 'exclude-corporate')
+})
+
+const GM = { employeeNumber: '900', name: 'Gus Manager', payType: 'Salary', rate: 30, rated: true, totalHours: 45, cost: 900, byPayType: { Salaried: 45 }, sites: ['MW05'] }
+
+Deno.test('labor with GMs: the note says so, and their pay shows only when allowed', () => {
+  const withGm = { ...LABOR, salariedScope: 'exclude-corporate', employees: [GM, ...LABOR.employees] }
+  const admin = summarizeLabor(withGm, { site: 'MW05' }) as Record<string, unknown>
+  assertEquals(admin.salaried, 'include')
+  assert(String(admin.salaried_note).includes('GMs'))
+  const gm = (admin.employees as Record<string, unknown>[]).find((e) => e.name === 'Gus Manager')!
+  assertEquals([gm.hours, gm.cost, gm.rate], [45, 900, 30])
+  // A Regional Manager: the GM's hours, never their pay.
+  const rm = summarizeLabor({ ...withGm, salaryPayHidden: true, employees: [{ ...GM, rate: 0, cost: 0 }, ...LABOR.employees] }, { site: 'MW05' }) as Record<string, unknown>
+  const rmGm = (rm.employees as Record<string, unknown>[]).find((e) => e.name === 'Gus Manager')!
+  assertEquals(rmGm.hours, 45)
+  assert(!('cost' in rmGm) && !('rate' in rmGm))
+  assert(String(rm.salaried_note).includes('not shown'))
+  assert((rm.employees as Record<string, unknown>[]).some((e) => e.name === 'Ana Lopez' && e.cost === 150))
+  // Hourly only: no GM note.
+  assertEquals((summarizeLabor(LABOR, {}) as Record<string, unknown>).salaried_note, undefined)
 })
 
 Deno.test('labor: one site lists all its people, worked or not', () => {

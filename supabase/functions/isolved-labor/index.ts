@@ -171,7 +171,8 @@ Deno.serve(async (req) => {
 
   // region: an admin's region pick. asUser: service-role only, to preview what a
   // given account (e.g. a Regional Manager) would see.
-  let body: { startDate?: string; endDate?: string; salariedScope?: string; region?: string; asUser?: string } = {}
+  // gmHours: Operator AI counts GM (wash salaried) hours for Regional Managers too.
+  let body: { startDate?: string; endDate?: string; salariedScope?: string; region?: string; asUser?: string; gmHours?: boolean } = {}
   try {
     body = await req.json()
   } catch {
@@ -215,10 +216,12 @@ Deno.serve(async (req) => {
   const re = /^\d{4}-\d{2}-\d{2}$/
   const { startDate, endDate } = body
   // Which salaried staff to include. Default is the operational Labor Data view.
-  // Regional Managers only ever get hourly staff: no salaried hours or estimated
-  // salary cost (which would expose their GMs' pay) and never the salaried-only view.
+  // Regional Managers never get salaried pay (it would expose their GMs' pay) or
+  // the salaried-only view. On their Labor Data page they get hourly staff only;
+  // Operator AI (body.gmHours) also counts their GMs' hours, with the pay left out.
+  const hideSalaryPay = !access.admin
   const scope: 'exclude-corporate' | 'none' | 'only' = !access.admin
-    ? 'none'
+    ? body.gmHours === true && body.salariedScope === 'exclude-corporate' ? 'exclude-corporate' : 'none'
     : body.salariedScope === 'none' || body.salariedScope === 'only' ? body.salariedScope : 'exclude-corporate'
   // The salaried-only view (Salaried Labor page) stays limited to the super-admin;
   // other allowed emails only get the operational Labor Data views.
@@ -365,7 +368,7 @@ Deno.serve(async (req) => {
                 site.emps.add(empNum)
                 site.total += worked; site.byType[type] = (site.byType[type] || 0) + hrs
                 let emp = empsMap.get(empNum)
-                if (!emp) { emp = { number: empNum, name: sName, payType: 'Salary', rate: rr.rate, rated: rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(empNum, emp) }
+                if (!emp) { emp = { number: empNum, name: sName, payType: 'Salary', rate: hideSalaryPay ? 0 : rr.rate, rated: hideSalaryPay || rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(empNum, emp) }
                 emp.total += worked; emp.byType[type] = (emp.byType[type] || 0) + hrs; emp.sites.add(label)
                 typeTotals[type] = (typeTotals[type] || 0) + hrs
                 grandHours += worked
@@ -373,7 +376,7 @@ Deno.serve(async (req) => {
             }
             // Still on the clock: time so far (no added cost; salary covers it).
             let emp = empsMap.get(empNum)
-            if (!emp) { emp = { number: empNum, name: sName, payType: 'Salary', rate: rr.rate, rated: rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(empNum, emp) }
+            if (!emp) { emp = { number: empNum, name: sName, payType: 'Salary', rate: hideSalaryPay ? 0 : rr.rate, rated: hideSalaryPay || rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(empNum, emp) }
             addOpenTime(r, emp, empNum, 'Salaried', 0, (label) => label === 'Corporate')
           }
           continue
@@ -424,8 +427,8 @@ Deno.serve(async (req) => {
           if (scope === 'none') continue
           if (scope === 'exclude-corporate' && s.site === 'Corporate') continue
           if (scope === 'exclude-corporate' && isExcludedFromLaborData(s.name)) continue
-          const cost = (s.annual / 365) * days
-          const rate = s.annual > 0 ? s.annual / FT_YEAR_HOURS : 0
+          const cost = hideSalaryPay ? 0 : (s.annual / 365) * days
+          const rate = !hideSalaryPay && s.annual > 0 ? s.annual / FT_YEAR_HOURS : 0
           // Hours: Labor Data uses salaried staff's actual punches (added in the
           // timecard pass), so only the salaried-only view adds the FT-equivalent
           // estimate. Cost is the salary allocated to the range either way.
@@ -435,11 +438,11 @@ Deno.serve(async (req) => {
           site.total += estHours; site.cost += cost
           if (estHours) site.byType['Salaried'] = (site.byType['Salaried'] || 0) + estHours
           let emp = empsMap.get(s.number)
-          if (!emp) { emp = { number: s.number, name: s.name, payType: 'Salary', rate, rated: s.annual > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(s.number, emp) }
+          if (!emp) { emp = { number: s.number, name: s.name, payType: 'Salary', rate, rated: hideSalaryPay || s.annual > 0, total: 0, cost: 0, byType: {}, sites: new Set() }; empsMap.set(s.number, emp) }
           emp.total += estHours; emp.cost += cost; emp.sites.add(site.site)
           if (estHours) { emp.byType['Salaried'] = (emp.byType['Salaried'] || 0) + estHours; typeTotals['Salaried'] = (typeTotals['Salaried'] || 0) + estHours }
           grandHours += estHours; grandCost += cost
-          if (s.annual <= 0) { unratedEmps.add(s.number); unratedHours += estHours }
+          if (s.annual <= 0 && !hideSalaryPay) { unratedEmps.add(s.number); unratedHours += estHours }
         } else if (scope !== 'only' && !empsMap.has(s.number)) {
           // Active hourly who did not punch in this range: list at their home site
           // with no worked hours ($0) so the active roster is complete. Not shown
@@ -472,6 +475,8 @@ Deno.serve(async (req) => {
         regions: access.admin ? [...access.regions.keys()] : scopeRegions,
         region: { names: scopeRegions, locked: !access.admin },
         salariedScope: scope,
+        // Salaried hours are in, their pay is not (a Regional Manager through Operator AI).
+        ...(hideSalaryPay && scope !== 'none' ? { salaryPayHidden: true } : {}),
         payTypes,
         sites,
         employees,
@@ -489,7 +494,11 @@ Deno.serve(async (req) => {
           otMultiplier: OT_MULTIPLIER,
           salariedBasis: scope === 'none'
             ? 'salaried excluded; hourly costed from timecard punches'
-            : 'active salaried costed from roster: annual / 365 x days, FT-equivalent hours',
+            : scope === 'only'
+            ? 'active salaried costed from roster: annual / 365 x days, FT-equivalent hours'
+            : hideSalaryPay
+            ? 'salaried hours are their timecard hours; salaried pay is not shown, so cost is hourly staff only'
+            : 'salaried hours are their timecard hours; salaried cost from roster: annual / 365 x days',
           days,
           note: 'Base-rate estimate, not payroll gross.',
         },

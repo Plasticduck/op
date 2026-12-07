@@ -14,13 +14,13 @@ import { ISOLVED_ONLY } from './labor_hours.ts'
 export const ISOLVED_LABOR_TOOL: Anthropic.Tool = {
   name: 'isolved_labor',
   description:
-    "Labor hours and estimated labor cost from iSolved payroll timecards for a date range: totals, each site, and employees (hours, pay type, rate, cost). Hourly staff are costed from their punches (overtime 1.5x); salaried staff from annual salary spread over the days. It is a base-rate estimate, not payroll gross (no taxes, benefits or bonuses). PTO hours are listed separately and not costed. Paid hours only: a shift still open has no hours yet (use isolved_on_the_clock for right now). salaried: 'exclude' = hourly only (default); 'include' = hourly plus the wash sites' salaried staff (Corporate salaried left out); 'only' = salaried staff only, every site including Corporate. site: one site (MW05, 5, Corporate, Spotless) to list all of its employees. employee: part of a name to find people. region: a region name, for people who can see every site. What each person may see is decided by iSolved access rules: some see every site, Regional Managers only their own region's hourly staff, others nothing.",
+    "Labor hours and estimated labor cost from iSolved payroll timecards for a date range: totals, each site, and employees (hours, pay type, rate, cost). Hourly staff are costed from their punches (overtime 1.5x); salaried staff from annual salary spread over the days. It is a base-rate estimate, not payroll gross (no taxes, benefits or bonuses). PTO hours are listed separately and not costed. Paid hours only: a shift still open has no hours yet (use isolved_on_the_clock for right now). salaried: 'include' (default) = hourly staff plus each wash's salaried staff, who are the GMs (Corporate salaried left out); labor hours always count the GMs this way. 'exclude' = hourly staff only, only when the user asks for hourly staff only or labor without the GMs. 'only' = salaried staff only, every site including Corporate. site: one site (MW05, 5, Corporate, Spotless) to list all of its employees. employee: part of a name to find people. region: a region name, for people who can see every site. What each person may see is decided by iSolved access rules: some see every site, Regional Managers only their own region (with their GMs' hours but never their pay), others nothing.",
   input_schema: {
     type: 'object',
     properties: {
       start: { type: 'string', description: 'Start date YYYY-MM-DD.' },
       end: { type: 'string', description: 'End date YYYY-MM-DD (today at the latest).' },
-      salaried: { type: 'string', enum: ['exclude', 'include', 'only'], description: "Which salaried staff to count (default 'exclude')." },
+      salaried: { type: 'string', enum: ['exclude', 'include', 'only'], description: "Which salaried staff to count (default 'include': hourly plus the GMs)." },
       site: { type: 'string', description: 'Optional site to list all of its employees, e.g. "MW05".' },
       employee: { type: 'string', description: 'Optional part of an employee name.' },
       region: { type: 'string', description: 'Optional region name (e.g. "Lubbock Region"), for people who can see every site.' },
@@ -42,12 +42,15 @@ export const ISOLVED_ON_CLOCK_TOOL: Anthropic.Tool = {
 }
 
 export const ISOLVED_NOTE =
-  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. ' + ISOLVED_ONLY + ' Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
+  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. Labor hours include the GMs (each wash\'s salaried staff, from their timecards) unless the user asks for hourly staff only, so leave salaried at its default. ' + ISOLVED_ONLY + ' Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
 
 type LaborInput = { start?: string; end?: string; salaried?: string; site?: string; employee?: string; region?: string }
 type LiveInput = { site?: string }
 
 const SCOPE: Record<string, string> = { exclude: 'none', include: 'exclude-corporate', only: 'only' }
+// GMs (each wash's salaried staff) count toward labor hours unless asked otherwise.
+const DEFAULT_SALARIED = 'include'
+const salariedOf = (input: LaborInput) => (input.salaried && SCOPE[input.salaried] ? input.salaried : DEFAULT_SALARIED)
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
 
 // "5", "MW5", "#05", "Mighty Wash 5" -> "MW05"; Corporate and Spotless by name.
@@ -85,6 +88,7 @@ type LaborSite = { site: string; totalHours: number; cost: number; byPayType: Re
 // The labor pull, cut down: totals and every site, plus the employees that
 // matter for the question (a site's or a name's, else the top ones by cost).
 export function summarizeLabor(d: Record<string, unknown>, input: LaborInput) {
+  const payHidden = d.salaryPayHidden === true
   const sites = ((d.sites ?? []) as LaborSite[]).map((s) => ({
     site: s.site, hours: s.totalHours, cost: s.cost, by_pay_type: s.byPayType, employees: s.employees, on_clock_now: s.onClock,
   }))
@@ -104,13 +108,21 @@ export function summarizeLabor(d: Record<string, unknown>, input: LaborInput) {
   return {
     range: d.range,
     salaried: Object.entries(SCOPE).find(([, v]) => v === d.salariedScope)?.[0] ?? d.salariedScope,
+    ...(d.salariedScope === 'exclude-corporate'
+      ? {
+          salaried_note: payHidden
+            ? "Hours include the GMs (each wash's salaried staff, from their timecards). GM pay is not shown to this user, so cost covers hourly staff only; don't estimate GM pay."
+            : "Hours include the GMs (each wash's salaried staff, from their timecards); their cost is salary spread over the days.",
+        }
+      : {}),
     region: d.region,
     regions_available: d.regions,
     includes_today: d.includesToday,
     totals: d.totals,
     sites: input.site ? sites.filter((s) => s.site === siteKey(input.site)) : sites,
     employees: list.slice(0, limit).map((e) => ({
-      name: e.name, number: e.employeeNumber, pay_type: e.payType, rate: e.rate, hours: e.totalHours, cost: e.cost, by_pay_type: e.byPayType, sites: e.sites,
+      name: e.name, number: e.employeeNumber, pay_type: e.payType, hours: e.totalHours, by_pay_type: e.byPayType, sites: e.sites,
+      ...(payHidden && e.payType === 'Salary' ? {} : { rate: e.rate, cost: e.cost }),
     })),
     employees_note: filtered
       ? `${list.length} employees match${list.length > limit ? `; showing the ${limit} with the highest cost` : ''}.`
@@ -172,16 +184,23 @@ async function rmSites(ctx: IsolvedCtx): Promise<Set<string> | null> {
 
 const noAccess = (e: NoAccess) => `NO_ACCESS: ${e.message || 'iSolved labor data is limited to approved people.'}`
 
+// What isolved_labor asks isolved-labor for. gmHours lets a Regional Manager's
+// answer count their GMs' hours too (isolved-labor still leaves out GM pay).
+export function laborRequest(input: LaborInput) {
+  return {
+    startDate: input.start,
+    endDate: input.end,
+    salariedScope: SCOPE[salariedOf(input)],
+    gmHours: true,
+    ...(input.region ? { region: input.region } : {}),
+  }
+}
+
 export async function isolvedLabor(input: LaborInput, ctx: IsolvedCtx): Promise<string> {
   if (!isDate(input.start) || !isDate(input.end)) throw new Error('start and end must be dates (YYYY-MM-DD).')
   if (input.start > input.end) throw new Error('start must be on or before end.')
   try {
-    const data = await invoke(ctx.userClient, 'isolved-labor', {
-      startDate: input.start,
-      endDate: input.end,
-      salariedScope: SCOPE[input.salaried ?? 'exclude'] ?? 'none',
-      ...(input.region ? { region: input.region } : {}),
-    })
+    const data = await invoke(ctx.userClient, 'isolved-labor', laborRequest(input))
     if (data.error) throw new Error(String(data.message ?? data.error))
     return JSON.stringify(summarizeLabor(data, input))
   } catch (e) {
