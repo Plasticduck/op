@@ -17,6 +17,9 @@ export type SiteDay = {
   sales: number
   labor_cost: number
   labor_pct: number | null
+  // Punches with no partner (a missed clock-in or clock-out) that day.
+  unpaired_punches?: number
+  unpaired_hours?: number
 }
 export type SiteReport = {
   end_date: string
@@ -91,7 +94,20 @@ export type ChurnSite = {
   cc_churn_pct: number | null
   period_total?: number
 }
-export type ChurnReport = { cache_generated_at: string | null; sites: Record<string, ChurnSite> }
+// Whole-site churn (DRB and FlexWash members) for the last full month and the
+// month before; vol + cc = total.
+export type WholeSiteChurn = { vol: number | null; cc: number | null; total: number | null }
+export type ChurnReport = {
+  cache_generated_at: string | null
+  sites: Record<string, ChurnSite>
+  month?: string
+  month_label?: string
+  prev_month?: string
+  whole_site?: Record<string, WholeSiteChurn>
+  prev_whole_site?: Record<string, WholeSiteChurn>
+  // Last month for the sites prev_whole_site leaves out (they were DRB only then).
+  prev_drb?: Record<string, WholeSiteChurn>
+}
 
 export type HcFlag = {
   msa: string

@@ -78,6 +78,7 @@ import {
   X,
   Gamepad2,
   AudioLines,
+  LayoutDashboard,
 } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { useAuth } from '@/lib/auth'
@@ -93,6 +94,7 @@ import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
+import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
 
 type NavItem = {
   to: string
@@ -174,6 +176,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Dashboard',
         icon: Gauge,
         roles: ['owner', 'manager', 'employee', 'technician'],
+      },
+      {
+        to: '/app/dashboard-new',
+        label: 'Dashboard - NEW',
+        icon: LayoutDashboard,
+        roles: ['owner'],
+        emails: COMMAND_CENTER_EMAILS, // pre-launch: visible to Kevan only
       },
       {
         to: '/app/messages',

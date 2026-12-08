@@ -155,6 +155,12 @@ src/
     auth/                   login / signup / forgot / accept-invite (AuthLayout)
     ask/                    Operator AI: plain-English questions over account data
     dashboard/              role-switched dashboard (owner/manager vs employee)
+    commandcenter/          Overview > Dashboard - NEW (/app/dashboard-new, COMMAND_CENTER_EMAILS in its access.ts): every
+                            Mighty Wash site's KPIs on one screen (conversion, churn, cars and retail against the FP&A
+                            forecast, labor hours against allocation, open work orders, unpaired punches), green / yellow /
+                            red against targets saved in company_settings.commandCenterTargets, with a site scorecard, KPI
+                            analysis and KPI comparison. The math is in logic.ts (pure); retail is FlexWash single washes
+                            (site_daily_metrics.flex_retail_cars, migration 0277), so SiteWatch-only sites show none
     marketing/              public landing / pricing / demo / legal (WashLyfe brand)
     ops/                    MaintainX-style: work-orders (+ Work Orders NEW), assets, parts,
                             categories, vendors, teams, procedures, PM, work requests +
@@ -232,7 +238,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0276.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0277.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

@@ -112,6 +112,7 @@ type Row = {
   flex_cars?: number
   flex_sales?: number
   flex_recharge?: number
+  flex_retail_cars?: number
 }
 type TtafRow = {
   account_id: string
@@ -248,18 +249,19 @@ async function flexPost(token: string, path: string, body: unknown): Promise<any
 
 // Daily cars / sales / recharge for one car wash over [start, end]. Null when a
 // FlexWash call failed, so the caller doesn't write zeros over good data.
-async function flexDays(token: string, cw: string, start: string, end: string): Promise<Map<string, { cars: number; sales: number; recharge: number }> | null> {
+async function flexDays(token: string, cw: string, start: string, end: string): Promise<Map<string, { cars: number; retail: number; sales: number; recharge: number }> | null> {
   const dr = { carWashIds: [cw], dateRange: { start, end } }
   const [wash, rev] = await Promise.all([
     flexPost(token, '/external/wash-and-revenue-stats/get-temporal-wash-stats', { ...dr, interval: 'day' }),
     flexPost(token, '/external/wash-and-revenue-stats/get-temporal-revenue-stats', { ...dr, interval: 'day' }),
   ])
   if (!wash || !rev) return null
-  const out = new Map<string, { cars: number; sales: number; recharge: number }>()
-  for (const d of daysBetween(start, end)) out.set(d, { cars: 0, sales: 0, recharge: 0 })
+  const out = new Map<string, { cars: number; retail: number; sales: number; recharge: number }>()
+  for (const d of daysBetween(start, end)) out.set(d, { cars: 0, retail: 0, sales: 0, recharge: 0 })
   for (const w of wash.washStats ?? []) {
     const d = out.get(String(w.iso8601).slice(0, 10))
-    if (d) d.cars = num(w.singleWashCount) + num(w.memberWashCount)
+    // Retail = single washes (no membership), for Dashboard - NEW against the FP&A forecast.
+    if (d) { d.cars = num(w.singleWashCount) + num(w.memberWashCount); d.retail = num(w.singleWashCount) }
   }
   for (const r of rev.revenueStats ?? []) {
     const d = out.get(String(r.iso8601).slice(0, 10))
@@ -462,7 +464,7 @@ Deno.serve(async (req) => {
           else {
             await save([...m.entries()].map(([date, v]) => ({
               account_id: MW_ACCOUNT, site_number: f.site_number, date, updated_at: now,
-              flex_cars: v.cars, flex_sales: v.sales, flex_recharge: v.recharge,
+              flex_cars: v.cars, flex_retail_cars: v.retail, flex_sales: v.sales, flex_recharge: v.recharge,
             })))
           }
         }

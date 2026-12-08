@@ -12,6 +12,7 @@ import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
+import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -86,6 +87,7 @@ const ForgotPasswordPage = lz(() => import('@/features/auth/ForgotPasswordPage')
 const ResetPasswordPage = lz(() => import('@/features/auth/ResetPasswordPage'))
 const AcceptInvitePage = lz(() => import('@/features/auth/AcceptInvitePage'))
 const DashboardPage = lz(() => import('@/features/dashboard/DashboardPage'))
+const CommandCenterPage = lz(() => import('@/features/commandcenter/CommandCenterPage'))
 const SettingsLayout = lz(() => import('@/features/settings/SettingsLayout').then((m) => ({ default: m.SettingsLayout })))
 const CompanySettingsPage = lz(() => import('@/features/settings/company/CompanySettingsPage').then((m) => ({ default: m.CompanySettingsPage })))
 const TeamPage = lz(() => import('@/features/settings/team/TeamPage').then((m) => ({ default: m.TeamPage })))
@@ -250,6 +252,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/app/dashboard" replace /> },
           { path: 'dashboard', element: s(<DashboardPage />) },
+          { path: 'dashboard-new', element: <RequireEmails allow={COMMAND_CENTER_EMAILS}>{s(<CommandCenterPage />)}</RequireEmails> },
 
           { path: 'ask', element: s(<AskOperatorPage />) },
           // CoreNav and FlexWash send people back here after they sign in (Operator AI > Connections).

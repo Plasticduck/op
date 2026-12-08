@@ -62,6 +62,9 @@ export type CompanySettings = {
   // without a login appears once their account exists. Unset falls back to all
   // admins and managers.
   invoiceApproverEmails?: string[]
+  // Dashboard - NEW's KPI targets and color thresholds (read with mergeTargets in
+  // features/commandcenter/targets.ts, which fills anything missing).
+  commandCenterTargets?: unknown
 }
 
 export type SitePlan = 'single' | 'multi'

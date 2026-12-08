@@ -15210,6 +15210,7 @@ export type Database = {
           drb_test_cars: number | null
           flex_cars: number | null
           flex_recharge: number | null
+          flex_retail_cars: number | null
           flex_sales: number | null
           site_number: number
           updated_at: string
@@ -15224,6 +15225,7 @@ export type Database = {
           drb_test_cars?: number | null
           flex_cars?: number | null
           flex_recharge?: number | null
+          flex_retail_cars?: number | null
           flex_sales?: number | null
           site_number: number
           updated_at?: string
@@ -15237,6 +15239,7 @@ export type Database = {
           drb_test_cars?: number | null
           flex_cars?: number | null
           flex_recharge?: number | null
+          flex_retail_cars?: number | null
           flex_sales?: number | null
           site_number?: number
           updated_at?: string
