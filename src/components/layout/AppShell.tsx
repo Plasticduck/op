@@ -12,6 +12,7 @@ import { MessageNotifier } from '@/lib/messageNotifier'
 import { TopBar } from '@/components/layout/TopBar'
 import { TrialBanner } from '@/components/layout/TrialBanner'
 import { DemoBanner } from '@/components/layout/DemoBanner'
+import { ViewAsBanner } from '@/components/layout/ViewAsBanner'
 import { LocationProvider } from '@/lib/locations'
 import { CompanyProvider } from '@/lib/company'
 import { NotificationsProvider } from '@/lib/notifications'
@@ -95,6 +96,7 @@ export function AppShell() {
             <Sidebar role={permRole(profile.role, profile.role_category)} />
             <div className="flex min-w-0 flex-1 flex-col">
               <TopBar />
+              <ViewAsBanner />
               <DemoBanner />
               <TrialBanner />
               <main className={cn(

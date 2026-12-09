@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { readViewAs, VIEW_AS_READ_ONLY_MESSAGE } from '@/lib/viewAs'
 
 // "Ask Operator" data assistant. Everything runs in the ask-operator edge
 // function, which queries the database read-only under the caller's own RLS.
@@ -62,6 +63,9 @@ export const askOperator = {
     // The saved conversation this question continues (null starts a new one).
     conversationId?: string | null,
   ): Promise<void> => {
+    // Goes around the client's view-as guard, and a question is saved to the
+    // person's history, so it's refused while viewing as them.
+    if (readViewAs()) throw new Error(VIEW_AS_READ_ONLY_MESSAGE)
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('Your session expired. Sign in again.')

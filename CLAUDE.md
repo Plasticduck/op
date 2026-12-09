@@ -238,7 +238,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0277.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0278.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
@@ -323,6 +323,19 @@ the grant (`auth_page_granted(page)` in RLS, `pageGranted()` from
 listed in `features/settings/team/accessNotes.ts` (shown in the editor); take a page
 off that list once its checks honor grants. New page: add it to the nav or
 `EXTRA_PAGES` so it can be granted.
+
+**View as** (super admin only, TopBar user menu > View as...): the super admin opens
+Operator signed in as someone else in the account to see exactly what they see. The
+`view-as` fn logs the start in `view_as_log` (migration 0278) and returns a one-time
+sign-in link for them; the tab that follows it keeps their session in its own
+sessionStorage under a separate key (`lib/supabase.ts`), so the super admin's own
+session and other tabs are untouched. While viewing, the app gets a read-only client
+(`withViewAsGuard` in `lib/viewAs.ts`): table and storage writes are refused, and so are
+database functions and edge functions not on its read lists (`VIEW_AS_READ_RPCS`,
+`VIEW_AS_READ_FUNCTIONS`). A new page whose data comes from a read-only edge function or
+database function needs it added to the matching list, or it shows a read-only error
+while viewing. Code that calls an edge function with `fetch` directly (as Operator AI
+streaming does) goes around the guard and must check `readViewAs()` itself.
 
 **Pre-launch pages** are limited to named people by email: `RequireEmails` /
 `RequireEmailsOrRoles` on the route **and** an `emails:` list on the Sidebar

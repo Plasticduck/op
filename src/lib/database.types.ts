@@ -16509,6 +16509,48 @@ export type Database = {
           },
         ]
       }
+      view_as_log: {
+        Row: {
+          account_id: string
+          actor_email: string
+          actor_id: string
+          id: string
+          started_at: string
+          target_email: string
+          target_id: string
+          target_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          actor_email: string
+          actor_id: string
+          id?: string
+          started_at?: string
+          target_email: string
+          target_id: string
+          target_name?: string | null
+        }
+        Update: {
+          account_id?: string
+          actor_email?: string
+          actor_id?: string
+          id?: string
+          started_at?: string
+          target_email?: string
+          target_id?: string
+          target_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "view_as_log_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       weather_days: {
         Row: {
           account_id: string

@@ -6,7 +6,8 @@ import {
   type ReactNode,
 } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
+import { endViewAs, supabase } from '@/lib/supabase'
+import { reconcileViewAs } from '@/lib/viewAs'
 import type { Role, RoleCategory } from '@/lib/rbac'
 
 export type Profile = {
@@ -106,6 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // and defer the profile fetch to a new task.
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next)
+      // A view as (super admin) ends if this tab's borrowed session is gone or isn't theirs.
+      setTimeout(() => reconcileViewAs(next, endViewAs), 0)
       if (!next) {
         setProfile(null)
         settle()
@@ -125,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(({ data }) => {
         if (!active || settled) return
+        reconcileViewAs(data.session, endViewAs)
         if (!data.session) {
           settle()
           return

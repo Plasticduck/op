@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Bell, Check, ChevronDown, CreditCard, FileSignature, LogOut, PackageCheck, Search, Wrench } from 'lucide-react'
+import { AlertTriangle, Bell, Check, ChevronDown, CreditCard, Eye, FileSignature, LogOut, PackageCheck, Search, Wrench } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { PresentationToggle } from '@/components/ui/PresentationToggle'
@@ -12,6 +12,9 @@ import { useNotifications, type Notification } from '@/lib/notifications'
 import { timeAgo } from '@/lib/format'
 import { displayRole } from '@/lib/rbac'
 import { cn } from '@/lib/utils'
+import { isSuperAdmin } from '@/lib/pageAccessLogic'
+import { readViewAs } from '@/lib/viewAs'
+import { ViewAsPicker } from '@/components/layout/ViewAsPicker'
 
 function renderNotification(n: Notification): { icon: typeof Bell; text: string; to: string } {
   const p = n.payload
@@ -54,6 +57,10 @@ export function TopBar() {
   const { items, unread, markRead, markAllRead } = useNotifications()
   const [locOpen, setLocOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
+  const [viewAsOpen, setViewAsOpen] = useState(false)
+  // Super admin only, and not from inside a view as.
+  const viewing = readViewAs() !== null
+  const canViewAs = !viewing && isSuperAdmin(profile?.email)
   const [bellOpen, setBellOpen] = useState(false)
   const locRef = useRef<HTMLDivElement>(null)
   const userRef = useRef<HTMLDivElement>(null)
@@ -227,16 +234,30 @@ export function TopBar() {
                   Billing & subscription
                 </Link>
               )}
+              {canViewAs && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserOpen(false)
+                    setViewAsOpen(true)
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-ink hover:bg-content"
+                >
+                  <Eye className="size-4" />
+                  View as...
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void signOut()}
                 className="flex w-full items-center gap-2 px-3 py-2 text-sm text-ink hover:bg-content"
               >
                 <LogOut className="size-4" />
-                Sign out
+                {viewing ? 'Exit view as' : 'Sign out'}
               </button>
             </div>
           )}
+          {canViewAs && <ViewAsPicker open={viewAsOpen} onClose={() => setViewAsOpen(false)} />}
         </div>
       </div>
     </header>

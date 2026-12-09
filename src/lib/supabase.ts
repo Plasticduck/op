@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/database.types'
+import { exitViewAs, readViewAs, VIEW_AS_PARAM, VIEW_AS_STORAGE_KEY, withViewAsGuard } from '@/lib/viewAs'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -23,13 +24,25 @@ const passthroughLock = async <R,>(
   fn: () => Promise<R>,
 ): Promise<R> => fn()
 
+// A tab that's viewing as someone (super admin, lib/viewAs.ts) keeps their
+// session in its own sessionStorage under a separate key, so the super admin's
+// session in localStorage and their other tabs are never touched.
+const viewing = typeof window !== 'undefined' ? readViewAs() : null
+
+// A view-as sign-in link that lands in a tab with no view in progress (marker
+// lost): don't let the normal client take those tokens, and clear them from the URL.
+const strayViewAsLink =
+  !viewing && typeof window !== 'undefined' && new URLSearchParams(window.location.search).has(VIEW_AS_PARAM)
+if (strayViewAsLink) window.history.replaceState(null, '', window.location.pathname)
+
 function makeClient(): SupabaseClient<Database> {
   return createClient<Database>(url ?? 'http://localhost', anon ?? 'public-anon-key-missing', {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: !strayViewAsLink,
       lock: passthroughLock,
+      ...(viewing ? { storageKey: VIEW_AS_STORAGE_KEY, storage: window.sessionStorage } : {}),
     },
   })
 }
@@ -39,5 +52,12 @@ function makeClient(): SupabaseClient<Database> {
 const g = globalThis as typeof globalThis & {
   __tunnelsyncSupabase?: SupabaseClient<Database>
 }
-export const supabase: SupabaseClient<Database> = g.__tunnelsyncSupabase ?? makeClient()
-if (import.meta.env.DEV) g.__tunnelsyncSupabase = supabase
+const base: SupabaseClient<Database> = g.__tunnelsyncSupabase ?? makeClient()
+if (import.meta.env.DEV) g.__tunnelsyncSupabase = base
+
+// Ends a view as through the unguarded client (the guarded one turns sign-out into this).
+export const endViewAs = () => exitViewAs(base.auth)
+
+// While viewing, the app gets a read-only client: reads run as the person,
+// writes come back with an error instead of running.
+export const supabase: SupabaseClient<Database> = viewing ? withViewAsGuard(base, endViewAs) : base
