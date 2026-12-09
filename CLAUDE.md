@@ -76,6 +76,12 @@ but not what RLS allows. See **Access control** below.
   period, or (`action: 'vehicles'`) every vehicle on matching accounts with plate, VIN,
   year/make/model, visits and services. A visit is a day with a net charge, since a void
   and its re-ring are separate tickets. Mighty Wash owner/manager, as on the page.
+  Labor planning: `staffing_plan` (`ask-operator/staffing.ts`) gives the labor plan from
+  Kelly Spiller's handoff (docs/labor-planning, read NOTES.md first): forecast cars by hour,
+  people required per 30 minutes, hours to allot, schedule checks and iSolved actuals, from
+  `labor-plan` (rules and tests in `_shared/staffing.ts`; tables, crons and the forecast archive
+  in migrations 0279-0280). The Schedule page's Staffing guide shows the same plan. The two
+  planners only (the email list lives in four places, see NOTES.md); totals only, no names or pay.
   Conversation history: each person's Operator AI conversations are kept in
   `ai_conversations` / `ai_messages` (migration 0237, RLS: their own only; the app can
   read, rename and delete, ask-operator writes the turns with the service role so an
@@ -171,7 +177,7 @@ src/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
                             per diem, mileage, event pay, capital requests
-    people/                 employees, schedule (drag+drop) + public schedule portal,
+    people/                 employees, schedule (drag+drop; Staffing guide for labor planners) + public schedule portal,
                             timeclock (kiosk + geofence/face), timesheets, reviews, training
                             (+ training/academy: the native Academy, see docs/academy),
                             counseling, injuries, uniforms, time-off, calendar, breaks
@@ -238,7 +244,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0278.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0280.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

@@ -42,6 +42,8 @@ import { useAuth } from '@/lib/auth'
 import { useCompany } from '@/lib/company'
 import { updateCompany } from '@/lib/queries/companySettings'
 import { isolvedRosterSync } from '@/lib/queries/isolved'
+import { isLaborPlanner } from '@/lib/queries/laborPlan'
+import { StaffingGuide } from './StaffingGuide'
 import { fnErrorMessage } from '@/lib/fnError'
 import {
   employees as empQ,
@@ -1285,6 +1287,8 @@ function Scheduler({ locationId }: { locationId: string }) {
           </div>
         </div>
       )}
+
+      {isMightyWash && isLaborPlanner(profile?.email) && <StaffingGuide locationId={locationId} weeks={weeks} />}
 
       {clipboard && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/30 bg-accent-soft/50 px-3 py-2 text-xs text-ink">

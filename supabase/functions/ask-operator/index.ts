@@ -38,6 +38,7 @@ import { FlexWash, FLEX_CALL_TOOL, FLEX_DESCRIBE_TOOL, flexCatalog, flexPrompt, 
 import { CONNECT_ACCOUNT, PROVIDERS, ReconnectNeeded, openSession, type ProviderKey } from '../_shared/connect.ts'
 import type { McpSession } from '../_shared/mcp.ts'
 import { HOURLY_TOOL, hourlyCars } from './hourly.ts'
+import { isLaborPlanner, STAFFING_NOTE, STAFFING_TOOL, staffingPlan } from './staffing.ts'
 import { ISOLVED_LABOR_TOOL, ISOLVED_NOTE, ISOLVED_ON_CLOCK_TOOL, isolvedLabor, isolvedOnTheClock } from './isolved.ts'
 import { NO_ISOLVED_HOURS_NOTE, siteWatchHoursRefusal, withoutHours } from './labor_hours.ts'
 import { fpaPrompt, type FpaVersionInfo } from './fpa.ts'
@@ -325,8 +326,9 @@ const TOOL_DETAIL: Record<string, string> = {
   isolved_labor: 'Pulling labor hours from iSolved',
   isolved_on_the_clock: 'Checking who is on the clock in iSolved',
   house_accounts: 'Pulling house accounts from SiteWatch',
+  staffing_plan: 'Building the labor plan',
 }
-const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock', 'house_accounts'])
+const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock', 'house_accounts', 'staffing_plan'])
 
 // Sent when a round ends with no words at all (it happens now and then right after
 // tool results). The next round has no tools, so it has to write the answer.
@@ -610,6 +612,10 @@ Deno.serve(async (req) => {
   // MW19 house accounts from SiteWatch: same people as the House Accounts page.
   const houseAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT
   if (houseAvailable) tools.push(HOUSE_ACCOUNTS_TOOL)
+  // Labor planning (Kelly Spiller's handoff: forecast, staffing rules, schedule
+  // checks): the planners only, and labor-plan checks again.
+  const staffingAvailable = profile.account_id === CONNECT_ACCOUNT && profile.role_category !== 'corporate_display' && isLaborPlanner(userData.user?.email)
+  if (staffingAvailable) tools.push(STAFFING_TOOL)
   const isolvedCtx = { userClient, svc, uid, accountId: profile.account_id as string, roleCategory: (profile.role_category ?? null) as string | null }
   // The FP&A model, described only to the people on its reader list (asked as the
   // user, so it's their access that decides); RLS keeps the rows from everyone else.
@@ -714,6 +720,7 @@ Deno.serve(async (req) => {
               (flex ? ` ${flexUserNote(flexAccess, flex.ownLogin)}` : '') +
               (hoursNote ? ` ${hoursNote}` : '') +
               (houseAvailable ? ` ${HOUSE_ACCOUNTS_NOTE}` : '') +
+              (staffingAvailable ? ` ${STAFFING_NOTE}` : '') +
               (fpaNote ? `\n\n${fpaNote}\n` : '') +
               (connectNotes.length ? ` ${connectNotes.join(' ')}` : '') +
               historyNote +
@@ -934,6 +941,23 @@ Deno.serve(async (req) => {
               : await isolvedOnTheClock((block.input ?? {}) as { site?: string }, isolvedCtx)
             if (content.startsWith('NO_ACCESS')) step.rowCount = 0
             else try { const d = JSON.parse(content); step.rowCount = (d.employees ?? d.sites ?? []).length } catch { /* not counted */ }
+          } catch (e) {
+            step.error = e instanceof Error ? e.message : String(e)
+            content = `ERROR: ${step.error}`
+          }
+          steps.push(step)
+          emit({ t: 'step', step })
+          toolResults.push({ type: 'tool_result', tool_use_id: block.id, content, ...(step.error ? { is_error: true } : {}) })
+          continue
+        }
+
+        if (block.name === 'staffing_plan' && staffingAvailable) {
+          const input = (block.input ?? {}) as { site?: unknown; start?: unknown; end?: unknown }
+          const step: Step = { tool: 'staffing_plan', sql: `Labor plan ${JSON.stringify(input)}` }
+          let content: string
+          try {
+            content = await staffingPlan(input, userClient)
+            try { step.rowCount = (JSON.parse(content).days ?? []).length } catch { /* not counted */ }
           } catch (e) {
             step.error = e instanceof Error ? e.message : String(e)
             content = `ERROR: ${step.error}`

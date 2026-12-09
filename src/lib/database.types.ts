@@ -8945,6 +8945,54 @@ export type Database = {
           },
         ]
       }
+      labor_actuals: {
+        Row: {
+          account_id: string
+          date: string
+          gm_hours: number
+          headcount: NonNullable<Json>
+          hours: number
+          open_punches: number
+          people: number
+          pto: number
+          site_number: number
+          synced_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          date: string
+          gm_hours?: number
+          headcount?: NonNullable<Json>
+          hours: number
+          open_punches?: number
+          people?: number
+          pto?: number
+          site_number: number
+          synced_at?: string
+        }
+        Update: {
+          account_id?: string
+          date?: string
+          gm_hours?: number
+          headcount?: NonNullable<Json>
+          hours?: number
+          open_punches?: number
+          people?: number
+          pto?: number
+          site_number?: number
+          synced_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_actuals_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       labor_benchmark_tiers: {
         Row: {
           account_id: string
@@ -8987,6 +9035,237 @@ export type Database = {
             columns: ["location_id"]
             isOneToOne: false
             referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      labor_closures: {
+        Row: {
+          account_id: string
+          confirmed_by: string | null
+          created_at: string
+          created_by: string | null
+          date: string
+          id: string
+          reason: string
+          site_number: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          confirmed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          date: string
+          id?: string
+          reason: string
+          site_number?: number | null
+        }
+        Update: {
+          account_id?: string
+          confirmed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          id?: string
+          reason?: string
+          site_number?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_closures_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      labor_forecasts: {
+        Row: {
+          account_id: string
+          adjusted_cars: number | null
+          allotted_hours: number | null
+          baseline_cars: number
+          coverage_hours: number | null
+          date: string
+          hourly: NonNullable<Json>
+          lead_days: number
+          made_at: string
+          made_on: string
+          rules_id: string | null
+          sample_days: number
+          site_number: number
+          weather: Json | null
+          weather_factor: number | null
+          weather_kind: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          adjusted_cars?: number | null
+          allotted_hours?: number | null
+          baseline_cars: number
+          coverage_hours?: number | null
+          date: string
+          hourly: NonNullable<Json>
+          lead_days: number
+          made_at?: string
+          made_on: string
+          rules_id?: string | null
+          sample_days: number
+          site_number: number
+          weather?: Json | null
+          weather_factor?: number | null
+          weather_kind?: string | null
+        }
+        Update: {
+          account_id?: string
+          adjusted_cars?: number | null
+          allotted_hours?: number | null
+          baseline_cars?: number
+          coverage_hours?: number | null
+          date?: string
+          hourly?: NonNullable<Json>
+          lead_days?: number
+          made_at?: string
+          made_on?: string
+          rules_id?: string | null
+          sample_days?: number
+          site_number?: number
+          weather?: Json | null
+          weather_factor?: number | null
+          weather_kind?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_forecasts_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      labor_site_config: {
+        Row: {
+          account_id: string
+          approved_by: string | null
+          cars_per_person: number | null
+          change_note: string | null
+          closing_min: number
+          core_from: string
+          core_min: number
+          core_until: string | null
+          created_at: string
+          created_by: string | null
+          effective_from: string
+          extra_trigger: number | null
+          family: string
+          first_open: string
+          flags: string[]
+          gm_weekly_target: number
+          id: string
+          last_close: string
+          market: string
+          max_people: number
+          notes: string
+          old_rm_avg: number | null
+          old_rm_max: number | null
+          old_rm_min: number | null
+          opening_min: number
+          original_class: string | null
+          second_prep_trigger: number | null
+          site_number: number
+          sunday_close: string
+          sunday_min: number | null
+          sunday_open: string
+          sunday_prep_minutes: number
+          third_at: string | null
+          weekday_close: string
+          weekday_open: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          approved_by?: string | null
+          cars_per_person?: number | null
+          change_note?: string | null
+          closing_min: number
+          core_from?: string
+          core_min: number
+          core_until?: string | null
+          created_at?: string
+          created_by?: string | null
+          effective_from?: string
+          extra_trigger?: number | null
+          family: string
+          first_open?: string
+          flags?: string[]
+          gm_weekly_target?: number
+          id?: string
+          last_close?: string
+          market: string
+          max_people: number
+          notes?: string
+          old_rm_avg?: number | null
+          old_rm_max?: number | null
+          old_rm_min?: number | null
+          opening_min?: number
+          original_class?: string | null
+          second_prep_trigger?: number | null
+          site_number: number
+          sunday_close?: string
+          sunday_min?: number | null
+          sunday_open?: string
+          sunday_prep_minutes?: number
+          third_at?: string | null
+          weekday_close?: string
+          weekday_open?: string
+        }
+        Update: {
+          account_id?: string
+          approved_by?: string | null
+          cars_per_person?: number | null
+          change_note?: string | null
+          closing_min?: number
+          core_from?: string
+          core_min?: number
+          core_until?: string | null
+          created_at?: string
+          created_by?: string | null
+          effective_from?: string
+          extra_trigger?: number | null
+          family?: string
+          first_open?: string
+          flags?: string[]
+          gm_weekly_target?: number
+          id?: string
+          last_close?: string
+          market?: string
+          max_people?: number
+          notes?: string
+          old_rm_avg?: number | null
+          old_rm_max?: number | null
+          old_rm_min?: number | null
+          opening_min?: number
+          original_class?: string | null
+          second_prep_trigger?: number | null
+          site_number?: number
+          sunday_close?: string
+          sunday_min?: number | null
+          sunday_open?: string
+          sunday_prep_minutes?: number
+          third_at?: string | null
+          weekday_close?: string
+          weekday_open?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_site_config_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
             referencedColumns: ["id"]
           },
         ]
@@ -17826,6 +18105,55 @@ export type Database = {
           },
         ]
       }
+      labor_site_config_current: {
+        Row: {
+          account_id: string | null
+          approved_by: string | null
+          cars_per_person: number | null
+          change_note: string | null
+          closing_min: number | null
+          core_from: string | null
+          core_min: number | null
+          core_until: string | null
+          created_at: string | null
+          created_by: string | null
+          effective_from: string | null
+          extra_trigger: number | null
+          family: string | null
+          first_open: string | null
+          flags: string[] | null
+          gm_weekly_target: number | null
+          id: string | null
+          last_close: string | null
+          market: string | null
+          max_people: number | null
+          notes: string | null
+          old_rm_avg: number | null
+          old_rm_max: number | null
+          old_rm_min: number | null
+          opening_min: number | null
+          original_class: string | null
+          second_prep_trigger: number | null
+          site_number: number | null
+          sunday_close: string | null
+          sunday_min: number | null
+          sunday_open: string | null
+          sunday_prep_minutes: number | null
+          third_at: string | null
+          weekday_close: string | null
+          weekday_open: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "labor_site_config_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       site_hourly_car_counts: {
         Row: {
           account_id: string | null
@@ -18034,6 +18362,10 @@ export type Database = {
       auth_employee_id: { Args: Record<PropertyKey, never>; Returns: string }
       auth_has_location: { Args: { loc: string }; Returns: boolean }
       auth_in_conversation: { Args: { conv: string }; Returns: boolean }
+      auth_is_labor_planner: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       auth_is_manager_plus: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -18548,6 +18880,18 @@ export type Database = {
           p_user_agent?: string
         }
         Returns: Json
+      }
+      labor_hourly_days: {
+        Args: {
+          p_account: string
+          p_from: string
+          p_site: number
+          p_to: string
+        }
+        Returns: {
+          date: string
+          hours: Json
+        }[]
       }
       maxx_name_ok: { Args: { p_name: string }; Returns: boolean }
       mcp_set_error: {
