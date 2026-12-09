@@ -330,10 +330,15 @@ function WeekBlock({
     })
     setAiBusy(false)
     if (error) {
-      setAiError(error.message || 'Suggestion failed')
+      setAiError(await fnErrorMessage(error, (data ?? null) as { message?: string; error?: string } | null, 'AI suggest failed.'))
       return
     }
-    const res = data as AISuggestionResult
+    // The answer streams, so a failure after the start arrives as { error, message }.
+    const res = data as (AISuggestionResult & { error?: string; message?: string }) | null
+    if (res?.error) {
+      setAiError(res.message || 'AI suggest failed.')
+      return
+    }
     if (!res || !Array.isArray(res.suggestions)) {
       setAiError('Unexpected response from the suggestion service.')
       return
@@ -467,17 +472,19 @@ function WeekBlock({
     if (!aiResult || !scheduleId) return
     setAiBusy(true)
     const inserted: Shift[] = []
+    // A shift that's already on the grid (same person, day and times) isn't added twice.
+    const have = new Set(shifts.map((s) => [s.employee_id, s.date, s.start_time.slice(0, 5), s.end_time.slice(0, 5)].join('|')))
+    const add = async (employee_id: string, date: string, start: string, end: string, role: string | null) => {
+      const k = [employee_id, date, start, end].join('|')
+      if (have.has(k)) return
+      have.add(k)
+      const { data } = await schedules.addShift({ schedule_id: scheduleId, employee_id, date, start_time: start, end_time: end, role_label: role })
+      if (data) inserted.push(data as Shift)
+    }
     for (const s of aiResult.suggestions) {
       const date = fmtDay(addDays(weekStart, s.day_index))
-      const { data } = await schedules.addShift({
-        schedule_id: scheduleId,
-        employee_id: s.employee_id,
-        date,
-        start_time: s.start_time,
-        end_time: s.end_time,
-        role_label: s.role_label ?? null,
-      })
-      if (data) inserted.push(data as Shift)
+      await add(s.employee_id, date, s.start_time, s.end_time, s.role_label ?? null)
+      if (s.lunch_start && s.lunch_end) await add(s.employee_id, date, s.lunch_start, s.lunch_end, LUNCH_LABEL)
     }
     setShifts((prev) => [...prev, ...inserted])
     setAiResult(null)
@@ -504,9 +511,9 @@ function WeekBlock({
             size="sm"
             onClick={() => void requestAISuggest()}
             disabled={aiBusy}
-            title="Build a draft week from team history with Claude"
+            title="Draft this week with Claude from the roster, who usually works when, time off, shifts already booked and the labor plan. Nothing is saved until you apply it."
           >
-            <Sparkles className="size-4" /> {aiBusy && !aiResult ? 'Thinking...' : 'AI suggest'}
+            <Sparkles className="size-4" /> {aiBusy && !aiResult ? 'Drafting (a minute or two)...' : 'AI suggest'}
           </Button>
           <Button
             variant="secondary"
@@ -804,10 +811,14 @@ function WeekBlock({
         <Modal open onClose={() => setAiResult(null)} title="AI suggested schedule" size="lg">
           <div className="flex flex-col gap-3">
             {aiResult.suggestions.length === 0 ? (
-              <p className="text-sm text-ink-muted">Not enough recent history to draft a useful schedule yet. Add a couple weeks of shifts manually first and try again.</p>
+              <p className="text-sm text-ink-muted">{aiResult.message ?? 'There are no shifts to suggest for this week.'}</p>
             ) : (
               <>
-                <p className="text-sm text-ink-muted">{aiResult.suggestions.length} suggested shift{aiResult.suggestions.length === 1 ? '' : 's'} based on the last few weeks of history. Review and apply, or close to dismiss.</p>
+                <p className="text-sm text-ink-muted">
+                  {aiResult.suggestions.length} suggested shift{aiResult.suggestions.length === 1 ? '' : 's'}
+                  {aiResult.days?.some((d) => !d.drafted) ? ` for ${aiResult.days.filter((d) => d.drafted).length} of the 7 days` : ''}. Review them, then apply them to the draft schedule or close to dismiss. Nothing is published.
+                </p>
+                <AISuggestSummary result={aiResult} weekStart={weekStart} />
                 <div className="overflow-x-auto rounded-md border border-border">
                   <table className="w-full text-sm">
                     <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
@@ -825,9 +836,14 @@ function WeekBlock({
                         const date = addDays(weekStart, s.day_index)
                         return (
                           <tr key={i} className="border-t border-border">
-                            <td className="px-3 py-2 text-ink">{format(date, 'EEE MMM d')}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-ink">{format(date, 'EEE MMM d')}</td>
                             <td className="px-3 py-2 text-ink">{emp?.name ?? '-'}</td>
-                            <td className="px-3 py-2 tabular text-ink-muted">{timeOfDay(s.start_time)} to {timeOfDay(s.end_time)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 tabular text-ink-muted">
+                              {timeOfDay(s.start_time)} to {timeOfDay(s.end_time)}
+                              {s.lunch_start && s.lunch_end && (
+                                <span className="block text-xs text-ink-subtle">Lunch {timeOfDay(s.lunch_start)} to {timeOfDay(s.lunch_end)}</span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-ink-muted">{s.role_label ?? '-'}</td>
                             <td className="px-3 py-2 text-xs text-ink-muted">{s.rationale ?? ''}</td>
                           </tr>
@@ -858,6 +874,8 @@ type AISuggestion = {
   day_index: number
   start_time: string
   end_time: string
+  lunch_start?: string | null
+  lunch_end?: string | null
   role_label: string | null
   rationale?: string | null
 }
@@ -866,6 +884,66 @@ type AISuggestionResult = {
   employees: { id: string; name: string }[]
   model: string
   week_start: string
+  days?: { index: number; date: string; drafted: boolean; why_not: string | null }[]
+  notes?: string[]
+  checks?: { days: { date: string; warnings: string[] }[]; week: string[] }
+  sources?: string[]
+  labor_plan?: boolean
+  revised?: boolean
+  message?: string
+}
+
+// What the draft was built from, Claude's notes, and what the checks found, above the
+// list of shifts.
+function AISuggestSummary({ result, weekStart }: { result: AISuggestionResult; weekStart: Date }) {
+  const checks = result.checks
+  const dayLabel = (date: string) => {
+    const d = result.days?.find((x) => x.date === date)
+    return d ? format(addDays(weekStart, d.index), 'EEE MMM d') : date
+  }
+  const skipped = (result.days ?? []).filter((d) => !d.drafted)
+  const flagged = (checks?.days.length ?? 0) + (checks?.week.length ?? 0)
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {!!result.sources?.length && (
+        <div className="rounded-md border border-border bg-content px-3 py-2">
+          <div className="text-xs font-medium uppercase tracking-wide text-ink-muted">Built from</div>
+          <ul className="mt-1 list-disc pl-5 text-xs text-ink-muted">
+            {result.sources.map((s) => <li key={s}>{s}</li>)}
+            {skipped.length > 0 && <li>Not drafted: {skipped.map((d) => `${dayLabel(d.date)} (${d.why_not})`).join(', ')}</li>}
+          </ul>
+        </div>
+      )}
+      {!!result.notes?.length && (
+        <div className="rounded-md border border-border px-3 py-2">
+          <div className="text-xs font-medium uppercase tracking-wide text-ink-muted">Notes</div>
+          <ul className="mt-1 list-disc pl-5 text-ink">
+            {result.notes.map((n, i) => <li key={i}>{n}</li>)}
+          </ul>
+        </div>
+      )}
+      {checks && (
+        <div className={cn('rounded-md border px-3 py-2', flagged ? 'border-warn/40 bg-warn-soft' : 'border-border')}>
+          <div className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+            {flagged ? 'Checks to review' : 'Checks'}
+            {result.labor_plan ? ' (against the labor plan)' : ''}
+          </div>
+          {!flagged ? (
+            <p className="mt-1 text-ink-muted">No problems found{result.labor_plan ? ': every half hour meets the requirement.' : '.'}</p>
+          ) : (
+            <ul className="mt-1 flex flex-col gap-1 text-ink">
+              {checks.week.map((w, i) => <li key={'w' + i}>{w}</li>)}
+              {checks.days.map((d) => (
+                <li key={d.date}>
+                  <span className="font-medium">{dayLabel(d.date)}:</span> {d.warnings.join(' ')}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ShiftModal({

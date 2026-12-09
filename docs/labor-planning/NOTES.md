@@ -3,7 +3,8 @@
 Built 2026-12-09 from Kelly Spiller's PDF "Mighty Wash — Operator AI Labor & Scheduling Handoff |
 2026-12-09" (13 pages). The PDF isn't kept in the repo: it holds site labor and payroll figures
 and names employees. Scope chosen by Kevan: **forecast + staffing
-guide**. Named, auto-assigned schedules come later; nothing here writes or publishes a schedule.
+guide**. Nothing here writes or publishes a schedule: AI suggest (below) only drafts one for the
+manager to apply.
 Access: the planners only, `kevan@washlyfe.com` and `kellyspiller@mighty-wash.com`
 (`auth_is_labor_planner()` in SQL, `LABOR_PLANNER_EMAILS` in `lib/queries/laborPlan.ts` and
 `ask-operator/staffing.ts`, `PLANNER_EMAILS` in `labor-plan`). Change all four together.
@@ -20,6 +21,9 @@ Access: the planners only, `kevan@washlyfe.com` and `kellyspiller@mighty-wash.co
 | iSolved actuals | `labor_actuals`: hours (GM included), GM hours, PTO, people, headcount per 30 min. No names or pay |
 | Schedule page | `src/features/people/schedule/StaffingGuide.tsx` (Mighty Wash + planners) |
 | Operator AI | `staffing_plan` tool + rules note, `ask-operator/staffing.ts` |
+| Plan builder (shared) | `supabase/functions/_shared/labor_plan.ts` (labor-plan and suggest-schedule) |
+| Per-person iSolved days | `labor_employee_days` (0281): hours + site-local punches by iSolved number, service role only |
+| AI suggest | `supabase/functions/suggest-schedule/` (`draft.ts` + `draft_test.ts`), Schedule page modal |
 | Crons (0280) | actuals hourly at :20 (2 days) and 10:40 UTC (8 days); snapshot 13:15 + 14:15 UTC |
 
 ## Method
@@ -41,6 +45,28 @@ Access: the planners only, `kevan@washlyfe.com` and `kellyspiller@mighty-wash.co
 - **Schedule check** uses Operator's Schedule page shifts (Lunch blocks are off the clock):
   earliest opener / latest closer, 4-hour minimum, never a third QC (role label "QC"), gaps and
   overages against the requirement, GM 45 hours Tuesday to Saturday (role label or job role "GM").
+
+## AI suggest (Schedule page)
+
+Every Admin or site manager (any account) gets a full draft week from `suggest-schedule`
+(`claude-opus-5-5`, effort medium, structured output). It never returns an empty
+"not enough history" answer: thin data only means more defaults, stated in its notes.
+- **Inputs**: the active roster (no pay rates sent; pay type only, to find management), each
+  person's last 6 weeks (iSolved, else Operator time clock, else past schedules; a day without a
+  record counts as off only on dates the sources cover), approved time off (never scheduled) and
+  pending (avoided), shifts already here (kept) and at other sites (never overlapped, count
+  toward 40 hours), and the requirement: the labor plan's people per 30 minutes where the site
+  has rules, else typical coverage from history, else 7 AM to 8 PM with 2 on.
+- **Handoff rules in the prompt**: coverage first, contiguous shifts of 4+ hours inside earliest
+  opener / latest closer, a one-hour lunch for shifts over 6 hours (added mid-shift when missing),
+  opening and closing manager, GM Tuesday to Saturday about 45 hours, never a third QC, hourly
+  people at most 40.
+- **Checks**: the same schedule checks as the Staffing guide, plus 40 hours and pending time off.
+  When they find gaps and there's time, Claude gets one second pass; the better draft is kept.
+- **iSolved history** is used only for people who can see iSolved labor (Labor Data admins and
+  grants, a Regional Manager for their region's sites). Site GMs get drafts without it.
+- Applying adds each shift and its Lunch block to the draft schedule (duplicates skipped);
+  publishing stays a separate step.
 
 ## Open questions (from the handoff, not decided here)
 

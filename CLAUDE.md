@@ -82,6 +82,11 @@ but not what RLS allows. See **Access control** below.
   `labor-plan` (rules and tests in `_shared/staffing.ts`; tables, crons and the forecast archive
   in migrations 0279-0280). The Schedule page's Staffing guide shows the same plan. The two
   planners only (the email list lives in four places, see NOTES.md); totals only, no names or pay.
+  AI suggest on the Schedule page (`suggest-schedule`, `claude-opus-5-5`) drafts a whole week for
+  any site from the roster, work history (per-person iSolved days in `labor_employee_days`,
+  migration 0281, used only for people with iSolved labor access; else Operator's time clock and
+  past schedules), time off, shifts already booked and that labor plan. It never saves; the
+  manager applies it. Prompt, cleaning and checks in its `draft.ts` (tests: `draft_test.ts`).
   Conversation history: each person's Operator AI conversations are kept in
   `ai_conversations` / `ai_messages` (migration 0237, RLS: their own only; the app can
   read, rename and delete, ask-operator writes the turns with the service role so an
@@ -244,7 +249,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0280.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0281.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

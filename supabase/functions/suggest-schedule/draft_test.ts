@@ -1,0 +1,236 @@
+// deno test --no-lock supabase/functions/suggest-schedule/draft_test.ts
+import { assert, assertEquals } from 'jsr:@std/assert@1'
+import { dayCoverage, spanSlots, type SiteRules } from '../_shared/staffing.ts'
+import {
+  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, mergeSources, midLunch, parseTime, problemsWorthFixing, runs, snapshot,
+  summarize, typicalCoverage, type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
+} from './draft.ts'
+
+const rules: SiteRules = {
+  site_number: 1, family: 'standard_qc', original_class: 'QC', market: 'lubbock',
+  first_open: '07:00', last_close: '20:30', weekday_open: '07:00', weekday_close: '19:00',
+  sunday_open: '11:30', sunday_close: '19:00', sunday_prep_minutes: 60,
+  opening_min: 2, third_at: '07:30', core_from: '08:00', core_until: null, core_min: 4, closing_min: 3,
+  sunday_min: null, extra_trigger: 30, second_prep_trigger: 38, cars_per_person: null, max_people: 6,
+  gm_weekly_target: 45, flags: [], notes: '',
+}
+
+// Week of Mon 2026-12-14.
+const WEEK = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+const NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const people: Person[] = [
+  { id: 'gm-1', key: 'p1', name: 'Gina M.', pay: 'salaried', gm: true, title: null },
+  { id: 'emp-2', key: 'p2', name: 'Ana R.', pay: 'hourly', gm: false, title: null },
+  { id: 'emp-3', key: 'p3', name: 'Ben T.', pay: 'hourly', gm: false, title: null },
+]
+const wd = (date: string, iv: [string, string][], person = 'emp-2', site = 'MW01', source: WorkDay['source'] = 'isolved'): WorkDay => {
+  const ivs = iv.map(([a, b]) => ({ from: Number(a.slice(0, 2)) * 60 + Number(a.slice(3)), to: Number(b.slice(0, 2)) * 60 + Number(b.slice(3)) }))
+  return { person, date, site, ivs, hours: ivs.reduce((s, i) => s + (i.to - i.from) / 60, 0), source }
+}
+
+function ctxWith(over: Partial<Ctx> = {}, withPlan = false): Ctx {
+  const days: DayInfo[] = WEEK.map((date, index) => {
+    const d: DayInfo = { index, date, weekday: NAMES[index], draft: true }
+    if (withPlan) {
+      d.slots = dayCoverage(rules, index + 1, () => 20)
+      d.span = spanSlots(d.slots)
+      d.hours_to_allot = 40
+    }
+    return d
+  })
+  return {
+    site: 'MW01', weekStart: WEEK[0], rules: withPlan ? rules : null, days, people, history: new Map(), typical: new Map(),
+    timeOff: [], fixed: [], sources: [], ...over,
+  }
+}
+const shift = (person: string, date: string, start: string, end: string, lunch: string | null = null, role: string | null = null): RawShift =>
+  ({ person, date, start, end, lunch_start: lunch, role, why: 'test' })
+
+Deno.test('mergeSources: iSolved beats the time clock, which beats the schedule, per person and day', () => {
+  const out = mergeSources(
+    [wd('2026-12-01', [['07:00', '15:00']], 'emp-2', 'MW01', 'isolved')],
+    [wd('2026-12-01', [['06:55', '15:10']], 'emp-2', 'MW01', 'timeclock'), wd('2026-12-02', [['07:00', '12:00']], 'emp-2', 'MW01', 'timeclock')],
+    [wd('2026-12-02', [['08:00', '16:00']], 'emp-2', 'MW01', 'schedule'), wd('2026-12-03', [['09:00', '17:00']], 'emp-2', 'MW01', 'schedule')],
+  )
+  assertEquals(out.map((w) => [w.date, w.source]), [['2026-12-01', 'isolved'], ['2026-12-02', 'timeclock'], ['2026-12-03', 'schedule']])
+})
+
+Deno.test('summarize: weekday pattern, weekly hours over covered weeks, opener count, other sites', () => {
+  // Two covered weeks, Mon Nov 30 to Sun Dec 13. Ana opens both Mondays, works one Tuesday at MW05.
+  const covered = new Set<string>()
+  for (let i = 0; i < 14; i++) covered.add(new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10))
+  const all = [
+    wd('2026-11-30', [['07:00', '11:00'], ['12:00', '15:30']]),
+    wd('2026-12-07', [['07:00', '11:00'], ['12:00', '15:30']]),
+    wd('2026-11-30', [['09:00', '18:00']], 'emp-3'),
+    wd('2026-12-07', [['10:00', '19:00']], 'emp-3'),
+    wd('2026-12-08', [['08:00', '16:00']], 'emp-2', 'MW05'),
+  ]
+  const u = summarize('emp-2', all, covered, 'MW01')!
+  assertEquals(u.days, 3)
+  assertEquals(u.weeks, 2)
+  assertEquals(u.avg_week_hours, 11.5) // (7.5 + 7.5 + 8) / 2
+  assertEquals(u.by_weekday.Mon, { worked: 2, of: 2, start: '07:00', end: '15:30', hours: 7.5 })
+  assertEquals(u.by_weekday.Tue, undefined) // that Tuesday was at another site
+  assertEquals(u.opened, 2)
+  assertEquals(u.closed, 0)
+  assertEquals(u.other_sites, ['MW05'])
+  assertEquals(u.last_worked, '2026-12-08')
+  const b = summarize('emp-3', all, covered, 'MW01')!
+  assertEquals(b.closed, 2)
+  // Nothing in the covered dates: no history, not "zero hours".
+  assertEquals(summarize('gm-1', all, covered, 'MW01'), null)
+  assertEquals(summarize('emp-2', all, new Set(['2026-10-01']), 'MW01'), null)
+})
+
+Deno.test('summarize: under a week of coverage gives no weekly average', () => {
+  const u = summarize('emp-2', [wd('2026-12-07', [['07:00', '15:00']])], new Set(['2026-12-07', '2026-12-08']), 'MW01')!
+  assertEquals(u.avg_week_hours, null)
+})
+
+Deno.test('typicalCoverage: average people at once by weekday, as runs', () => {
+  const covered = new Set(['2026-11-30', '2026-12-07'])
+  const all = [
+    wd('2026-11-30', [['07:00', '15:00']], 'a'), wd('2026-11-30', [['07:00', '15:00']], 'b'), wd('2026-11-30', [['11:00', '19:00']], 'c'),
+    wd('2026-12-07', [['07:00', '15:00']], 'a'), wd('2026-12-07', [['07:00', '15:00']], 'b'), wd('2026-12-07', [['11:00', '19:00']], 'c'),
+    wd('2026-12-01', [['07:00', '15:00']], 'a'), // not covered
+  ]
+  const t = typicalCoverage(all, covered, 'MW01')
+  assertEquals([...t.keys()], [1])
+  assertEquals(t.get(1), [
+    { from: '07:00', to: '11:00', people: 2 },
+    { from: '11:00', to: '15:00', people: 3 },
+    { from: '15:00', to: '19:00', people: 1 },
+  ])
+})
+
+Deno.test('runs: keeps phases apart and skips zeros', () => {
+  assertEquals(runs(['07:00', '07:30', '08:00', '08:30'], [2, 2, 0, 2], ['opening', 'service', undefined, 'service']), [
+    { from: '07:00', to: '07:30', people: 2, phase: 'opening' },
+    { from: '07:30', to: '08:00', people: 2, phase: 'service' },
+    { from: '08:30', to: '09:00', people: 2, phase: 'service' },
+  ])
+})
+
+Deno.test('snapshot: no pay rates, default day when there is no plan or history, typical when there is', () => {
+  const ctx = ctxWith({ typical: new Map([[2, [{ from: '08:00', to: '17:00', people: 3 }]]]) })
+  const s = snapshot(ctx)
+  assert(!JSON.stringify(s).includes('rate'))
+  assertEquals(s.days[0].need_from, 'default')
+  assertEquals(s.days[0].need, [{ from: '07:00', to: '20:00', people: DEFAULT_MIN_PEOPLE }])
+  assertEquals(s.days[1].need_from, 'typical')
+  assertEquals(s.people.map((p) => p.id), ['p1', 'p2', 'p3'])
+  assertEquals(s.people[0].gm, true)
+})
+
+Deno.test('snapshot: labor plan need, time off, shifts here and elsewhere, other people here', () => {
+  const ctx = ctxWith({
+    timeOff: [{ person: 'emp-2', date: WEEK[1], status: 'approved' }, { person: 'emp-3', date: WEEK[2], status: 'pending' }],
+    fixed: [
+      { person: 'emp-2', date: WEEK[0], start: '07:00', end: '15:00', role: 'Open', lunch: false, site: null },
+      { person: 'emp-3', date: WEEK[0], start: '08:00', end: '12:00', role: null, lunch: false, site: 'MW05' },
+      { person: 'someone-else', date: WEEK[3], start: '10:00', end: '16:00', role: null, lunch: false, site: null },
+    ],
+  }, true)
+  const s = snapshot(ctx)
+  assertEquals(s.days[0].need_from, 'labor plan')
+  assertEquals(s.days[0].need[0], { from: '07:00', to: '07:30', people: 2, phase: 'opening' })
+  const ana = s.people.find((p) => p.id === 'p2')!
+  const ben = s.people.find((p) => p.id === 'p3')!
+  assertEquals(ana.week?.[WEEK[1]], { off: true })
+  assertEquals(ana.week?.[WEEK[0]], { here: [{ from: '07:00', to: '15:00', role: 'Open' }] })
+  assertEquals(ben.week?.[WEEK[2]], { pending: true })
+  assertEquals(ben.week?.[WEEK[0]], { booked: [{ from: '08:00', to: '12:00', site: 'MW05' }] })
+  assertEquals(s.others_here, [{ date: WEEK[3], from: '10:00', to: '16:00' }])
+  assertEquals(s.rules?.earliest_opener, '07:00')
+})
+
+Deno.test('answerSchema: every object closed, people and dates limited to the input', () => {
+  // deno-lint-ignore no-explicit-any
+  const sch = answerSchema(['p1', 'p2'], [WEEK[0]]) as Record<string, any>
+  assertEquals(sch.additionalProperties, false)
+  const item = sch.properties.shifts.items
+  assertEquals(item.additionalProperties, false)
+  assertEquals(item.properties.person.enum, ['p1', 'p2'])
+  assertEquals(item.properties.date.enum, [WEEK[0]])
+  assertEquals(item.required.length, Object.keys(item.properties).length)
+})
+
+Deno.test('parseTime and midLunch', () => {
+  assertEquals(parseTime('7:30'), 450)
+  assertEquals(parseTime('24:00'), null)
+  assertEquals(parseTime('7:30 PM'), null)
+  assertEquals(midLunch(7 * 60, 15 * 60), 10 * 60 + 30) // 7-3: lunch 10:30-11:30
+  assertEquals(midLunch(10 * 60, 20 * 60 + 30), 14 * 60 + 30)
+  assertEquals(midLunch(7 * 60, 13 * 60 + 30), 9 * 60 + 30)
+})
+
+Deno.test('cleanDraft: keeps good shifts, leaves out time off, overlaps and bad times, adds missing lunches', () => {
+  const ctx = ctxWith({
+    timeOff: [{ person: 'emp-2', date: WEEK[1], status: 'approved' }],
+    fixed: [{ person: 'emp-3', date: WEEK[0], start: '08:00', end: '12:00', role: null, lunch: false, site: 'MW05' }],
+    days: WEEK.map((date, index) => ({ index, date, weekday: NAMES[index], draft: index > 0 || true })),
+  })
+  const { suggestions, notes } = cleanDraft({
+    shifts: [
+      shift('p2', WEEK[0], '07:00', '15:00', '11:00', 'Open'), // fine, own lunch
+      shift('p2', WEEK[1], '07:00', '15:00'), // approved time off
+      shift('p3', WEEK[0], '11:00', '19:00'), // overlaps MW05 8-12
+      shift('p3', WEEK[2], '10:00', '20:30'), // no lunch: one added
+      shift('p3', WEEK[2], '12:00', '16:00'), // overlaps the shift just kept
+      shift('p1', WEEK[3], '17:00', '09:00'), // backwards
+      shift('p9', WEEK[3], '07:00', '15:00'), // unknown person
+      shift('p2', WEEK[4], '09:00', '13:00', '16:00'), // lunch outside the shift: dropped, short shift needs none
+    ],
+    notes: [],
+  }, ctx)
+  assertEquals(suggestions.map((s) => [s.employee_id, s.day_index, s.start_time, s.end_time, s.lunch_start, s.lunch_end]), [
+    ['emp-2', 0, '07:00', '15:00', '11:00', '12:00'],
+    ['emp-3', 2, '10:00', '20:30', '14:30', '15:30'],
+    ['emp-2', 4, '09:00', '13:00', null, null],
+  ])
+  assertEquals(suggestions[0].role_label, 'Open')
+  assert(notes.some((n) => n.startsWith('Added a one-hour lunch mid-shift to 1 shift ')))
+  const left = notes.find((n) => n.startsWith('Left out 4 '))!
+  assert(left.includes('Ana R. on Tue 2026-12-15: approved time off.'), left)
+  assert(left.includes('Ben T. on Mon 2026-12-14: overlaps'), left)
+})
+
+Deno.test('cleanDraft: skips dates that are not being drafted', () => {
+  const ctx = ctxWith()
+  ctx.days[0].draft = false
+  const { suggestions } = cleanDraft({ shifts: [shift('p2', WEEK[0], '07:00', '15:00')], notes: [] }, ctx)
+  assertEquals(suggestions, [])
+})
+
+Deno.test('checkDraft: gaps against the plan, the GM week, 40-hour cap with other sites, pending time off', () => {
+  const ctx = ctxWith({
+    timeOff: [{ person: 'emp-3', date: WEEK[0], status: 'pending' }],
+    fixed: [{ person: 'emp-2', date: WEEK[6], start: '08:00', end: '18:00', role: null, lunch: false, site: 'MW05' }],
+  }, true)
+  const raw: RawShift[] = [
+    shift('p1', WEEK[0], '07:00', '17:00', '11:00', 'GM'), // GM on a Monday
+    shift('p3', WEEK[0], '07:00', '15:00', '11:00'),
+  ]
+  // Ana: 9 h net a day Mon-Fri = 45 h, plus 10 h at MW05 Sunday.
+  for (let i = 0; i < 5; i++) raw.push(shift('p2', WEEK[i], '07:00', '17:00', '12:00'))
+  const { suggestions } = cleanDraft({ shifts: raw, notes: [] }, ctx)
+  const c = checkDraft(ctx, suggestions)
+  assert(c.short_slots > 0)
+  const mon = c.days.find((d) => d.date === WEEK[0])!
+  assert(mon.warnings.some((w) => w.startsWith('Short ')), mon.warnings.join(' | '))
+  assert(c.week.some((w) => w.includes('The GM is scheduled Monday')))
+  assert(c.week.some((w) => w === 'Ana R. would work 55 hours this week, over 40.'), c.week.join(' | '))
+  assertEquals(c.over_40, 1)
+  assert(c.week.some((w) => w.startsWith('Ben T. is on the draft Mon 2026-12-14 but has a pending time-off request')))
+  const p = problemsWorthFixing(c)
+  assert(p.some((x) => x.startsWith(WEEK[0] + ': Short ')))
+  assert(p.some((x) => x.includes('over 40')))
+})
+
+Deno.test('checkDraft: without a plan, an empty drafted day is flagged', () => {
+  const ctx = ctxWith()
+  const { suggestions } = cleanDraft({ shifts: WEEK.slice(0, 6).map((d) => shift('p2', d, '07:00', '11:00')), notes: [] }, ctx)
+  const c = checkDraft(ctx, suggestions)
+  assertEquals(c.days, [{ date: WEEK[6], warnings: ['No one is scheduled.'] }])
+})

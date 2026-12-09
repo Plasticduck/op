@@ -9081,6 +9081,48 @@ export type Database = {
           },
         ]
       }
+      labor_employee_days: {
+        Row: {
+          account_id: string
+          date: string
+          hours: number
+          isolved_number: string
+          pay_type: string | null
+          punches: string[]
+          site_number: number
+          synced_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          date: string
+          hours?: number
+          isolved_number: string
+          pay_type?: string | null
+          punches?: string[]
+          site_number: number
+          synced_at?: string
+        }
+        Update: {
+          account_id?: string
+          date?: string
+          hours?: number
+          isolved_number?: string
+          pay_type?: string | null
+          punches?: string[]
+          site_number?: number
+          synced_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_employee_days_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       labor_forecasts: {
         Row: {
           account_id: string
