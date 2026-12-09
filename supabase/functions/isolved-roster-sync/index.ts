@@ -13,6 +13,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 type Any = any
 const MW_ACCOUNT = '54f3e299-1f61-4ed2-9921-3d02160b72e6'
 const FT_YEAR_HOURS = 2080
+// Test records kept Active in iSolved ("Employee ZZTest" and the like) aren't people to
+// schedule. Whole words only, so a name like Celeste or Testa still syncs.
+const TEST_NAME = /(^|[^a-z])(zz[a-z]*|test|testing|dummy|placeholder|do not use)([^a-z]|$)/i
 
 const ALLOWED_ORIGINS = new Set<string>([
   'https://operator.washlyfe.com',
@@ -126,7 +129,7 @@ Deno.serve(async (req) => {
     }
     type Rec = { number: string; first: string; last: string; site: string; hourly: number | null }
     const roster: Rec[] = []
-    const skipped = { corporate: 0, unassigned: 0, unmapped: 0, noName: 0 }
+    const skipped = { corporate: 0, unassigned: 0, unmapped: 0, noName: 0, test: 0 }
     const PAGE_SIZE = 100
     for (let page = 0; page < 100; page++) {
       const d = await getJson(`${base}/api/clients/${client}/legals/${legal}/employees?pageSize=${PAGE_SIZE}&page=${page}`)
@@ -143,6 +146,8 @@ Deno.serve(async (req) => {
         const first = String(na.firstName ?? '').trim()
         const last = String(na.lastName ?? '').trim()
         if (!first && !last) { skipped.noName++; continue }
+        // Skipped like a departure: an earlier copy is deactivated in step 3.
+        if (TEST_NAME.test(`${first} ${last}`)) { skipped.test++; continue }
         if (!locByName.has(site)) { skipped.unmapped++; continue }
         const payType = String(e.payType ?? '')
         const rate = effRate(e)
