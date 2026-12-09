@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addDays, differenceInCalendarDays, format, parseISO, startOfMonth, startOfWeek, subDays, subMonths, endOfMonth } from 'date-fns'
 import { Clock, Loader2, RefreshCw, Download, Search, Building2, Users, Wallet, Timer, MapPin } from 'lucide-react'
-import { isolvedLabor, type LaborResponse, type SalariedScope } from '@/lib/queries/isolved'
+import { isolvedLabor, type LaborEmployee, type LaborResponse, type SalariedScope } from '@/lib/queries/isolved'
 import { fnErrorMessage } from '@/lib/fnError'
 import { fetchCarsBySite } from '@/lib/queries/carsBySite'
 import OnTheClock from './OnTheClock'
@@ -136,6 +136,14 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
   const carsTotal = cars && data ? data.sites.reduce((a, x) => a + (carsFor(x.site) ?? 0), 0) : null
   // The On the Clock headcount only means something when the range includes today.
   const showOnClock = !salaried && !!data?.includesToday
+  // A Regional Manager sees their sites' salaried hours but not salaried pay, so
+  // cost covers hourly staff only and $/hr divides by the hours that cost pays for.
+  const payHidden = !!data?.salaryPayHidden
+  const paidHours = (hours: number, byType: Record<string, number>) => (payHidden ? hours - (byType['Salaried'] ?? 0) : hours)
+  const perHour = (cost: number, hours: number, byType: Record<string, number>) => {
+    const h = paidHours(hours, byType)
+    return h > 0 ? usd2(cost / h) : '—'
+  }
 
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase()
@@ -156,7 +164,8 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
   const exportEmployees = () => {
     if (!data) return
     const header = ['Employee', 'Emp #', 'Type', 'Rate', 'Sites', ...payTypes, 'Total hours', 'Est. cost']
-    const rows = data.employees.map((e) => [e.name, e.employeeNumber, e.payType, e.rate, e.sites.join(' / '), ...payTypes.map((p) => e.byPayType[p] ?? 0), e.totalHours, e.cost])
+    const hidden = (e: LaborEmployee) => payHidden && e.payType === 'Salary'
+    const rows = data.employees.map((e) => [e.name, e.employeeNumber, e.payType, hidden(e) ? '' : e.rate, e.sites.join(' / '), ...payTypes.map((p) => e.byPayType[p] ?? 0), e.totalHours, hidden(e) ? '' : e.cost])
     downloadCsv(`${filePrefix}-by-employee-${start}-to-${end}.csv`, [header, ...rows])
   }
 
@@ -245,7 +254,7 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
             </select>
           </label>
         )}
-        {!salaried && !regionLocked && (
+        {!salaried && (
           <button
             type="button"
             role="switch"
@@ -294,11 +303,11 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
         <>
           {/* Totals */}
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Est. labor cost" value={usd(data.totals.totalCost)} tone="accent" />
+            <Stat label={payHidden ? 'Est. hourly labor cost' : 'Est. labor cost'} value={usd(data.totals.totalCost)} tone="accent" />
             {showOnClock && <Stat label="On the clock now" value={String(data.totals.onClock ?? 0)} />}
             {showCars && <Stat label="Cars" value={carsTotal == null ? '…' : carsTotal.toLocaleString('en-US')} />}
             <Stat label="Total hours" value={num(data.totals.totalHours)} />
-            <Stat label="Blended rate" value={data.totals.totalHours ? `${usd2(data.totals.totalCost / data.totals.totalHours)}/hr` : "—"} />
+            <Stat label={payHidden ? 'Hourly rate' : 'Blended rate'} value={paidHours(data.totals.totalHours, data.totals.byPayType) > 0 ? `${perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType)}/hr` : '—'} />
             <Stat label="Employees" value={String(data.totals.employees)} />
             <Stat label="Sites" value={String(data.totals.sites)} />
             {shownTypes.map((p) => (
@@ -339,7 +348,7 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                       {shownTypes.map((p) => <td key={p} className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{s.byPayType[p] ? num(s.byPayType[p]) : '—'}</td>)}
                       <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{num(s.totalHours)}</td>
                       <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{usd(s.cost)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{s.totalHours ? usd2(s.cost / s.totalHours) : "—"}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{perHour(s.cost, s.totalHours, s.byPayType)}</td>
                       {showEmps && <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{s.employees}</td>}
                     </tr>
                   ))}
@@ -352,7 +361,7 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                     {shownTypes.map((p) => <td key={p} className="px-4 py-2.5 text-right tabular-nums text-ink">{num(data.totals.byPayType[p] ?? 0)}</td>)}
                     <td className="px-4 py-2.5 text-right tabular-nums text-ink">{num(data.totals.totalHours)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-ink">{usd(data.totals.totalCost)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{data.totals.totalHours ? usd2(data.totals.totalCost / data.totals.totalHours) : "—"}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType)}</td>
                     {showEmps && <td className="px-4 py-2.5 text-right tabular-nums text-ink">{data.totals.employees}</td>}
                   </tr>
                 </tfoot>
@@ -392,7 +401,7 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                         <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{e.rate ? usd2(e.rate) : "—"}</td>
                         <td className="px-4 py-2.5 text-ink-muted">{e.sites.join(', ')}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{num(e.totalHours)}</td>
-                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{usd(e.cost)}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{payHidden && e.payType === 'Salary' ? <span className="font-normal text-ink-subtle" title="Salaried pay isn't shown">—</span> : usd(e.cost)}</td>
                       </tr>
                     ))}
                     {filteredEmployees.length === 0 && (
@@ -421,6 +430,9 @@ function footerNote(data: LaborResponse): string {
     case 'none':
       return 'Salaried hidden: hourly staff costed from timecard punches (overtime at 1.5x). Active hourly with no hours in this range are listed at $0.'
     default:
+      if (data.salaryPayHidden) {
+        return "Hourly staff from timecard punches (overtime at 1.5x) plus your sites' salaried staff with the hours they punched. Salaried pay isn't shown, so Est. cost and $/hr cover hourly staff only. Corporate staff are never included. Active employees with no hours in this range are listed at $0."
+      }
       return 'Hourly staff from timecard punches (overtime at 1.5x) plus active salaried costed from salary (annual / 365 times days), assigned to their work location. Corporate salaried is excluded. Active employees with no hours in this range are listed at $0.'
   }
 }

@@ -171,7 +171,8 @@ Deno.serve(async (req) => {
 
   // region: an admin's region pick. asUser: service-role only, to preview what a
   // given account (e.g. a Regional Manager) would see.
-  // gmHours: Operator AI counts GM (wash salaried) hours for Regional Managers too.
+  // gmHours: still sent by Operator AI; Regional Managers now get their sites'
+  // salaried hours whenever they ask for salaried, so it changes nothing.
   let body: { startDate?: string; endDate?: string; salariedScope?: string; region?: string; asUser?: string; gmHours?: boolean } = {}
   try {
     body = await req.json()
@@ -202,7 +203,8 @@ Deno.serve(async (req) => {
     ? (body.region && access.regions.has(body.region) ? [body.region] : [])
     : access.rmRegions
   const allowedSites = scopeRegions.length ? new Set(scopeRegions.flatMap((r) => [...(access.regions.get(r) ?? [])])) : null
-  const siteOk = (label: string) => !allowedSites || allowedSites.has(label)
+  // A Regional Manager never sees Corporate, even if a region were to list it.
+  const siteOk = (label: string) => (access.admin || label !== 'Corporate') && (!allowedSites || allowedSites.has(label))
 
   const base = Deno.env.get('ISOLVED_BASE_URL')
   const cid = Deno.env.get('ISOLVED_CLIENT_ID')
@@ -216,12 +218,13 @@ Deno.serve(async (req) => {
   const re = /^\d{4}-\d{2}-\d{2}$/
   const { startDate, endDate } = body
   // Which salaried staff to include. Default is the operational Labor Data view.
-  // Regional Managers never get salaried pay (it would expose their GMs' pay) or
-  // the salaried-only view. On their Labor Data page they get hourly staff only;
-  // Operator AI (body.gmHours) also counts their GMs' hours, with the pay left out.
+  // Regional Managers can show their sites' salaried staff (the GMs) and the hours
+  // they punched, but never salaried pay (it would expose their GMs' pay), the
+  // salaried-only view, or anyone whose home is Corporate (hideCorporate).
   const hideSalaryPay = !access.admin
+  const hideCorporate = !access.admin
   const scope: 'exclude-corporate' | 'none' | 'only' = !access.admin
-    ? body.gmHours === true && body.salariedScope === 'exclude-corporate' ? 'exclude-corporate' : 'none'
+    ? body.salariedScope === 'exclude-corporate' ? 'exclude-corporate' : 'none'
     : body.salariedScope === 'none' || body.salariedScope === 'only' ? body.salariedScope : 'exclude-corporate'
   // The salaried-only view (Salaried Labor page) stays limited to the super-admin;
   // other allowed emails only get the operational Labor Data views.
@@ -251,6 +254,10 @@ Deno.serve(async (req) => {
     // 1) Employee roster: rate lookup for timecard costing + the active-salaried
     //    list for overhead costing. Only rate/name/location fields are kept.
     const rateByKey = new Map<string, { rate: number; payType: string }>()
+    // Everyone whose home work location is Corporate, active or not (by number and
+    // by id, like rateByKey): left out of a Regional Manager's view entirely, even
+    // when they punch at one of the region's sites.
+    const corporateHome = new Set<string>()
     const roster: Array<{ number: string; name: string; payType: string; rate: number; annual: number; site: string }> = []
     // The iSolved API is 0-INDEXED and its nextPageUrl is unreliable at large page
     // sizes (starting at page=1 silently drops the entire first page). Page from 0
@@ -265,6 +272,10 @@ Deno.serve(async (req) => {
         const rec = { rate: effRate(e), payType }
         if (e.employeeNumber != null) rateByKey.set(String(e.employeeNumber), rec)
         if (e.id != null) rateByKey.set('id:' + String(e.id), rec)
+        if (siteFromWorkLocation(String(e.workLocation ?? '')) === 'Corporate') {
+          if (e.employeeNumber != null) corporateHome.add(String(e.employeeNumber))
+          if (e.id != null) corporateHome.add('id:' + String(e.id))
+        }
         if (String(e.employmentStatus) === 'Active') {
           const na = e.nameAddress ?? {}
           const name = [na.firstName, na.lastName].filter(Boolean).join(' ').trim() || String(e.employeeNumber ?? '')
@@ -344,6 +355,7 @@ Deno.serve(async (req) => {
       for (const r of results) {
         const empId = r.employeeId as number
         const empNum = String(r.employeeNumber ?? empId ?? '')
+        if (hideCorporate && (corporateHome.has(empNum) || corporateHome.has('id:' + String(empId)))) continue
         const rr = rateByKey.get(empNum) ?? rateByKey.get('id:' + String(empId)) ?? { rate: 0, payType: '' }
         // Salaried are costed from the roster, not punches — but a salaried person
         // who's clocked in still counts toward On the Clock when salaried is shown.
@@ -475,7 +487,7 @@ Deno.serve(async (req) => {
         regions: access.admin ? [...access.regions.keys()] : scopeRegions,
         region: { names: scopeRegions, locked: !access.admin },
         salariedScope: scope,
-        // Salaried hours are in, their pay is not (a Regional Manager through Operator AI).
+        // Salaried hours are in, their pay is not (a Regional Manager).
         ...(hideSalaryPay && scope !== 'none' ? { salaryPayHidden: true } : {}),
         payTypes,
         sites,

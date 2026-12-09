@@ -7,7 +7,8 @@ import { supabase } from '@/lib/supabase'
 export type LaborSite = { code: string; site: string; totalHours: number; cost: number; byPayType: Record<string, number>; employees: number; onClock?: number }
 export type LaborEmployee = { employeeNumber: string; name: string; payType: string; rate: number; rated: boolean; totalHours: number; cost: number; byPayType: Record<string, number>; sites: string[] }
 // Which salaried staff a labor query includes:
-//   - 'exclude-corporate': hourly + salaried except Corporate salaried (Labor Data)
+//   - 'exclude-corporate': hourly + salaried except Corporate salaried (Labor Data;
+//                          a Regional Manager also never gets anyone whose home is Corporate)
 //   - 'none':              hourly only, no salaried (Labor Data, salaried hidden)
 //   - 'only':              salaried only, all sites incl. Corporate (Salaried Labor)
 export type SalariedScope = 'exclude-corporate' | 'none' | 'only'
@@ -22,6 +23,9 @@ export type LaborResponse = {
   // Regions an admin can pick from; what's in view (locked = an RM's own region).
   regions?: string[]
   region?: { names: string[]; locked: boolean }
+  // A Regional Manager with salaried shown: salaried hours are in, their pay is
+  // not (rate and cost come back 0), so cost covers hourly staff only.
+  salaryPayHidden?: boolean
   totals: { totalHours: number; totalCost: number; byPayType: Record<string, number>; employees: number; sites: number; unratedEmployees: number; unratedHours: number; onClock?: number }
   assumptions?: { otMultiplier: number; salariedBasis: string; note: string }
   error?: string
