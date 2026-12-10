@@ -100,6 +100,7 @@ const WorkOrdersNewPage = lz(() => import('@/features/ops/work-orders/WorkOrders
 const MaintenanceOrdersPage = lz(() => import('@/features/maintenance/MaintenanceOrdersPage'))
 const MaintenanceInventoryPage = lz(() => import('@/features/maintenance/inventory/MaintenanceInventoryPage'))
 const MaintenanceLogPage = lz(() => import('@/features/maintenance/log/MaintenanceLogPage'))
+const TunnelConfigurationPage = lz(() => import('@/features/maintenance/tunnelconfig/TunnelConfigurationPage'))
 const SecretShoppersPage = lz(() => import('@/features/secretshoppers/SecretShoppersPage'))
 const ChemicalsPage = lz(() => import('@/features/maintenance/ChemicalsPage'))
 const CategoriesPage = lz(() => import('@/features/ops/categories/CategoriesPage'))
@@ -290,6 +291,7 @@ export const router = createBrowserRouter([
           { path: 'maintenance-orders', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<MaintenanceOrdersPage />)}</RequireEmails> },
           { path: 'maintenance-inventory/*', element: <RequireEmails allow={MI_EMAILS}>{s(<MaintenanceInventoryPage />)}</RequireEmails> },
           { path: 'maintenance-log/*', element: <RequireEmails allow={MI_EMAILS}>{s(<MaintenanceLogPage />)}</RequireEmails> },
+          { path: 'tunnel-configuration', element: tech(<TunnelConfigurationPage />) },
           { path: 'secret-shoppers', element: <RequireEmails allow={SECRET_SHOPPER_EMAILS}>{s(<SecretShoppersPage />)}</RequireEmails> },
           { path: 'chemicals', element: mgr(<ChemicalsPage />) },
           { path: 'categories', element: tech(<CategoriesPage />) },

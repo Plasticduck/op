@@ -16567,6 +16567,87 @@ export type Database = {
           },
         ]
       }
+      tunnel_configurations: {
+        Row: {
+          account_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          items: NonNullable<Json>
+          length_ft: number
+          location_id: string
+          name: string
+          notes: string
+          tunnel_no: number
+          updated_at: string
+          updated_by: string | null
+          version: number
+          width_ft: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          length_ft?: number
+          location_id: string
+          name?: string
+          notes?: string
+          tunnel_no?: number
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          width_ft?: number
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          items?: NonNullable<Json>
+          length_ft?: number
+          location_id?: string
+          name?: string
+          notes?: string
+          tunnel_no?: number
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+          width_ft?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tunnel_configurations_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tunnel_configurations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tunnel_configurations_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tunnel_configurations_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       uniform_requests: {
         Row: {
           employee_id: string | null

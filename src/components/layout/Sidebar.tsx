@@ -51,6 +51,7 @@ import {
   MessageSquareWarning,
   MonitorSmartphone,
   NotebookPen,
+  DraftingCompass,
   Droplets,
   PackageCheck,
   PackageOpen,
@@ -618,6 +619,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: NotebookPen,
         roles: ['owner', 'manager', 'employee', 'technician'],
         emails: MI_EMAILS, // same rollout list and roles as Maintenance Inventory
+      },
+      {
+        to: '/app/tunnel-configuration',
+        label: 'Tunnel Configuration',
+        icon: DraftingCompass,
+        // Anyone at a site can view; owner/manager/technician build it (RLS, migration 0284).
+        roles: ['owner', 'manager', 'technician'],
       },
       {
         to: '/app/chemicals',

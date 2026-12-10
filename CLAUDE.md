@@ -197,6 +197,9 @@ src/
                             scripts/maxx (node scripts/maxx/test.mjs, node scripts/maxx/check.mjs --serve <port>)
     maintenance/            Chemicals, Maintenance Orders, inventory/ (Maintenance Inventory) and log/ (Maintenance Log), see docs/maintenance-inventory
                             (its Tunnel tab's 3D view, plain three.js: docs/maintenance-inventory/TUNNEL.md)
+                            tunnelconfig/: Tunnel Configuration (/app/tunnel-configuration), each site's tunnel laid out on the
+                            150 ft express template by drag and drop (tunnel_configurations, migration 0284), in the Tunnel tab's
+                            feet and shape kinds so Maintenance Inventory can take it up later: docs/maintenance-inventory/TUNNEL_CONFIGURATION.md
     facilities/             Service Board
     fpa/                    Finance > FP&A Model (/app/fpa, the 5 emails in fpa/access.ts): the FP&A workbook loaded into fpa_* tables
                             (migration 0253) as versions; only the super admin loads one; the page reads the fpa_current_* views and loads a new
@@ -249,7 +252,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0282.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0284.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

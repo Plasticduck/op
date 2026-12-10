@@ -20,6 +20,7 @@ export const SERVER_LIMITED: Record<string, string> = {
   '/app/maintenance-orders': 'Shows only orders they place.',
   '/app/maintenance-inventory': 'They also need adding under Maintenance Inventory > Settings.',
   '/app/maintenance-log': 'They also need adding under Maintenance Inventory > Settings.',
+  '/app/tunnel-configuration': 'Saving changes needs an Admin, manager or technician login.',
   '/app/fleet-management': 'Its data loads for Admins only.',
   '/app/households': 'Its data loads for Admins only.',
   '/app/settings': 'Saving changes needs an Admin login.',
