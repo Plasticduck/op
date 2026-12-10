@@ -61,6 +61,15 @@ Every Admin or site manager (any account) gets a full draft week from `suggest-s
   opener / latest closer, a one-hour lunch for shifts over 6 hours (added mid-shift when missing),
   opening and closing manager, GM Tuesday to Saturday about 45 hours, never a third QC, hourly
   people at most 40.
+- **Standard shifts** (`shiftMenu` in `draft.ts`): the shift times from a real Mighty Wash week
+  Kevan sent (2026-12-10), set from each site's earliest opener, latest closer and customer
+  hours: opener 7:00-4:00, management opener to 4:30, GM day 7:00-5:00, mid 9:30-6:00, closers
+  12:00 or 1:00 to 8:30, evenings 3:30 or 4:30 to 8:30, Saturday day 8:00-4:00, MSA 8:00-5:00 and
+  12:00-7:00 (only when someone's position is MSA), Sunday opener, full day, mid and closer.
+  Claude builds from these, keeps each person on a home shift, and labels shifts
+  "<position> - Opener / - Closer". Position is the employee's job role, else their schedule
+  position, else GM / AGM / Wash Attendant from pay. Every shift is held to 4 to 10 hours
+  after the answer comes back (short ones are lengthened, long ones cut), whatever Claude sends.
 - **Checks**: the same schedule checks as the Staffing guide, plus 40 hours and pending time off.
   When they find gaps and there's time, Claude gets one second pass; the better draft is kept.
 - **iSolved history** is used only for people who can see iSolved labor (Labor Data admins and

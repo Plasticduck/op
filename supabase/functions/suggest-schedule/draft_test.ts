@@ -2,8 +2,9 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { dayCoverage, spanSlots, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, mergeSources, midLunch, parseTime, problemsWorthFixing, runs, snapshot,
-  summarize, typicalCoverage, type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
+  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, fitLength, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN, parseTime,
+  positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, typicalCoverage,
+  type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
 } from './draft.ts'
 
 const rules: SiteRules = {
@@ -19,9 +20,9 @@ const rules: SiteRules = {
 const WEEK = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
 const NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const people: Person[] = [
-  { id: 'gm-1', key: 'p1', name: 'Gina M.', pay: 'salaried', gm: true, title: null },
-  { id: 'emp-2', key: 'p2', name: 'Ana R.', pay: 'hourly', gm: false, title: null },
-  { id: 'emp-3', key: 'p3', name: 'Ben T.', pay: 'hourly', gm: false, title: null },
+  { id: 'gm-1', key: 'p1', name: 'Gina M.', pay: 'salaried', gm: true, title: null, position: 'GM', position_set: false },
+  { id: 'emp-2', key: 'p2', name: 'Ana R.', pay: 'hourly', gm: false, title: null, position: 'Wash Attendant', position_set: false },
+  { id: 'emp-3', key: 'p3', name: 'Ben T.', pay: 'hourly', gm: false, title: null, position: 'Wash Attendant', position_set: false },
 ]
 const wd = (date: string, iv: [string, string][], person = 'emp-2', site = 'MW01', source: WorkDay['source'] = 'isolved'): WorkDay => {
   const ivs = iv.map(([a, b]) => ({ from: Number(a.slice(0, 2)) * 60 + Number(a.slice(3)), to: Number(b.slice(0, 2)) * 60 + Number(b.slice(3)) }))
@@ -121,6 +122,67 @@ Deno.test('snapshot: no pay rates, default day when there is no plan or history,
   assertEquals(s.days[1].need_from, 'typical')
   assertEquals(s.people.map((p) => p.id), ['p1', 'p2', 'p3'])
   assertEquals(s.people[0].gm, true)
+  assertEquals(s.people[1].position, 'Wash Attendant')
+  assertEquals(s.people[1].position_assumed, true)
+})
+
+Deno.test('snapshot: standard shifts by day type, each day names its set, MSA shifts only with an MSA', () => {
+  const s = snapshot(ctxWith({}, true))
+  assertEquals(Object.keys(s.standard_shifts), ['Mon-Fri', 'Saturday', 'Sunday'])
+  assertEquals(s.days.map((d) => d.shift_set), ['Mon-Fri', 'Mon-Fri', 'Mon-Fri', 'Mon-Fri', 'Mon-Fri', 'Saturday', 'Sunday'])
+  const names = (k: string) => (s.standard_shifts[k] as { shift: string }[]).map((x) => x.shift)
+  assert(!names('Mon-Fri').some((n) => n.startsWith('MSA')))
+  const msa: Person = { id: 'emp-4', key: 'p4', name: 'Cy D.', pay: 'hourly', gm: false, title: 'MSA', position: 'MSA', position_set: true }
+  const s2 = snapshot(ctxWith({ people: [...people, msa] }, true))
+  const opener = (s2.standard_shifts['Mon-Fri'] as { shift: string; start: string; end: string; for: string; label?: string }[]).find((x) => x.shift === 'MSA opener')
+  assertEquals(opener, { shift: 'MSA opener', start: '08:00', end: '17:00', for: 'MSA', label: 'Opener' })
+  const cy = s2.people.find((p) => p.id === 'p4')!
+  assertEquals([cy.position, cy.position_assumed], ['MSA', undefined])
+})
+
+Deno.test('shiftMenu: the sample week\'s times from the site\'s hours', () => {
+  const at = (k: Parameters<typeof shiftMenu>[1], msa = true) => Object.fromEntries(shiftMenu(rules, k, msa).map((s) => [s.name, s.start + '-' + s.end]))
+  assertEquals(at('weekday'), {
+    'Opener': '07:00-16:00', 'Management opener': '07:00-16:30', 'GM day': '07:00-17:00', 'Mid': '09:30-18:00',
+    'Closer': '12:00-20:30', 'Late closer': '13:00-20:30', 'Evening': '15:30-20:30', 'Short evening': '16:30-20:30',
+    'MSA opener': '08:00-17:00', 'MSA closer': '12:00-19:00',
+  })
+  assertEquals(at('saturday')['Saturday day'], '08:00-16:00')
+  assertEquals(at('weekday')['Saturday day'], undefined)
+  // Sunday opens at 11:30 with an hour of prep before it.
+  assertEquals(at('sunday'), {
+    'Sunday opener': '10:30-18:00', 'Sunday full day': '10:30-20:30', 'Sunday mid': '11:30-18:00', 'Sunday closer': '13:00-20:30',
+    'MSA Sunday': '11:30-19:00',
+  })
+  assertEquals(Object.keys(at('weekday', false)).filter((n) => n.startsWith('MSA')), [])
+  // No site rules: the assumed day, still nothing under 4 hours or over 10.
+  const plain = shiftMenu(null, 'weekday', false)
+  assertEquals(plain.find((s) => s.name === 'Closer'), { name: 'Closer', start: '11:30', end: '20:00', who: 'any position; management closes', label: 'Closer' })
+  for (const k of ['weekday', 'saturday', 'sunday'] as const) {
+    for (const s of [...shiftMenu(rules, k, true), ...shiftMenu(null, k, true)]) {
+      const len = parseTime(s.end)! - parseTime(s.start)!
+      assert(len >= MIN_SHIFT_MIN && len <= MAX_SHIFT_MIN, s.name + ' ' + s.start + '-' + s.end)
+    }
+  }
+})
+
+Deno.test('positionOf: the title when set, else GM, AGM or Wash Attendant', () => {
+  assertEquals(positionOf('MSA', false, 'hourly'), { position: 'MSA', position_set: true })
+  assertEquals(positionOf(null, true, 'salaried'), { position: 'GM', position_set: false })
+  assertEquals(positionOf(null, false, 'salaried'), { position: 'AGM', position_set: false })
+  assertEquals(positionOf(null, false, 'hourly'), { position: 'Wash Attendant', position_set: false })
+})
+
+Deno.test('fitLength: 4 to 10 hours, inside the day where it can be', () => {
+  const m = (t: string) => parseTime(t)!
+  const open = m('07:00')
+  const close = m('20:30')
+  assertEquals(fitLength(m('15:00'), m('16:30'), open, close), [m('15:00'), m('19:00')]) // runs longer
+  assertEquals(fitLength(m('19:00'), m('20:30'), open, close), [m('16:30'), m('20:30')]) // closes: starts earlier
+  assertEquals(fitLength(m('09:00'), m('17:00'), open, close), [m('09:00'), m('17:00')]) // fine
+  assertEquals(fitLength(m('07:00'), m('20:30'), open, close), [m('10:30'), m('20:30')]) // closes the day: keeps the end
+  assertEquals(fitLength(m('07:00'), m('19:00'), open, close), [m('07:00'), m('17:00')]) // keeps the start
+  assertEquals(fitLength(m('10:30'), m('11:00'), m('10:00'), m('12:00')), null) // the day has no 4 hours
 })
 
 Deno.test('snapshot: labor plan need, time off, shifts here and elsewhere, other people here', () => {
@@ -176,7 +238,7 @@ Deno.test('cleanDraft: keeps good shifts, leaves out time off, overlaps and bad 
       shift('p2', WEEK[0], '07:00', '15:00', '11:00', 'Open'), // fine, own lunch
       shift('p2', WEEK[1], '07:00', '15:00'), // approved time off
       shift('p3', WEEK[0], '11:00', '19:00'), // overlaps MW05 8-12
-      shift('p3', WEEK[2], '10:00', '20:30'), // no lunch: one added
+      shift('p3', WEEK[2], '10:00', '20:00'), // no lunch: one added
       shift('p3', WEEK[2], '12:00', '16:00'), // overlaps the shift just kept
       shift('p1', WEEK[3], '17:00', '09:00'), // backwards
       shift('p9', WEEK[3], '07:00', '15:00'), // unknown person
@@ -186,7 +248,7 @@ Deno.test('cleanDraft: keeps good shifts, leaves out time off, overlaps and bad 
   }, ctx)
   assertEquals(suggestions.map((s) => [s.employee_id, s.day_index, s.start_time, s.end_time, s.lunch_start, s.lunch_end]), [
     ['emp-2', 0, '07:00', '15:00', '11:00', '12:00'],
-    ['emp-3', 2, '10:00', '20:30', '14:30', '15:30'],
+    ['emp-3', 2, '10:00', '20:00', '14:30', '15:30'],
     ['emp-2', 4, '09:00', '13:00', null, null],
   ])
   assertEquals(suggestions[0].role_label, 'Open')
@@ -194,6 +256,24 @@ Deno.test('cleanDraft: keeps good shifts, leaves out time off, overlaps and bad 
   const left = notes.find((n) => n.startsWith('Left out 4 '))!
   assert(left.includes('Ana R. on Tue 2026-12-15: approved time off.'), left)
   assert(left.includes('Ben T. on Mon 2026-12-14: overlaps'), left)
+})
+
+Deno.test('cleanDraft: no shift under 4 hours or over 10 reaches the manager', () => {
+  const { suggestions, notes } = cleanDraft({
+    shifts: [
+      shift('p2', WEEK[0], '15:00', '16:00'), // an hour: runs to 19:00
+      shift('p3', WEEK[0], '18:30', '20:00'), // ends at the assumed 20:00 close: starts at 16:00
+      shift('p2', WEEK[1], '06:00', '20:00'), // 14 hours ending at close: 10:00 to 20:00
+    ],
+    notes: [],
+  }, ctxWith())
+  assertEquals(suggestions.map((s) => [s.employee_id, s.day_index, s.start_time, s.end_time]), [
+    ['emp-2', 0, '15:00', '19:00'],
+    ['emp-3', 0, '16:00', '20:00'],
+    ['emp-2', 1, '10:00', '20:00'],
+  ])
+  assert(notes.includes('Lengthened 2 shifts to the 4-hour minimum.'), notes.join(' | '))
+  assert(notes.includes('Cut 1 shift back to 10 hours.'), notes.join(' | '))
 })
 
 Deno.test('cleanDraft: skips dates that are not being drafted', () => {

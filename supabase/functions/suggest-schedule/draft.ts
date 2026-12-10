@@ -22,6 +22,13 @@ export const GM_ROLE = /\b(gm|general manager)\b/i
 export const DEFAULT_OPEN = '07:00'
 export const DEFAULT_CLOSE = '20:00'
 export const DEFAULT_MIN_PEOPLE = 2
+// Shift length: the handoff's 4-hour planning minimum (shorter answers are lengthened)
+// and its longest example, the GM's 7:00 to 5:00 (longer answers are cut back).
+export const MIN_SHIFT_MIN = 4 * 60
+export const MAX_SHIFT_MIN = 10 * 60
+// Who someone is when the roster doesn't say: most hourly staff are Wash Attendants.
+export const DEFAULT_POSITION = 'Wash Attendant'
+const MSA_POSITION = /\bmsa\b/i
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 
@@ -34,6 +41,16 @@ export type Person = {
   pay: 'hourly' | 'salaried'
   gm: boolean
   title: string | null
+  position: string // title, or assumed from pay (position_set false)
+  position_set: boolean
+}
+
+// A person's position for scheduling: their title when the roster has one; otherwise the
+// GM is GM, another salaried person an AGM, and everyone else a Wash Attendant.
+export function positionOf(title: string | null, gm: boolean, pay: Person['pay']): { position: string; position_set: boolean } {
+  if (title) return { position: title, position_set: true }
+  if (gm) return { position: 'GM', position_set: false }
+  return { position: pay === 'salaried' ? 'AGM' : DEFAULT_POSITION, position_set: false }
 }
 
 // One day someone worked (or was scheduled), site local. ivs are working time only.
@@ -73,6 +90,70 @@ export type Ctx = {
   timeOff: TimeOff[]
   fixed: Fixed[]
   sources: string[]
+}
+
+// ---- standard shifts ------------------------------------------------------------------
+
+// Shift times by position, from a real Mighty Wash week (Kevan, 2026-12-10): openers 7:00
+// to 4:00 (management to 4:30), mids 9:30 to 6:00, closers 12:00 or 1:00 to 8:30, evening
+// closers 3:30 or 4:30 to 8:30, MSA 8:00 to 5:00 and 12:00 to 7:00, Saturday 8:00 to 4:00,
+// Sunday 11:00 to 6:00, 1:00 to 8:30 and the whole day for management. Each is set from the
+// site's own earliest opener, latest closer and customer hours, so a site with other hours
+// moves with them. Claude builds the week from these instead of fitting odd pieces to need.
+export type StdShift = { name: string; start: string; end: string; who: string; label: 'Opener' | 'Closer' | null }
+export type DayKind = 'weekday' | 'saturday' | 'sunday'
+export const SHIFT_SET: Record<DayKind, string> = { weekday: 'Mon-Fri', saturday: 'Saturday', sunday: 'Sunday' }
+
+export const dayKind = (date: string): DayKind => {
+  const wd = isoWeekday(date)
+  return wd === 7 ? 'sunday' : wd === 6 ? 'saturday' : 'weekday'
+}
+
+// The planning window in minutes: the first start and the last end the day allows.
+export function boundsFor(r: SiteRules | null, kind: DayKind): [number, number] {
+  if (!r) return [toMin(DEFAULT_OPEN), toMin(DEFAULT_CLOSE)]
+  return [kind === 'sunday' ? toMin(r.sunday_open) - r.sunday_prep_minutes : toMin(r.first_open), toMin(r.last_close)]
+}
+export const dayBounds = (r: SiteRules | null, date: string) => boundsFor(r, dayKind(date))
+
+export function shiftMenu(r: SiteRules | null, kind: DayKind, withMsa: boolean): StdShift[] {
+  const [open, close] = boundsFor(r, kind)
+  const custOpen = r ? toMin(kind === 'sunday' ? r.sunday_open : r.weekday_open) : open
+  const custClose = r ? toMin(kind === 'sunday' ? r.sunday_close : r.weekday_close) : close
+  const h = (n: number) => n * 60
+  const msaFrom = r?.core_from ? toMin(r.core_from) : open + h(1)
+  const list: [string, number, number, string, StdShift['label']][] = kind === 'sunday'
+    ? [
+      ['Sunday opener', open, open + h(7.5), 'any position', 'Opener'],
+      ['Sunday full day', open, Math.min(close, open + h(10)), 'AGM or Supervisor (the GM is off Sunday)', 'Opener'],
+      ['Sunday mid', custOpen, custOpen + h(6.5), 'Wash Attendant', null],
+      ['Sunday closer', close - h(7.5), close, 'any position; management closes', 'Closer'],
+    ]
+    : [
+      ['Opener', open, open + h(9), 'any position; management opens', 'Opener'],
+      ['Management opener', open, open + h(9.5), 'AGM, Supervisor', 'Opener'],
+      ['GM day', open, open + h(10), 'GM (Tuesday to Saturday)', 'Opener'],
+      ...(kind === 'saturday' ? [['Saturday day', open + h(1), open + h(9), 'any position', null] as [string, number, number, string, null]] : []),
+      ['Mid', open + h(2.5), open + h(11), 'Wash Attendant', null],
+      ['Closer', close - h(8.5), close, 'any position; management closes', 'Closer'],
+      ['Late closer', close - h(7.5), close, 'any position', 'Closer'],
+      ['Evening', close - h(5), close, 'Wash Attendant, part-time', null],
+      ['Short evening', close - h(4), close, 'Wash Attendant, part-time', null],
+    ]
+  if (withMsa) {
+    if (kind === 'sunday') list.push(['MSA Sunday', custOpen, custClose, 'MSA', null])
+    else list.push(['MSA opener', msaFrom, msaFrom + h(9), 'MSA', 'Opener'], ['MSA closer', custClose - h(7), custClose, 'MSA', 'Closer'])
+  }
+  const out: StdShift[] = []
+  const seen = new Set<string>()
+  for (const [name, a0, b0, who, label] of list) {
+    const a = Math.max(open, a0)
+    const b = Math.min(close, b0, a + MAX_SHIFT_MIN)
+    if (b - a < MIN_SHIFT_MIN || seen.has(name)) continue
+    seen.add(name)
+    out.push({ name, start: toHHMM(a), end: toHHMM(b), who, label })
+  }
+  return out
 }
 
 // ---- history ------------------------------------------------------------------------
@@ -209,23 +290,25 @@ export function runs(slots: string[], counts: number[], phases?: (string | undef
 export const SYSTEM_PROMPT = `You build a draft weekly schedule for one car wash site. A manager reviews the draft before anything is saved, so always draft the whole week: never return an empty schedule while there are people on the roster. Where the data is thin, use sensible defaults and say what you assumed in notes.
 
 The input is JSON. Times are 24-hour "HH:MM" in the site's local time.
-- days: the dates to schedule, each with need (how many people must be actively working in each period; lunch doesn't count) from one of: the labor plan (forecast cars by hour, the site's opening and closing minimums and its triggers), with hours_to_allot (the day's planned paid hours); typical (how many usually worked at once on that weekday in recent weeks); or default (no plan or history: the site is assumed open ${DEFAULT_OPEN} to ${DEFAULT_CLOSE} with at least ${DEFAULT_MIN_PEOPLE} people on). skipped lists dates not to schedule.
+- days: the dates to schedule. Each has need (how many people must be actively working in each period; lunch doesn't count) from one of: the labor plan (forecast cars by hour, the site's opening and closing minimums and its triggers), with hours_to_allot (the day's planned paid hours); typical (how many usually worked at once on that weekday in recent weeks); or default (no plan or history: the site is assumed open ${DEFAULT_OPEN} to ${DEFAULT_CLOSE} with at least ${DEFAULT_MIN_PEOPLE} people on). shift_set names the list in standard_shifts to build that day from. skipped lists dates not to schedule.
+- standard_shifts: the shifts this company actually works, by day type, set from this site's hours. They come from a real week at one of its car washes: openers 07:00 to 16:00 (management to 16:30), mids 09:30 to 18:00, closers 12:00 or 13:00 to 20:30, part-time evenings 15:30 or 16:30 to 20:30, MSAs 08:00 to 17:00 and 12:00 to 19:00, Saturday days 08:00 to 16:00, Sundays 11:00 to 18:00, 13:00 to 20:30 and the whole day for management. "for" says which positions usually work each one; label marks the opening and closing shifts.
 - rules: the site's planning rules, when it has them: earliest opener, latest closer, customer hours, the GM's weekly target.
-- people: the roster. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
+- people: the roster. position is their job (Wash Attendant, MSA, Supervisor, AGM, GM and so on); position_assumed means the roster doesn't say, so it was guessed from pay. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
 
 How to build it:
-1. Coverage first. In every period of every day, the people actively working must meet need. A person at lunch is not working.
-2. Real shifts: one contiguous shift per person per day, at least 4 hours, starting and ending on the hour or half hour, inside the planning hours (no one before the earliest opener or after the latest closer).
-3. Lunch: every shift longer than 6 hours gets a one-hour unpaid lunch (lunch_start), roughly mid-shift. Stagger lunches so need still holds while someone is at lunch.
-4. Follow each person's usual pattern where you can: the weekdays they usually work, their usual start and end, and about their usual weekly hours. Give people without history fair, sensible shifts, and use them to fill what's left.
-5. Hourly people: at most 40 paid hours in the week, counting here and booked shifts. Never schedule anyone in two places at once.
-6. Management: each day needs an opening manager and a closing manager: the GM, a salaried person, or someone who usually opens or closes.
-7. The GM works Tuesday to Saturday, about 45 working hours (for example 07:00 to 17:00 with a one-hour lunch), and is off Sunday and Monday; role "GM".
-8. Never more than two people labeled QC at the same time.
-9. Hours: meet need without much labor beyond it, and land near hours_to_allot when it's given. Never go below need to save hours.
-10. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
+1. Build every shift from the day's standard shifts. Move a start or end by up to an hour only when need, the planning hours or a person's usual hours call for it, and keep to the hour or half hour. Every shift is one contiguous block of 4 to 10 hours inside the planning hours (no one before the earliest opener or after the latest closer). Never a shift under 4 hours, not even to patch a small gap: stretch or shift a neighboring standard shift instead.
+2. Coverage. In every period of every day, the people actively working must meet need; a person at lunch is not working. Meet need by choosing which standard shifts to use and how many people on each, not by cutting shifts to fit the curve.
+3. Consistency. Give each person a home shift (opener, mid, closer, evening or an MSA shift) and keep them on it, at the same times, on most of the days they work. Use the same set of shifts Monday to Friday unless need clearly differs. A week a manager can read at a glance beats one that matches need to the half hour.
+4. Weekly shape. Full-time people work about 5 shifts of 8 to 9 hours with two days off; part-time people 3 or 4 shifts of 4 to 7.5 hours. Follow each person's usual pattern where there is one (the weekdays they work, their start and end, their weekly hours). Without history, treat hourly people as full-time until the day's hours run out, then use part-time shifts.
+5. Positions. MSA shifts go only to people whose position is MSA; if no one is, leave those shifts out and say so in notes. Each day needs an opening manager and a closing manager: the GM, a salaried person, a Supervisor, or someone who usually opens or closes.
+6. Lunch: every shift longer than 6 hours gets a one-hour unpaid lunch (lunch_start), roughly mid-shift. Stagger lunches so need still holds while someone is at lunch.
+7. Hourly people: at most 40 paid hours in the week, counting here and booked shifts. Never schedule anyone in two places at once.
+8. The GM works the GM day Tuesday to Saturday, about 45 working hours (07:00 to 17:00 with a one-hour lunch), and is off Sunday and Monday.
+9. Never more than two people labeled QC at the same time.
+10. Hours: meet need without much labor beyond it, and land near hours_to_allot when it's given. Never go below need to save hours.
+11. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
 
-role: a short label or null: "GM", "Open" or "Close" for the opening and closing manager, or a function a person's title shows (QC, Prep, MSA).
+role: the person's position, with " - Opener" on an opening shift and " - Closer" on a closing shift: for example "Wash Attendant - Opener", "Wash Attendant", "MSA - Closer", "Supervisor - Closer", "GM - Opener".
 why: one short line for the manager, like "Usual Tuesday opener" or "Covers the 4 PM rush".
 notes: up to 6 short plain sentences for the manager: assumptions, gaps, anything to confirm. No em dashes.`
 
@@ -235,9 +318,16 @@ export function snapshot(ctx: Ctx) {
   const drafted = ctx.days.filter((d) => d.draft)
   const keyOf = new Map(ctx.people.map((p) => [p.id, p.key]))
   const r = ctx.rules
+  const withMsa = ctx.people.some((p) => MSA_POSITION.test(p.position))
+  const kinds = [...new Set(drafted.map((d) => dayKind(d.date)))]
+  const standard_shifts = Object.fromEntries(kinds.map((k) => [
+    SHIFT_SET[k],
+    shiftMenu(r, k, withMsa).map((s) => ({ shift: s.name, start: s.start, end: s.end, for: s.who, ...(s.label ? { label: s.label } : {}) })),
+  ]))
   return {
     site: ctx.site,
     week_start: ctx.weekStart,
+    standard_shifts,
     rules: r && {
       kind: r.family,
       earliest_opener: r.first_open,
@@ -249,11 +339,10 @@ export function snapshot(ctx: Ctx) {
     },
     days: drafted.map((d) => {
       const wd = isoWeekday(d.date)
+      const base = { date: d.date, day: d.weekday, shift_set: SHIFT_SET[dayKind(d.date)], holiday: d.holiday ?? undefined }
       if (d.slots?.length) {
         return {
-          date: d.date,
-          day: d.weekday,
-          holiday: d.holiday ?? undefined,
+          ...base,
           need_from: 'labor plan',
           need: runs(d.slots.map((s) => s.start), d.slots.map((s) => s.need), d.slots.map((s) => s.phase)),
           hours_to_allot: d.hours_to_allot,
@@ -261,14 +350,8 @@ export function snapshot(ctx: Ctx) {
         }
       }
       const typical = ctx.typical.get(wd)
-      if (typical?.length) return { date: d.date, day: d.weekday, holiday: d.holiday ?? undefined, need_from: 'typical', need: typical }
-      return {
-        date: d.date,
-        day: d.weekday,
-        holiday: d.holiday ?? undefined,
-        need_from: 'default',
-        need: [{ from: DEFAULT_OPEN, to: DEFAULT_CLOSE, people: DEFAULT_MIN_PEOPLE }],
-      }
+      if (typical?.length) return { ...base, need_from: 'typical', need: typical }
+      return { ...base, need_from: 'default', need: [{ from: DEFAULT_OPEN, to: DEFAULT_CLOSE, people: DEFAULT_MIN_PEOPLE }] }
     }),
     skipped: ctx.days.filter((d) => !d.draft).map((d) => ({ date: d.date, why: d.why_not })),
     // Shifts on this site's schedule for people not on its roster: they count too.
@@ -288,9 +371,10 @@ export function snapshot(ctx: Ctx) {
       return {
         id: keyOf.get(p.id),
         name: p.name,
+        position: p.position,
+        ...(p.position_set ? {} : { position_assumed: true }),
         pay: p.pay,
         ...(p.gm ? { gm: true } : {}),
-        ...(p.title ? { title: p.title } : {}),
         usual: ctx.history.get(p.id) ?? null,
         ...(Object.keys(byDate).length ? { week: byDate } : {}),
       }
@@ -363,6 +447,19 @@ export function midLunch(from: number, to: number): number {
 
 const overlaps = (a: [number, number], b: [number, number]) => a[0] < b[1] && b[0] < a[1]
 
+// A shift held to 4 to 10 hours. A short one keeps its start and runs longer, or keeps its
+// end and starts earlier when that would pass the day's last close; it never leaves the
+// planning hours unless Claude's own times already did. A long one keeps the end that
+// closes the day and otherwise its start. null: the day can't hold 4 hours.
+export function fitLength(a: number, b: number, open: number, close: number): [number, number] | null {
+  if (b - a > MAX_SHIFT_MIN) return b >= close ? [b - MAX_SHIFT_MIN, b] : [a, a + MAX_SHIFT_MIN]
+  if (b - a >= MIN_SHIFT_MIN) return [a, b]
+  const lo = Math.min(open, a)
+  const hi = Math.max(close, b)
+  const start = Math.min(a, hi - MIN_SHIFT_MIN)
+  return start < lo ? null : [start, start + MIN_SHIFT_MIN]
+}
+
 // Turns Claude's answer into shifts the page can apply: unknown people or dates,
 // bad times, approved time off and double bookings are left out (and listed), and a
 // long shift without a usable lunch gets one in the middle.
@@ -381,17 +478,27 @@ export function cleanDraft(raw: RawAnswer, ctx: Ctx): { suggestions: Suggestion[
   }
   const left: string[] = []
   let lunchesAdded = 0
+  let lengthened = 0
+  let trimmed = 0
   const out: Suggestion[] = []
   for (const s of raw.shifts ?? []) {
     const p = byKey.get(s.person)
     const d = day.get(s.date)
     if (!p || !d) continue
-    const a = parseTime(s.start)
-    const b = parseTime(s.end)
-    if (a == null || b == null || b - a < 60) {
+    const a0 = parseTime(s.start)
+    const b0 = parseTime(s.end)
+    if (a0 == null || b0 == null || b0 <= a0) {
       left.push(`${p.name} on ${short(d)}: the times didn't make sense (${s.start} to ${s.end}).`)
       continue
     }
+    const fit = fitLength(a0, b0, ...dayBounds(ctx.rules, s.date))
+    if (!fit) {
+      left.push(`${p.name} on ${short(d)}: ${s.start} to ${s.end} is under 4 hours and the day has no room to lengthen it.`)
+      continue
+    }
+    const [a, b] = fit
+    if (b - a > b0 - a0) lengthened++
+    else if (b - a < b0 - a0) trimmed++
     const k = p.id + '|' + s.date
     if (off.has(k)) {
       left.push(`${p.name} on ${short(d)}: approved time off.`)
@@ -420,6 +527,9 @@ export function cleanDraft(raw: RawAnswer, ctx: Ctx): { suggestions: Suggestion[
     })
   }
   const notes: string[] = []
+  const shifts = (n: number) => `${n} shift${n === 1 ? '' : 's'}`
+  if (lengthened) notes.push(`Lengthened ${shifts(lengthened)} to the 4-hour minimum.`)
+  if (trimmed) notes.push(`Cut ${shifts(trimmed)} back to 10 hours.`)
   if (lunchesAdded) notes.push(`Added a one-hour lunch mid-shift to ${lunchesAdded} shift${lunchesAdded === 1 ? '' : 's'} over 6 hours that had none.`)
   if (left.length) {
     notes.push(`Left out ${left.length} suggested shift${left.length === 1 ? '' : 's'}: ${left.slice(0, 6).join(' ')}${left.length > 6 ? ` And ${left.length - 6} more.` : ''}`)

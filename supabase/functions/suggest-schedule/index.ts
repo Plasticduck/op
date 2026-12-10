@@ -27,8 +27,8 @@ import { pageGranted } from '../_shared/page_access.ts'
 import { buildPlan, MW_ACCOUNT, siteLabel, siteZone, zoneNow } from '../_shared/labor_plan.ts'
 import { addDays, isoWeekday, toMin, WEEKDAY, type Interval, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, draftAsAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, problemsWorthFixing, summarize,
-  SYSTEM_PROMPT, snapshot, typicalCoverage,
+  answerSchema, checkDraft, cleanDraft, draftAsAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
+  summarize, SYSTEM_PROMPT, snapshot, typicalCoverage,
   type Checks, type Ctx, type DayInfo, type Fixed, type Person, type RawAnswer, type Suggestion, type TimeOff, type WorkDay,
 } from './draft.ts'
 
@@ -265,7 +265,9 @@ async function gather(
   const people: Person[] = emps.map((e, i) => {
     const pay = isolvedPay.get(e.id) ? (isolvedPay.get(e.id) === 'Salary' ? 'salaried' : 'hourly') : e.hourly_rate != null ? 'hourly' : 'salaried'
     const title = (e.job_role || e.role_title || '').trim() || null
-    return { id: e.id, key: 'p' + (i + 1), name: `${e.first_name} ${(e.last_name ?? '').trim().slice(0, 1)}${e.last_name ? '.' : ''}`.trim(), pay, gm: !!title && GM_ROLE.test(title), title }
+    const gm = !!title && GM_ROLE.test(title)
+    const name = `${e.first_name} ${(e.last_name ?? '').trim().slice(0, 1)}${e.last_name ? '.' : ''}`.trim()
+    return { id: e.id, key: 'p' + (i + 1), name, pay, gm, title, ...positionOf(title, gm, pay) }
   })
   // No title says who the GM is: a lone salaried person is; among several, the one
   // with the most hours here, if history shows it.
@@ -277,6 +279,7 @@ async function gather(
       const ranked = salaried.map((p) => ({ p, h: hours(p.id) })).sort((a, b) => b.h - a.h)
       if (ranked[0].h > 0 && ranked[0].h > ranked[1].h) ranked[0].p.gm = true
     }
+    for (const p of people) if (p.gm) Object.assign(p, positionOf(p.title, true, p.pay))
   }
   const history = new Map(people.map((p) => [p.id, summarize(p.id, work, covered, site)]))
 
@@ -480,7 +483,7 @@ Deno.serve(async (req) => {
             type: 'text',
             text: 'Checked against the requirement and rules, your draft has these problems:\n- ' + problems.slice(0, 40).join('\n- ') +
               '\n\nYour draft:\n' + JSON.stringify(draftAsAnswer(ctx, draft.suggestions, first.answer.notes)) +
-              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Where a problem cannot be fixed with these people, say why in notes.',
+              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts. Where a problem cannot be fixed with these people, say why in notes.',
           }
           const second = await askClaude(anthropic, [data, ask], schema, abort.signal).catch(() => null)
           if (second && 'answer' in second) {
