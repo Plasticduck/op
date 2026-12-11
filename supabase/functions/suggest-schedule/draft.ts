@@ -308,8 +308,9 @@ How to build it:
 10. Hours: meet need without much labor beyond it, and land near hours_to_allot when it's given. Never go below need to save hours.
 11. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
 
-role: the person's position, with " - Opener" on an opening shift and " - Closer" on a closing shift: for example "Wash Attendant - Opener", "Wash Attendant", "MSA - Closer", "Supervisor - Closer", "GM - Opener".
-why: one short line for the manager, like "Usual Tuesday opener" or "Covers the 4 PM rush".
+The answer lists each person who works this week once, with all of their shifts. Leave out anyone with no shifts.
+label: "Opener" on an opening shift, "Closer" on a closing shift, otherwise null. Operator puts the person's position in front (for example "Wash Attendant - Opener", "GM - Opener", "MSA - Closer").
+why: a few words for the manager about that person's week, like "Usual weekday opener" or "Part-time evenings for the rush".
 notes: up to 6 short plain sentences for the manager: assumptions, gaps, anything to confirm. No em dashes.`
 
 const short = (d: DayInfo) => `${d.weekday} ${d.date}`
@@ -384,27 +385,41 @@ export function snapshot(ctx: Ctx) {
 
 // The answer's shape. Structured outputs take part of JSON Schema only: no sizes or
 // ranges, every object closed. Times and ranges are checked in cleanDraft.
+// Grouped by person, with the role reduced to an Opener / Closer label: a big site's week
+// is over 100 shifts, and writing each person's key, reason and full role on every one
+// made the answer long enough to run past the function's time limit.
+export const SHIFT_LABELS = ['Opener', 'Closer'] as const
 export function answerSchema(personKeys: string[], dates: string[]) {
   const nullable = (s: Record<string, unknown>) => ({ anyOf: [s, { type: 'null' }] })
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['shifts', 'notes'],
+    required: ['people', 'notes'],
     properties: {
-      shifts: {
+      people: {
         type: 'array',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['person', 'date', 'start', 'end', 'lunch_start', 'role', 'why'],
+          required: ['person', 'why', 'shifts'],
           properties: {
             person: { type: 'string', enum: personKeys },
-            date: { type: 'string', enum: dates },
-            start: { type: 'string' },
-            end: { type: 'string' },
-            lunch_start: nullable({ type: 'string' }),
-            role: nullable({ type: 'string' }),
             why: { type: 'string' },
+            shifts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['date', 'start', 'end', 'lunch_start', 'label'],
+                properties: {
+                  date: { type: 'string', enum: dates },
+                  start: { type: 'string' },
+                  end: { type: 'string' },
+                  lunch_start: nullable({ type: 'string' }),
+                  label: nullable({ type: 'string', enum: [...SHIFT_LABELS] }),
+                },
+              },
+            },
           },
         },
       },
@@ -415,8 +430,31 @@ export function answerSchema(personKeys: string[], dates: string[]) {
 
 // ---- the answer -----------------------------------------------------------------------
 
+// What Claude sends (answerSchema), and the flat list the rest of this file works on.
+export type AnswerShift = { date: string; start: string; end: string; lunch_start: string | null; label: string | null }
+export type Answer = { people: { person: string; why: string; shifts: AnswerShift[] }[]; notes: string[] }
 export type RawShift = { person: string; date: string; start: string; end: string; lunch_start: string | null; role: string | null; why: string }
 export type RawAnswer = { shifts: RawShift[]; notes: string[] }
+
+// "Wash Attendant - Opener": the position comes from the roster, the label from Claude.
+export function roleFor(position: string, label: string | null | undefined): string {
+  return label === 'Opener' || label === 'Closer' ? `${position} - ${label}` : position
+}
+
+export function flattenAnswer(a: Answer, ctx: Ctx): RawAnswer {
+  const byKey = new Map(ctx.people.map((p) => [p.key, p]))
+  const shifts: RawShift[] = []
+  for (const g of a.people ?? []) {
+    const p = byKey.get(g.person)
+    for (const s of g.shifts ?? []) {
+      shifts.push({
+        person: g.person, date: s.date, start: s.start, end: s.end, lunch_start: s.lunch_start ?? null,
+        role: p ? roleFor(p.position, s.label) : null, why: String(g.why ?? ''),
+      })
+    }
+  }
+  return { shifts, notes: Array.isArray(a.notes) ? a.notes.map(String) : [] }
+}
 
 export type Suggestion = {
   employee_id: string
@@ -617,19 +655,16 @@ export function problemsWorthFixing(c: Checks): string[] {
 }
 
 // Compact draft for the second pass, in the answer's own shape.
-export function draftAsAnswer(ctx: Ctx, suggestions: Suggestion[], notes: string[]): RawAnswer {
+export function draftAsAnswer(ctx: Ctx, suggestions: Suggestion[], notes: string[]): Answer {
   const keyOf = new Map(ctx.people.map((p) => [p.id, p.key]))
-  return {
-    shifts: suggestions.map((s) => ({
-      person: keyOf.get(s.employee_id)!,
-      date: ctx.days[s.day_index].date,
-      start: s.start_time,
-      end: s.end_time,
-      lunch_start: s.lunch_start,
-      role: s.role_label,
-      why: s.rationale,
-    })),
-    notes,
+  const groups = new Map<string, Answer['people'][number]>()
+  for (const s of suggestions) {
+    const key = keyOf.get(s.employee_id)!
+    const g = groups.get(key) ?? { person: key, why: s.rationale, shifts: [] }
+    const label = SHIFT_LABELS.find((l) => (s.role_label ?? '').endsWith(' - ' + l)) ?? null
+    g.shifts.push({ date: ctx.days[s.day_index].date, start: s.start_time, end: s.end_time, lunch_start: s.lunch_start, label })
+    groups.set(key, g)
   }
+  return { people: [...groups.values()], notes }
 }
 

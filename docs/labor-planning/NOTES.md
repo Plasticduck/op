@@ -49,8 +49,14 @@ Access: the planners only, `kevan@washlyfe.com` and `kellyspiller@mighty-wash.co
 ## AI suggest (Schedule page)
 
 Every Admin or site manager (any account) gets a full draft week from `suggest-schedule`
-(`claude-opus-5-5`, effort medium, structured output). It never returns an empty
+(`claude-opus-5-5`, effort low, structured output). It never returns an empty
 "not enough history" answer: thin data only means more defaults, stated in its notes.
+- **Time limit**: the function stops Claude at 6 minutes (Supabase ends it at 400 s). At effort
+  medium, with every shift written out in full (person, role, reason), sites with 15 to 24
+  people ran past that and always timed out (2026-12-11). Now: effort low, and the answer is
+  grouped by person with one reason each and an Opener / Closer label per shift; Operator adds
+  the position to make the role. Every response (and each log line) carries `run`: data load
+  time, total time and each Claude pass's time and tokens, so a slow run shows where it went.
 - **Inputs**: the active roster (no pay rates sent; pay type only, to find management), each
   person's last 6 weeks (iSolved, else Operator time clock, else past schedules; a day without a
   record counts as off only on dates the sources cover), approved time off (never scheduled) and

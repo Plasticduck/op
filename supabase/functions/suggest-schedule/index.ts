@@ -16,8 +16,9 @@
 // same way as { error, message } with status 200.
 //
 // as_user (service role only, like isolved-labor's asUser): run as a given login's
-// email, to check what a manager would get. The gateway verifies the JWT
-// (verify_jwt stays on), so its role claim can be read as is.
+// email, to check what a manager would get. This function is deployed with the
+// gateway's JWT check off, so a token's claims prove nothing: the bearer must be the
+// service-role key itself.
 //
 // Secrets: ANTHROPIC_API_KEY (503 no_key if absent).
 
@@ -27,15 +28,16 @@ import { pageGranted } from '../_shared/page_access.ts'
 import { buildPlan, MW_ACCOUNT, siteLabel, siteZone, zoneNow } from '../_shared/labor_plan.ts'
 import { addDays, isoWeekday, toMin, WEEKDAY, type Interval, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, draftAsAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
+  answerSchema, checkDraft, cleanDraft, draftAsAnswer, flattenAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
   summarize, SYSTEM_PROMPT, snapshot, typicalCoverage,
-  type Checks, type Ctx, type DayInfo, type Fixed, type Person, type RawAnswer, type Suggestion, type TimeOff, type WorkDay,
+  type Answer, type Checks, type Ctx, type DayInfo, type Fixed, type Person, type Suggestion, type TimeOff, type WorkDay,
 } from './draft.ts'
 
 const MODEL = 'claude-opus-5-5'
-// medium: a week for 20 people is a real puzzle (coverage by half hour, lunches, 40-hour
-// caps), and the manager waits for it once, not per keystroke.
-const EFFORT = 'medium'
+// low, not medium: at medium Claude reasoned through a 20-person week for longer than the
+// function may run (400 s), so big sites always timed out. The checks below and the
+// second pass catch what a quicker first draft misses.
+const EFFORT = 'low'
 const MAX_TOKENS = 32000
 // Paid plans stop a function at 400 s. A second pass to fix gaps only starts while
 // there's time for it; whatever is left of AI_BUDGET_MS is its limit.
@@ -100,12 +102,6 @@ function punchInterval(p: string): Interval | null {
   let to = Number(m[3]) * 60 + Number(m[4])
   if (to < from) to += 1440
   return { from, to }
-}
-
-function jwtRole(auth: string): string | null {
-  const t = auth.replace(/^Bearer\s+/i, '').split('.')
-  if (t.length !== 3) return null
-  try { return JSON.parse(atob(t[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? null } catch { return null }
 }
 
 const siteNumberOf = (name: string) => {
@@ -343,8 +339,13 @@ async function gather(
 // ---- Claude ---------------------------------------------------------------------------
 
 type Final = { content?: { type: string; text?: string }[]; stop_reason?: string | null; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number } }
+// One Claude call, for the logs and the response's run field: how long it took and how
+// much it wrote, so a slow draft can be told apart from a slow data load.
+type Pass = { ms: number; stop: string | null; output_tokens: number | null; input_tokens: number | null; cache_read: number | null }
 
-async function askClaude(anthropic: Anthropic, content: unknown[], schema: unknown, signal: AbortSignal): Promise<{ answer: RawAnswer } | { error: string; message: string }> {
+async function askClaude(
+  anthropic: Anthropic, content: unknown[], schema: unknown, signal: AbortSignal, passes: Pass[],
+): Promise<{ answer: Answer } | { error: string; message: string }> {
   const request = {
     model: MODEL,
     max_tokens: MAX_TOKENS,
@@ -352,15 +353,24 @@ async function askClaude(anthropic: Anthropic, content: unknown[], schema: unkno
     output_config: { effort: EFFORT, format: { type: 'json_schema', schema } },
     messages: [{ role: 'user', content }],
   }
-  const msg = (await anthropic.messages.stream(request as never, { signal }).finalMessage()) as unknown as Final
-  console.log(JSON.stringify({ fn: 'suggest-schedule', call: msg.usage ?? null, stop: msg.stop_reason }))
+  const t0 = Date.now()
+  let msg: Final
+  try {
+    msg = (await anthropic.messages.stream(request as never, { signal }).finalMessage()) as unknown as Final
+  } catch (e) {
+    passes.push({ ms: Date.now() - t0, stop: signal.aborted ? 'aborted' : 'error', output_tokens: null, input_tokens: null, cache_read: null })
+    throw e
+  }
+  const u = msg.usage ?? {}
+  passes.push({ ms: Date.now() - t0, stop: msg.stop_reason ?? null, output_tokens: u.output_tokens ?? null, input_tokens: u.input_tokens ?? null, cache_read: u.cache_read_input_tokens ?? null })
+  console.log(JSON.stringify({ fn: 'suggest-schedule', call: passes[passes.length - 1] }))
   if (msg.stop_reason === 'refusal') return { error: 'refused', message: "Claude wouldn't draft this schedule. Try again, or build it by hand." }
   if (msg.stop_reason === 'max_tokens') return { error: 'too_long', message: 'The draft ran too long to finish. Try again.' }
   const text = (msg.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('').trim()
   try {
-    const parsed = JSON.parse(text) as RawAnswer
-    if (!Array.isArray(parsed?.shifts)) throw new Error('no shifts')
-    return { answer: { shifts: parsed.shifts, notes: Array.isArray(parsed.notes) ? parsed.notes.map(String) : [] } }
+    const parsed = JSON.parse(text) as Answer
+    if (!Array.isArray(parsed?.people)) throw new Error('no people')
+    return { answer: { people: parsed.people, notes: Array.isArray(parsed.notes) ? parsed.notes.map(String) : [] } }
   } catch {
     return { error: 'ai_failed', message: "The draft came back in a shape Operator couldn't read. Try again." }
   }
@@ -388,10 +398,11 @@ Deno.serve(async (req) => {
   try { body = await req.json() } catch { /* allow empty */ }
 
   const auth = req.headers.get('Authorization') ?? ''
+  const bearer = auth.replace(/^Bearer\s+/i, '').trim()
   const svc = createClient(url, serviceKey, { auth: { persistSession: false } })
   let uid: string | undefined
   let authEmail = ''
-  if (jwtRole(auth) === 'service_role' && body.as_user) {
+  if (body.as_user && bearer && bearer === serviceKey) {
     const { data: who } = await svc.from('users').select('id, email').ilike('email', String(body.as_user).trim()).maybeSingle()
     uid = (who as { id: string } | null)?.id
     authEmail = String((who as { email?: string } | null)?.email ?? '')
@@ -428,6 +439,7 @@ Deno.serve(async (req) => {
     console.error('suggest-schedule gather', e)
     return json({ error: 'data_failed', message: "Couldn't load this site's data: " + String((e as Error)?.message ?? e).slice(0, 200) }, 500)
   }
+  const gatherMs = Date.now() - started
   const { ctx, emps } = g
   const employees = emps.map((e) => ({ id: e.id, name: `${e.first_name} ${e.last_name}`.trim() }))
   const days = ctx.days.map((d) => ({ index: d.index, date: d.date, drafted: d.draft, why_not: d.why_not ?? null }))
@@ -461,18 +473,21 @@ Deno.serve(async (req) => {
       const beat = setInterval(() => send(' '), HEARTBEAT_MS)
       let timedOut = false
       const timer = setTimeout(() => { timedOut = true; abort.abort() }, Math.max(1_000, AI_BUDGET_MS - (Date.now() - started)))
+      const passes: Pass[] = []
+      const run = () => ({ gather_ms: gatherMs, total_ms: Date.now() - started, effort: EFFORT, passes })
       try {
-        const first = await askClaude(anthropic, [data], schema, abort.signal).catch((e) => ({
+        const first = await askClaude(anthropic, [data], schema, abort.signal, passes).catch((e) => ({
           error: timedOut ? 'timeout' : 'ai_failed',
-          message: timedOut ? 'Drafting took too long. Try again.' : 'AI suggest failed: ' + String((e as Error)?.message ?? e).slice(0, 200),
+          message: timedOut ? 'Drafting took longer than 6 minutes, so Operator stopped it. Try again.' : 'AI suggest failed: ' + String((e as Error)?.message ?? e).slice(0, 200),
         }))
         if ('error' in first) {
-          console.log(JSON.stringify({ fn: 'suggest-schedule', site: ctx.site, ms: Date.now() - started, result: first.error }))
-          send(JSON.stringify(first))
+          console.log(JSON.stringify({ fn: 'suggest-schedule', site: ctx.site, people: ctx.people.length, result: first.error, run: run() }))
+          send(JSON.stringify({ ...first, run: run() }))
           return
         }
-        let draft = cleanDraft(first.answer, ctx)
-        let notes = [...first.answer.notes.slice(0, 6), ...draft.notes]
+        const raw = flattenAnswer(first.answer, ctx)
+        let draft = cleanDraft(raw, ctx)
+        let notes = [...raw.notes.slice(0, 6), ...draft.notes]
         let checks = checkDraft(ctx, draft.suggestions)
         let revised = false
 
@@ -482,16 +497,17 @@ Deno.serve(async (req) => {
           const ask = {
             type: 'text',
             text: 'Checked against the requirement and rules, your draft has these problems:\n- ' + problems.slice(0, 40).join('\n- ') +
-              '\n\nYour draft:\n' + JSON.stringify(draftAsAnswer(ctx, draft.suggestions, first.answer.notes)) +
+              '\n\nYour draft:\n' + JSON.stringify(draftAsAnswer(ctx, draft.suggestions, raw.notes)) +
               '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts. Where a problem cannot be fixed with these people, say why in notes.',
           }
-          const second = await askClaude(anthropic, [data, ask], schema, abort.signal).catch(() => null)
+          const second = await askClaude(anthropic, [data, ask], schema, abort.signal, passes).catch(() => null)
           if (second && 'answer' in second) {
-            const d2 = cleanDraft(second.answer, ctx)
+            const raw2 = flattenAnswer(second.answer, ctx)
+            const d2 = cleanDraft(raw2, ctx)
             const c2 = checkDraft(ctx, d2.suggestions)
             if (d2.suggestions.length && score(c2) < score(checks)) {
               draft = d2
-              notes = [...second.answer.notes.slice(0, 6), ...d2.notes]
+              notes = [...raw2.notes.slice(0, 6), ...d2.notes]
               checks = c2
               revised = true
             }
@@ -500,8 +516,8 @@ Deno.serve(async (req) => {
 
         const suggestions: Suggestion[] = draft.suggestions
         console.log(JSON.stringify({
-          fn: 'suggest-schedule', site: ctx.site, people: ctx.people.length, days: dates.length, ms: Date.now() - started,
-          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, revised, plan: g.usedPlan,
+          fn: 'suggest-schedule', site: ctx.site, people: ctx.people.length, days: dates.length,
+          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, revised, plan: g.usedPlan, run: run(),
         }))
         send(JSON.stringify({
           ...base,
@@ -509,6 +525,7 @@ Deno.serve(async (req) => {
           notes,
           checks: { days: checks.days, week: checks.week },
           revised,
+          run: run(),
           ...(suggestions.length ? {} : { message: "Claude didn't return any usable shifts. Try again." }),
         }))
       } finally {

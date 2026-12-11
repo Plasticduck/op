@@ -2,8 +2,8 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { dayCoverage, spanSlots, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, fitLength, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN, parseTime,
-  positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, typicalCoverage,
+  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, draftAsAnswer, fitLength, flattenAnswer, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN,
+  parseTime, positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, typicalCoverage,
   type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
 } from './draft.ts'
 
@@ -211,11 +211,58 @@ Deno.test('answerSchema: every object closed, people and dates limited to the in
   // deno-lint-ignore no-explicit-any
   const sch = answerSchema(['p1', 'p2'], [WEEK[0]]) as Record<string, any>
   assertEquals(sch.additionalProperties, false)
-  const item = sch.properties.shifts.items
+  const person = sch.properties.people.items
+  assertEquals(person.additionalProperties, false)
+  assertEquals(person.properties.person.enum, ['p1', 'p2'])
+  assertEquals(person.required.length, Object.keys(person.properties).length)
+  const item = person.properties.shifts.items
   assertEquals(item.additionalProperties, false)
-  assertEquals(item.properties.person.enum, ['p1', 'p2'])
   assertEquals(item.properties.date.enum, [WEEK[0]])
+  assertEquals(item.properties.label.anyOf[0].enum, ['Opener', 'Closer'])
   assertEquals(item.required.length, Object.keys(item.properties).length)
+})
+
+Deno.test('flattenAnswer: one row per shift, role from the roster position plus the label, why from the person', () => {
+  const ctx = ctxWith()
+  const raw = flattenAnswer({
+    people: [
+      { person: 'p1', why: 'GM day', shifts: [{ date: WEEK[1], start: '07:00', end: '17:00', lunch_start: '12:00', label: 'Opener' }] },
+      { person: 'p2', why: 'Usual closer', shifts: [
+        { date: WEEK[0], start: '12:00', end: '20:30', lunch_start: null, label: 'Closer' },
+        { date: WEEK[1], start: '09:30', end: '18:00', lunch_start: null, label: null },
+      ] },
+      { person: 'p9', why: 'not on the roster', shifts: [{ date: WEEK[0], start: '07:00', end: '15:00', lunch_start: null, label: null }] },
+    ],
+    notes: ['Short Sunday'],
+  }, ctx)
+  assertEquals(raw.shifts.map((s) => [s.person, s.date, s.role, s.why]), [
+    ['p1', WEEK[1], 'GM - Opener', 'GM day'],
+    ['p2', WEEK[0], 'Wash Attendant - Closer', 'Usual closer'],
+    ['p2', WEEK[1], 'Wash Attendant', 'Usual closer'],
+    ['p9', WEEK[0], null, 'not on the roster'],
+  ])
+  assertEquals(raw.notes, ['Short Sunday'])
+  // cleanDraft drops the unknown person, as before.
+  assertEquals(cleanDraft(raw, ctx).suggestions.map((s) => s.role_label), ['Wash Attendant - Closer', 'GM - Opener', 'Wash Attendant'])
+})
+
+Deno.test('draftAsAnswer: groups the cleaned draft back by person for the second pass', () => {
+  const ctx = ctxWith()
+  const raw = flattenAnswer({
+    people: [{ person: 'p2', why: 'Usual opener', shifts: [
+      { date: WEEK[0], start: '07:00', end: '16:00', lunch_start: '11:30', label: 'Opener' },
+      { date: WEEK[2], start: '07:00', end: '16:00', lunch_start: '11:30', label: 'Opener' },
+    ] }],
+    notes: [],
+  }, ctx)
+  const back = draftAsAnswer(ctx, cleanDraft(raw, ctx).suggestions, ['n'])
+  assertEquals(back, {
+    people: [{ person: 'p2', why: 'Usual opener', shifts: [
+      { date: WEEK[0], start: '07:00', end: '16:00', lunch_start: '11:30', label: 'Opener' },
+      { date: WEEK[2], start: '07:00', end: '16:00', lunch_start: '11:30', label: 'Opener' },
+    ] }],
+    notes: ['n'],
+  })
 })
 
 Deno.test('parseTime and midLunch', () => {
