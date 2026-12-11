@@ -10,12 +10,17 @@
 //     runtime (cached) and the match is reported in `drb.diagnostics` so the exact
 //     schema can be confirmed against a real plate.
 //
-// Body: { plate: string, state?: string } | { mode: 'discover' }
+// { mode: 'active_counts' } instead counts every store's active memberships in both
+// systems, for Operator AI's active_memberships tool (rules in counts.ts); a manager
+// gets only their own stores.
+//
+// Body: { plate: string, state?: string } | { mode: 'discover' } | { mode: 'active_counts' }
 // Auth: owner/manager of the Mighty Wash account, or the service role.
 // Secrets: FLEXWASH_CLIENT_ID, FLEXWASH_CLIENT_SECRET, MW_DASHBOARD_PASSWORD,
 //          MW_DASHBOARD_URL (optional).
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { billingWindow, centralToday, countsSql, drbBySite, flexByCarWash, mergeCounts, parseSiteList } from './counts.ts'
 
 const FLEX_BASE = 'https://api.flexwash.com'
 const PROVIDER = 'flexwash'
@@ -343,6 +348,105 @@ async function drbLookup(base: string, password: string, plateNorm: string): Pro
   }
 }
 
+// ---- Active membership counts (mode 'active_counts') ----------------------
+// Each system is asked on its own; one being down still returns the other, with
+// the reason in `errors`.
+const siteNumOf = (name: unknown): number | null => {
+  const m = String(name ?? '').match(/(\d+)/)
+  return m ? parseInt(m[1], 10) : null
+}
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300)
+
+async function activeCounts(
+  svc: Any,
+  managerSites: string[] | null,
+  cfg: { flexId?: string; flexSecret?: string; drbPassword?: string; drbBase: string },
+): Promise<Any> {
+  const today = centralToday()
+  const win = billingWindow(today)
+  const [{ data: locs }, { data: fsites }] = await Promise.all([
+    svc.from('locations').select('id, name').eq('account_id', MW_ACCOUNT).eq('archived', false),
+    svc.from('flexwash_sites').select('site_number, car_wash_id').eq('account_id', MW_ACCOUNT).eq('active', true).order('site_number'),
+  ])
+  const labels = new Map<number, string>()
+  for (const l of (locs ?? []) as { id: string; name: string }[]) {
+    const n = siteNumOf(l.name)
+    if (n != null && !labels.has(n)) labels.set(n, l.name)
+  }
+  let allowed: Set<number> | null = null
+  if (managerSites) {
+    const mine = new Set(managerSites)
+    allowed = new Set(((locs ?? []) as { id: string; name: string }[]).filter((l) => mine.has(l.id)).map((l) => siteNumOf(l.name)).filter((n): n is number => n != null))
+  }
+  const flexSites = ((fsites ?? []) as { site_number: number; car_wash_id: string }[])
+    .filter((s) => allowed == null || allowed.has(s.site_number))
+
+  const drbP = (async () => {
+    if (!cfg.drbPassword) throw new Error('SiteWatch is not configured.')
+    const cookie = await drbLogin(cfg.drbBase, cfg.drbPassword)
+    const q = countsSql(win.start, win.before)
+    const [sites, lines, members, plans] = await Promise.all([
+      runSql(cfg.drbBase, cookie, 'SELECT sl.ID, TRIM(sl.SITENAME) FROM SITELIST sl'),
+      runSql(cfg.drbBase, cookie, q.lines),
+      runSql(cfg.drbBase, cookie, q.members),
+      // The plan mix is extra: without it the counts still stand.
+      runSql(cfg.drbBase, cookie, q.plans).catch(() => null),
+    ])
+    const plansCut = !plans || !!plans.truncated || (plans.row_count ?? 0) >= 1000
+    return { rows: drbBySite(parseSiteList(sites.rows), lines.rows, members.rows, plansCut ? null : plans!.rows), plansCut }
+  })()
+
+  const flexP = (async () => {
+    if (!cfg.flexId || !cfg.flexSecret) throw new Error('FlexWash is not configured.')
+    const ids = flexSites.map((s) => String(s.car_wash_id))
+    if (!ids.length) return { counts: new Map(), frozen: null as Any, across: null as Any }
+    const token = await getFlexToken(svc, cfg.flexId, cfg.flexSecret)
+    const orgId = await discoverFlexOrgId(svc, token, ids)
+    if (!orgId) throw new Error('Could not find the FlexWash organization.')
+    const call = async (path: string, body: unknown) => {
+      const r = await fetch(`${FLEX_BASE}${path}?organizationId=${encodeURIComponent(orgId)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      })
+      const data = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(`FlexWash ${r.status}: ${String((data as Any)?.message ?? (data as Any)?.error ?? '').slice(0, 200)}`)
+      return data
+    }
+    // end = the day after the range, so the range ending yesterday gives today's count.
+    const range = { start: win.start, end: win.end }
+    const [by, across, frozen] = await Promise.all([
+      call('/external/memberships/get-active-memberships-by-car-wash', { carWashIds: ids, dateRange: range }),
+      call('/external/memberships/get-active-memberships-across', { carWashIds: ids, dateRange: range }).catch(() => null),
+      call('/external/memberships/get-frozen-memberships-on', { carWashIds: ids, on: today }).catch(() => null),
+    ])
+    return { counts: flexByCarWash(by, ids), across, frozen }
+  })()
+
+  const [drb, flex] = await Promise.allSettled([drbP, flexP])
+  const merged = mergeCounts({
+    labels,
+    drb: drb.status === 'fulfilled' ? drb.value.rows : null,
+    flex: flex.status === 'fulfilled' ? flex.value.counts : null,
+    flexSites,
+    allowed,
+  })
+  const f = flex.status === 'fulfilled' ? flex.value : null
+  const errors: Record<string, string> = {}
+  if (drb.status === 'rejected') errors.drb = errText(drb.reason)
+  if (flex.status === 'rejected') errors.flexwash = errText(flex.reason)
+  return {
+    ok: true,
+    as_of: today,
+    drb_window: { start: win.start, end: win.end },
+    ...merged,
+    flexwash_frozen: f?.frozen?.count ?? null,
+    flexwash_by_package: f?.across?.end?.byPackageTemplate ?? null,
+    flexwash_month_ago: f?.across?.start?.count ?? null,
+    drb_plans_left_out: drb.status === 'fulfilled' && drb.value.plansCut,
+    ...(Object.keys(errors).length ? { errors } : {}),
+  }
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin')
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) })
@@ -354,13 +458,16 @@ Deno.serve(async (req) => {
 
   // Auth: owner/manager of the Mighty Wash account, or the service role.
   const authHeader = req.headers.get('Authorization') ?? ''
+  // The manager's own sites (null = every site: an owner or the service role).
+  let managerSites: string[] | null = null
   if (jwtRole(authHeader) !== 'service_role') {
     const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } })
     const { data: u } = await userClient.auth.getUser()
     if (!u.user) return json({ error: 'unauthorized' }, 401, origin)
-    const { data: p } = await svc.from('users').select('role, account_id').eq('id', u.user.id).single()
+    const { data: p } = await svc.from('users').select('role, account_id, location_ids').eq('id', u.user.id).single()
     if (!p || (p.role !== 'owner' && p.role !== 'manager')) return json({ error: 'forbidden' }, 403, origin)
     if (p.account_id !== MW_ACCOUNT) return json({ error: 'unsupported_account' }, 400, origin)
+    if (p.role === 'manager') managerSites = ((p.location_ids ?? []) as string[]).map(String)
   }
 
   const flexId = Deno.env.get('FLEXWASH_CLIENT_ID')
@@ -381,6 +488,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, plateColumns: cols }, 200, origin)
     } catch (e) { return json({ error: 'discover_failed', message: String(e) }, 502, origin) }
   }
+
+  if (body.mode === 'active_counts') return json(await activeCounts(svc, managerSites, { flexId, flexSecret, drbPassword, drbBase }), 200, origin)
 
   const plateRaw = String(body.plate ?? '').trim()
   const plate = normPlate(plateRaw)

@@ -20,6 +20,9 @@
 //                          Mighty Wash owner/manager, never the shared office login.
 //                          The only source of labor hours: SiteWatch's are kept out
 //                          (see labor_hours.ts).
+//   active_memberships   — active memberships now, per site and in total, SiteWatch
+//                          (DRB) and FlexWash added together, through member-lookup
+//                          with the caller's own login (see memberships.ts).
 //   corenav_*            — the read-only tools of the person's own CoreNav login,
 //                          when they've connected it (Connections > Connect to
 //                          CoreNav; see mcp-oauth and _shared/connect.ts).
@@ -43,6 +46,7 @@ import { ISOLVED_LABOR_TOOL, ISOLVED_NOTE, ISOLVED_ON_CLOCK_TOOL, isolvedLabor, 
 import { NO_ISOLVED_HOURS_NOTE, siteWatchHoursRefusal, withoutHours } from './labor_hours.ts'
 import { fpaPrompt, type FpaVersionInfo } from './fpa.ts'
 import { HOUSE_ACCOUNTS_NOTE, HOUSE_ACCOUNTS_TOOL, houseAccounts } from './house_accounts.ts'
+import { MEMBERSHIPS_NOTE, MEMBERSHIPS_TOOL, activeMemberships } from './memberships.ts'
 import { appendUserNote, recoverCutOff } from './cutoff.ts'
 import { RECALL_TOOL, openConversation, recall, recentNote, saveAnswer, type Convo } from './history.ts'
 
@@ -326,9 +330,10 @@ const TOOL_DETAIL: Record<string, string> = {
   isolved_labor: 'Pulling labor hours from iSolved',
   isolved_on_the_clock: 'Checking who is on the clock in iSolved',
   house_accounts: 'Pulling house accounts from SiteWatch',
+  active_memberships: 'Counting active members in SiteWatch and FlexWash',
   staffing_plan: 'Building the labor plan',
 }
-const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock', 'house_accounts', 'staffing_plan'])
+const DATA_TOOLS = new Set(['run_sql', 'get_site_performance', 'query_dashboard', 'flexwash_describe', 'flexwash_call', 'hourly_cars', 'recall_conversations', 'isolved_labor', 'isolved_on_the_clock', 'house_accounts', 'active_memberships', 'staffing_plan'])
 
 // Sent when a round ends with no words at all (it happens now and then right after
 // tool results). The next round has no tools, so it has to write the answer.
@@ -612,6 +617,10 @@ Deno.serve(async (req) => {
   // MW19 house accounts from SiteWatch: same people as the House Accounts page.
   const houseAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT
   if (houseAvailable) tools.push(HOUSE_ACCOUNTS_TOOL)
+  // Active memberships from SiteWatch and FlexWash together: the same people as
+  // member-lookup, which narrows a manager to their own sites.
+  const membershipsAvailable = isManagerPlus && profile.account_id === CONNECT_ACCOUNT
+  if (membershipsAvailable) tools.push(MEMBERSHIPS_TOOL)
   // Labor planning (Kelly Spiller's handoff: forecast, staffing rules, schedule
   // checks): the planners only, and labor-plan checks again.
   const staffingAvailable = profile.account_id === CONNECT_ACCOUNT && profile.role_category !== 'corporate_display' && isLaborPlanner(userData.user?.email)
@@ -720,6 +729,7 @@ Deno.serve(async (req) => {
               (flex ? ` ${flexUserNote(flexAccess, flex.ownLogin)}` : '') +
               (hoursNote ? ` ${hoursNote}` : '') +
               (houseAvailable ? ` ${HOUSE_ACCOUNTS_NOTE}` : '') +
+              (membershipsAvailable ? ` ${MEMBERSHIPS_NOTE}` : '') +
               (staffingAvailable ? ` ${STAFFING_NOTE}` : '') +
               (fpaNote ? `\n\n${fpaNote}\n` : '') +
               (connectNotes.length ? ` ${connectNotes.join(' ')}` : '') +
@@ -974,6 +984,24 @@ Deno.serve(async (req) => {
           let content: string
           try {
             const r = await houseAccounts(input, userClient)
+            content = r.text
+            step.rowCount = r.rows
+          } catch (e) {
+            step.error = e instanceof Error ? e.message : String(e)
+            content = `ERROR: ${step.error}`
+          }
+          steps.push(step)
+          emit({ t: 'step', step })
+          toolResults.push({ type: 'tool_result', tool_use_id: block.id, content, ...(step.error ? { is_error: true } : {}) })
+          continue
+        }
+
+        if (block.name === 'active_memberships' && membershipsAvailable) {
+          const input = (block.input ?? {}) as Parameters<typeof activeMemberships>[0]
+          const step: Step = { tool: 'active_memberships', sql: `Active memberships, SiteWatch + FlexWash ${JSON.stringify(input)}` }
+          let content: string
+          try {
+            const r = await activeMemberships(input, userClient)
             content = r.text
             step.rowCount = r.rows
           } catch (e) {
