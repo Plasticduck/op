@@ -16,41 +16,49 @@ function fakeClient(answer: { data?: unknown; error?: unknown }) {
   return { client, sent }
 }
 
-const drb = (active: number, plans: { plan: string; sold: number; recharged: number }[] = []) => ({
-  active_memberships: active, members: active - 5, sold: 20, recharged: active - 20, terminated: 8, plans,
+const drb = (active: number, plans: { plan: string; active: number }[] = []) => ({
+  active, cancelling: 20, declined_today: 3, past_due: 40, plans,
 })
 
 const answer = {
   ok: true,
   as_of: '2026-12-11',
-  drb_window: { start: '2026-11-11', end: '2026-12-10' },
   sites: [
-    { site_number: 1, site: 'MW01 Amarillo', total_active: 2370, drb: drb(1920, [{ plan: 'Mighty Recharge', sold: 0, recharged: 1000 }]), flexwash: { car_wash_id: '352', active: 450, month_ago: 400 } },
-    { site_number: 5, site: 'MW05 Canyon', total_active: 900, drb: drb(900, [{ plan: 'Mighty Recharge', sold: 0, recharged: 600 }]), flexwash: null },
-    { site_number: 17, site: 'MW17 Lubbock', total_active: 300, drb: null, flexwash: { car_wash_id: '301', active: 300, month_ago: 290 } },
+    { site_number: 1, site: 'MW01', total_active: 5030, drb: drb(4580, [{ plan: 'Unlimited WONDER', active: 1138 }]), flexwash: { car_wash_id: '352', active: 450, month_ago: 400 } },
+    { site_number: 5, site: 'MW05', total_active: 3246, drb: drb(3246, [{ plan: 'Unlimited WONDER', active: 600 }]), flexwash: null },
+    { site_number: 17, site: 'MW17', total_active: 300, drb: null, flexwash: { car_wash_id: '301', active: 300, month_ago: 290 } },
   ],
-  other_drb: [{ site_id: 98, store: null, name: 'Mighty Wash HQ', active_memberships: 40, members: 39, sold: 0, recharged: 40, terminated: 0, plans: [{ plan: 'Mighty Recharge', sold: 0, recharged: 40 }] }],
-  totals: { drb: 2860, flexwash: 750, combined: 3610 },
-  flexwash_frozen: 12,
-  flexwash_by_package: [{ name: 'Mighty', count: 500 }],
+  other_drb: [{ site_id: 98, store: null, name: 'Mighty Wash Headquarters', active: 955, cancelling: 13, declined_today: 2, past_due: 14, plans: [{ plan: 'Unlimited WONDER', active: 900 }] }],
+  totals: { drb: 8781, flexwash: 750, combined: 9531 },
+  flexwash_frozen: 37,
+  flexwash_by_package: [
+    { packageTemplateId: 'a', packageTemplateName: 'Flash UNLMTD', count: 17 },
+    { packageTemplateId: 'b', packageTemplateName: 'Mighty UNLMTD', count: 500 },
+    { packageTemplateId: 'c', packageTemplateName: 'Old', count: 0 },
+  ],
 }
 
-Deno.test('every site: both systems side by side, HQ billing in the SiteWatch total', async () => {
+Deno.test('every site: both systems side by side, Headquarters in the SiteWatch total', async () => {
   const { client, sent } = fakeClient({ data: answer })
   const r = await activeMemberships({}, client)
   assertEquals(sent, [{ fn: 'member-lookup', body: { mode: 'active_counts' } }])
   const out = JSON.parse(r.text)
   assertEquals(r.rows, 3)
-  assertEquals(out.totals, { sitewatch: 2860, flexwash: 750, combined: 3610 })
+  assertEquals(out.totals, {
+    sitewatch: 8781, flexwash: 750, combined: 9531,
+    sitewatch_cancelling: 20 + 20 + 13, sitewatch_past_due_not_counted: 40 + 40 + 14,
+  })
   assertEquals(out.sites[0], {
-    site: 'MW01 Amarillo', total_active: 2370, sitewatch_active: 1920, flexwash_active: 450,
-    sitewatch_month: { members: 1915, new_plans_sold: 20, recharged: 1900, plans_ended: 8 },
-    flexwash_active_a_month_ago: 400,
+    site: 'MW01', total_active: 5030, sitewatch_active: 4580, flexwash_active: 450,
+    sitewatch_detail: { cancelling: 20, card_declined_today: 3, past_due_not_counted: 40 },
+    flexwash_active_30_days_ago: 400,
   })
   assertEquals(out.sites[2].sitewatch_active, 0)
-  assertEquals(out.sitewatch_not_at_a_store, [{ name: 'Mighty Wash HQ', active: 40, members: 39 }])
-  assertEquals(out.flexwash_frozen, 12)
-  assert(out.how_counted.sitewatch.includes('2026-11-11 through 2026-12-10'))
+  assertEquals(out.sitewatch_not_at_a_store, [{ name: 'Mighty Wash Headquarters', active: 955, past_due_not_counted: 14 }])
+  assertEquals(out.flexwash_frozen, 37)
+  // Packages by name, biggest first, empty ones left out.
+  assertEquals(out.flexwash_by_package, [{ package: 'Mighty UNLMTD', active: 500 }, { package: 'Flash UNLMTD', active: 17 }])
+  assert(out.how_counted.sitewatch.includes('Past-due members'))
   // No plan mix unless asked (or one site).
   assertEquals(out.sites[0].sitewatch_plans, undefined)
   assertEquals(out.sitewatch_plans_overall, undefined)
@@ -59,26 +67,28 @@ Deno.test('every site: both systems side by side, HQ billing in the SiteWatch to
 Deno.test('one site, by number or name, with its plan mix', async () => {
   const { client } = fakeClient({ data: answer })
   const byNum = JSON.parse((await activeMemberships({ site: 'MW05' }, client)).text)
-  assertEquals(byNum.sites.map((s: { site: string }) => s.site), ['MW05 Canyon'])
-  assertEquals(byNum.totals, { sitewatch: 900, flexwash: 0, combined: 900 })
-  assertEquals(byNum.sites[0].sitewatch_plans, [{ plan: 'Mighty Recharge', sold: 0, recharged: 600 }])
-  // HQ and company-wide FlexWash figures belong to the whole company, not one site.
+  assertEquals(byNum.sites.map((s: { site: string }) => s.site), ['MW05'])
+  assertEquals(byNum.totals.sitewatch, 3246)
+  assertEquals(byNum.totals.combined, 3246)
+  assertEquals(byNum.sites[0].sitewatch_plans, [{ plan: 'Unlimited WONDER', active: 600 }])
+  // Headquarters and company-wide FlexWash figures belong to the whole company, not one site.
   assertEquals(byNum.sitewatch_not_at_a_store, undefined)
   assertEquals(byNum.flexwash_frozen, undefined)
-  const byName = JSON.parse((await activeMemberships({ site: 'lubbock' }, client)).text)
+  assertEquals(byNum.flexwash_by_package, undefined)
+  const byName = JSON.parse((await activeMemberships({ site: 'mw17' }, client)).text)
   assertEquals(byName.totals.combined, 300)
 })
 
 Deno.test('plans: true adds the plan mix per site and overall', async () => {
   const { client } = fakeClient({ data: answer })
   const out = JSON.parse((await activeMemberships({ plans: true }, client)).text)
-  assertEquals(out.sitewatch_plans_overall, [{ plan: 'Mighty Recharge', sold: 0, recharged: 1640 }])
+  assertEquals(out.sitewatch_plans_overall, [{ plan: 'Unlimited WONDER', active: 1138 + 600 + 900 }])
   assertEquals(out.sites[1].sitewatch_plans.length, 1)
 })
 
 Deno.test('a site that is not theirs or has no members says which ones they have', async () => {
   const { client } = fakeClient({ data: answer })
-  await assertRejects(() => activeMemberships({ site: '40' }, client), Error, 'MW01 Amarillo, MW05 Canyon, MW17 Lubbock')
+  await assertRejects(() => activeMemberships({ site: '40' }, client), Error, 'MW01, MW05, MW17')
 })
 
 Deno.test('one system down: the other still answers, marked partial', async () => {

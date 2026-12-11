@@ -5,23 +5,33 @@
 // join in FlexWash, so one site can have active members in both, and they are
 // different people: a site's count is the two added together.
 //
-// SiteWatch (DRB): there is no current-member list this app reads, so a plan counts
-// as active when it was billed in the last monthly cycle: sold (ARM Plans Sold) or
-// recharged (ARM Plans Recharged), not voided, from the same date last month through
-// yesterday. A monthly plan bills once in that window, so each paid-up plan counts
-// once, and one whose card has declined since its last bill drops out. A member who
-// changed plans in the window is billed twice and counts twice. Bills that land on a
-// SiteWatch site that isn't a store (HQ) are kept apart, so the company total is whole.
+// SiteWatch (DRB): every membership event writes a SALEPASSES row carrying the pass's
+// state after it: STATUS, EXPIRES (paid through), PLANTYPE and FIRSTSALESITE (the
+// home site, where its recharges bill). A pass is active when its latest row has
+// EXPIRES today or later and isn't an end. Status codes, matched against the sale
+// line each row comes with and V_ARM_CUSTOMER_STATS (checked 2026-12-11):
+//   0 wash redeemed, 1 sold, 3 recharged, 2/30 plan change (new plan in / old plan out),
+//   7 cancelling (paid through EXPIRES, won't renew), 21 expired, 27 discontinued,
+//   29 terminated, 110 card expiring, 120/140 card declined.
+// One pass per customer (each vehicle is its own SiteWatch customer), so a customer
+// is a membership. Every paid-up pass has a row in the last two months (none older
+// were found), so only that span is read. SiteWatch's database is SQL dialect 1 on
+// Firebird 2.5 (no window functions, no DATE type), so each customer's latest row is
+// found with MAX over one fixed-width text key.
 // FlexWash: its own count of memberships in active status (frozen ones are apart).
 //
 // Everything here is pure, so counts_test.ts can check it without either system.
 
-// SiteWatch report-category branches (ITEMRPTCATEGORY.BRANCH); the same ones Recharge
-// Timing and the MSA Sale Audit read.
-export const BRANCH = { sold: '001004005', recharged: '001004006', terminated: '001004008' } as const
-
 // deno-lint-ignore no-explicit-any
 type Any = any
+
+export const STATUS = {
+  ended: ['0021', '0027', '0029'], // expired, discontinued, terminated
+  cancelling: '0007',
+  declined: ['0120', '0140'],
+} as const
+const LOOKBACK_DAYS = 62
+const PAST_DUE_DAYS = 31
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -34,43 +44,45 @@ export function addDays(day: string, n: number): string {
   return new Date(Date.parse(day + 'T00:00:00Z') + n * 86400_000).toISOString().slice(0, 10)
 }
 
-// The same date one month earlier, held to the end of a shorter month (Mar 31 -> Feb 28).
-export function monthBefore(day: string): string {
-  const [y, m, d] = day.split('-').map(Number)
-  const py = m === 1 ? y - 1 : y
-  const pm = m === 1 ? 12 : m - 1
-  const last = new Date(Date.UTC(py, pm, 0)).getUTCDate()
-  return `${py}-${pad(pm)}-${pad(Math.min(d, last))}`
-}
-
-// The cycle: from the same date last month through yesterday. `before` is today,
-// the first day not counted (today's billing isn't finished).
-export function billingWindow(today: string): { start: string; end: string; before: string } {
-  return { start: monthBefore(today), end: addDays(today, -1), before: today }
-}
-
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 
-// Three grouped queries, all well under SiteWatch's 1000-row cap. Lines are read the
-// way Recharge Timing reads them (its count matches DRB's General Sales Report).
-// The query endpoint refuses any text containing "SET", so none of this may.
-export function countsSql(start: string, before: string): { lines: string; members: string; plans: string } {
-  if (!isDay(start) || !isDay(before)) throw new Error('Bad billing window.')
-  const from =
-    'FROM SALEITEMS si ' +
-    'JOIN SALE s ON s.SITE=si.SITE AND s.OBJID=si.SALEID ' +
-    'JOIN ITEM it ON it.OBJID=si.ITEM ' +
-    'JOIN ITEMRPTCATEGORY rc ON rc.OBJID=it.REPORTCATEGORY '
-  const when = `s.LOGDATE>='${start}' AND s.LOGDATE<'${before}' AND si.FLAGS>=0`
-  const billed = `rc.BRANCH IN ('${BRANCH.sold}','${BRANCH.recharged}')`
+// Each customer's latest SALEPASSES row as one text key, newest sorting highest:
+//   1-24 sale time | 25-36 sale id | 37-46 row seq | 47-56 EXPIRES | 57-60 STATUS
+//   | 61-72 home site | 73-84 plan type
+const KEY =
+  "MAX(CAST(s.CREATED AS CHAR(24)) || LPAD(CAST(sp.SALEID AS VARCHAR(12)), 12, '0') || " +
+  "LPAD(CAST(COALESCE(sp.SEQ, 0) AS VARCHAR(10)), 10, '0') || " +
+  "COALESCE(SUBSTRING(CAST(sp.EXPIRES AS CHAR(24)) FROM 1 FOR 10), '1900-01-01') || " +
+  "LPAD(CAST(COALESCE(sp.STATUS, 0) AS VARCHAR(4)), 4, '0') || " +
+  "LPAD(CAST(COALESCE(sp.FIRSTSALESITE, sp.SITE) AS VARCHAR(12)), 12, '0') || " +
+  "LPAD(CAST(COALESCE(sp.PLANTYPE, 0) AS VARCHAR(12)), 12, '0'))"
+const EXP = 'SUBSTRING(x.K FROM 47 FOR 10)'
+const ST = 'SUBSTRING(x.K FROM 57 FOR 4)'
+const HOME = 'CAST(SUBSTRING(x.K FROM 61 FOR 12) AS INTEGER)'
+const PT = 'CAST(SUBSTRING(x.K FROM 73 FOR 12) AS INTEGER)'
+const list = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(', ')
+
+// Two grouped queries (by home site, and by home site and plan for active passes),
+// each well under SiteWatch's 1000-row cap, plus the plan names. The query endpoint
+// refuses any text containing "SET", and PLAN is a reserved word, so neither appears.
+export function countsSql(today: string): { sites: string; plans: string; planNames: string } {
+  if (!isDay(today)) throw new Error('Bad date.')
+  const since = addDays(today, -LOOKBACK_DAYS)
+  const pastDue = addDays(today, -PAST_DUE_DAYS)
+  const latest =
+    `(SELECT sp.CUSTOMER, ${KEY} AS K FROM SALEPASSES sp JOIN SALE s ON s.SITE = sp.SITE AND s.OBJID = sp.SALEID ` +
+    `WHERE s.LOGDATE >= '${since}' GROUP BY sp.CUSTOMER) x`
+  const active = `${EXP} >= '${today}' AND ${ST} NOT IN (${list(STATUS.ended)})`
   return {
-    lines:
-      `SELECT s.SITE, rc.BRANCH, COUNT(*) ${from}` +
-      `WHERE ${when} AND rc.BRANCH IN ('${BRANCH.sold}','${BRANCH.recharged}','${BRANCH.terminated}') GROUP BY 1, 2`,
-    members:
-      `SELECT s.SITE, COUNT(DISTINCT cc.CUSTOMER) ${from}` +
-      `JOIN CUSTOMERCODE cc ON cc.OBJID=s.CUSTOMERCODE WHERE ${when} AND ${billed} GROUP BY 1`,
-    plans: `SELECT s.SITE, TRIM(it.NAME), rc.BRANCH, COUNT(*) ${from}WHERE ${when} AND ${billed} GROUP BY 1, 2, 3`,
+    sites:
+      `SELECT ${HOME} AS HOME, ` +
+      `SUM(CASE WHEN ${active} THEN 1 ELSE 0 END) AS ACTIVE, ` +
+      `SUM(CASE WHEN ${EXP} >= '${today}' AND ${ST} = '${STATUS.cancelling}' THEN 1 ELSE 0 END) AS CANCELLING, ` +
+      `SUM(CASE WHEN ${EXP} >= '${today}' AND ${ST} IN (${list(STATUS.declined)}) THEN 1 ELSE 0 END) AS DECLINED, ` +
+      `SUM(CASE WHEN ${EXP} < '${today}' AND ${ST} IN (${list(STATUS.declined)}) THEN 1 ELSE 0 END) AS PASTDUE ` +
+      `FROM ${latest} WHERE ${EXP} >= '${pastDue}' GROUP BY 1`,
+    plans: `SELECT ${HOME} AS HOME, ${PT} AS PT, COUNT(*) AS N FROM ${latest} WHERE ${active} GROUP BY 1, 2`,
+    planNames: 'SELECT p.OBJID, TRIM(p.NAME) FROM PLANTYPE p',
   }
 }
 
@@ -91,65 +103,48 @@ export function parseSiteList(rows: Any[][]): Map<number, SwSite> {
   return m
 }
 
-export type DrbPlan = { plan: string; sold: number; recharged: number }
+export type DrbPlan = { plan: string; active: number }
 export type DrbSite = {
   site_id: number
   store: number | null
   name: string
-  active_memberships: number // sold + recharged in the window
-  members: number // different customers billed
-  sold: number
-  recharged: number
-  terminated: number
+  active: number // paid up today and not ended (cancelling and declined-today included)
+  cancelling: number // cancelled, paid through their expiry, won't renew
+  declined_today: number // paid through today, card declined on the renewal
+  past_due: number // expired in the last month while the card keeps declining; not active
   plans: DrbPlan[]
 }
 
 const num = (v: unknown) => Math.trunc(Number(v) || 0)
 
-// One row per SiteWatch site that billed or ended a plan in the window.
-export function drbBySite(siteMap: Map<number, SwSite>, lineRows: Any[][], memberRows: Any[][], planRows: Any[][] | null): DrbSite[] {
+// One row per SiteWatch home site with an active or past-due pass.
+export function drbBySite(siteMap: Map<number, SwSite>, siteRows: Any[][], planRows: Any[][] | null, planNameRows: Any[][] | null): DrbSite[] {
+  const names = new Map<number, string>()
+  for (const r of planNameRows ?? []) names.set(num(r?.[0]), String(r?.[1] ?? '').trim())
   const out = new Map<number, DrbSite>()
-  const at = (id: number): DrbSite => {
-    let s = out.get(id)
-    if (!s) {
-      const info = siteMap.get(id)
-      s = { site_id: id, store: info?.store ?? null, name: info?.name ?? `SiteWatch site ${id}`, active_memberships: 0, members: 0, sold: 0, recharged: 0, terminated: 0, plans: [] }
-      out.set(id, s)
-    }
-    return s
-  }
-  for (const r of lineRows ?? []) {
+  for (const r of siteRows ?? []) {
     const id = num(r?.[0])
     if (!id) continue
-    const branch = String(r?.[1] ?? '').trim()
-    const n = num(r?.[2])
-    const s = at(id)
-    if (branch === BRANCH.sold) s.sold += n
-    else if (branch === BRANCH.recharged) s.recharged += n
-    else if (branch === BRANCH.terminated) s.terminated += n
+    const info = siteMap.get(id)
+    out.set(id, {
+      site_id: id,
+      store: info?.store ?? null,
+      name: info?.name ?? `SiteWatch site ${id}`,
+      active: num(r?.[1]),
+      cancelling: num(r?.[2]),
+      declined_today: num(r?.[3]),
+      past_due: num(r?.[4]),
+      plans: [],
+    })
   }
-  for (const r of memberRows ?? []) {
-    const id = num(r?.[0])
-    if (id) at(id).members = num(r?.[1])
-  }
-  const plans = new Map<number, Map<string, DrbPlan>>()
   for (const r of planRows ?? []) {
-    const id = num(r?.[0])
-    const plan = String(r?.[1] ?? '').trim() || 'Unnamed plan'
-    const branch = String(r?.[2] ?? '').trim()
-    if (!id) continue
-    const byName = plans.get(id) ?? new Map<string, DrbPlan>()
-    plans.set(id, byName)
-    const p = byName.get(plan) ?? { plan, sold: 0, recharged: 0 }
-    byName.set(plan, p)
-    if (branch === BRANCH.sold) p.sold += num(r?.[3])
-    else if (branch === BRANCH.recharged) p.recharged += num(r?.[3])
+    const s = out.get(num(r?.[0]))
+    if (!s) continue
+    const pt = num(r?.[1])
+    s.plans.push({ plan: names.get(pt) || `Plan ${pt}`, active: num(r?.[2]) })
   }
-  for (const s of out.values()) {
-    s.active_memberships = s.sold + s.recharged
-    s.plans = [...(plans.get(s.site_id)?.values() ?? [])].sort((a, b) => b.sold + b.recharged - (a.sold + a.recharged))
-  }
-  return [...out.values()].filter((s) => s.active_memberships > 0 || s.terminated > 0)
+  for (const s of out.values()) s.plans.sort((a, b) => b.active - a.active)
+  return [...out.values()].filter((s) => s.active > 0 || s.past_due > 0)
 }
 
 export type FlexCount = { active: number; month_ago: number | null }
@@ -157,11 +152,11 @@ export type FlexCount = { active: number; month_ago: number | null }
 // FlexWash get-active-memberships-by-car-wash: one row per car wash asked for, in the
 // order asked, with start.count and end.count (end = the day after the range, today).
 export function flexByCarWash(resp: Any, asked: string[]): Map<string, FlexCount> {
-  const list: Any[] = Array.isArray(resp)
+  const rows: Any[] = Array.isArray(resp)
     ? resp
     : (Object.values(resp ?? {}).find((v) => Array.isArray(v)) as Any[] | undefined) ?? []
   const m = new Map<string, FlexCount>()
-  list.forEach((row, i) => {
+  rows.forEach((row, i) => {
     const id = String(row?.carWashId ?? row?.carWash?.id ?? asked[i] ?? '').trim()
     if (!id) return
     const end = row?.end?.count ?? row?.endCount ?? row?.count
@@ -211,12 +206,11 @@ export function mergeCounts(p: {
     // Two SiteWatch ids for one store (an old and a new install) add together.
     s.drb = s.drb
       ? {
-        active_memberships: s.drb.active_memberships + rest.active_memberships,
-        members: s.drb.members + rest.members,
-        sold: s.drb.sold + rest.sold,
-        recharged: s.drb.recharged + rest.recharged,
-        terminated: s.drb.terminated + rest.terminated,
-        plans: [...s.drb.plans, ...rest.plans],
+        active: s.drb.active + rest.active,
+        cancelling: s.drb.cancelling + rest.cancelling,
+        declined_today: s.drb.declined_today + rest.declined_today,
+        past_due: s.drb.past_due + rest.past_due,
+        plans: [...s.drb.plans, ...rest.plans].sort((a, b) => b.active - a.active),
       }
       : rest
   }
@@ -230,14 +224,13 @@ export function mergeCounts(p: {
   let drb = 0
   let flex = 0
   for (const s of sites.values()) {
-    s.total_active = (s.drb?.active_memberships ?? 0) + (s.flexwash?.active ?? 0)
-    drb += s.drb?.active_memberships ?? 0
+    s.total_active = (s.drb?.active ?? 0) + (s.flexwash?.active ?? 0)
+    drb += s.drb?.active ?? 0
     flex += s.flexwash?.active ?? 0
   }
-  for (const o of other) drb += o.active_memberships
-  const list = [...sites.values()].sort((a, b) => a.site_number - b.site_number)
+  for (const o of other) drb += o.active
   return {
-    sites: list,
+    sites: [...sites.values()].sort((a, b) => a.site_number - b.site_number),
     other_drb: other,
     totals: {
       drb: p.drb ? drb : null,

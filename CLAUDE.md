@@ -80,9 +80,10 @@ but not what RLS allows. See **Access control** below.
   memberships per site and in total from SiteWatch and FlexWash added together (converted
   sites still bill their older members in SiteWatch), through `member-lookup`'s
   `active_counts` mode with the person's own login (a manager gets their own sites).
-  SiteWatch has no live member list here, so its count is plans billed (sold + recharged,
-  not voided) from the same date last month through yesterday; FlexWash's is its own
-  active count. Rules and tests: `member-lookup/counts.ts`, `counts_test.ts`.
+  SiteWatch: each customer's latest SALEPASSES row (status, paid-through date, home site,
+  plan), active when paid through today or later and not expired / discontinued /
+  terminated; the status codes are written out in counts.ts. FlexWash: its own active
+  count. Rules and tests: `member-lookup/counts.ts`, `counts_test.ts`.
   Labor planning: `staffing_plan` (`ask-operator/staffing.ts`) gives the labor plan from
   Kelly Spiller's handoff (docs/labor-planning, read NOTES.md first): forecast cars by hour,
   people required per 30 minutes, hours to allot, schedule checks and iSolved actuals, from

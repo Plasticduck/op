@@ -20,7 +20,7 @@
 //          MW_DASHBOARD_URL (optional).
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { billingWindow, centralToday, countsSql, drbBySite, flexByCarWash, mergeCounts, parseSiteList } from './counts.ts'
+import { addDays, centralToday, countsSql, drbBySite, flexByCarWash, mergeCounts, parseSiteList } from './counts.ts'
 
 const FLEX_BASE = 'https://api.flexwash.com'
 const PROVIDER = 'flexwash'
@@ -363,7 +363,6 @@ async function activeCounts(
   cfg: { flexId?: string; flexSecret?: string; drbPassword?: string; drbBase: string },
 ): Promise<Any> {
   const today = centralToday()
-  const win = billingWindow(today)
   const [{ data: locs }, { data: fsites }] = await Promise.all([
     svc.from('locations').select('id, name').eq('account_id', MW_ACCOUNT).eq('archived', false),
     svc.from('flexwash_sites').select('site_number, car_wash_id').eq('account_id', MW_ACCOUNT).eq('active', true).order('site_number'),
@@ -384,16 +383,16 @@ async function activeCounts(
   const drbP = (async () => {
     if (!cfg.drbPassword) throw new Error('SiteWatch is not configured.')
     const cookie = await drbLogin(cfg.drbBase, cfg.drbPassword)
-    const q = countsSql(win.start, win.before)
-    const [sites, lines, members, plans] = await Promise.all([
+    const q = countsSql(today)
+    const [sites, counts, plans, names] = await Promise.all([
       runSql(cfg.drbBase, cookie, 'SELECT sl.ID, TRIM(sl.SITENAME) FROM SITELIST sl'),
-      runSql(cfg.drbBase, cookie, q.lines),
-      runSql(cfg.drbBase, cookie, q.members),
+      runSql(cfg.drbBase, cookie, q.sites),
       // The plan mix is extra: without it the counts still stand.
       runSql(cfg.drbBase, cookie, q.plans).catch(() => null),
+      runSql(cfg.drbBase, cookie, q.planNames).catch(() => null),
     ])
     const plansCut = !plans || !!plans.truncated || (plans.row_count ?? 0) >= 1000
-    return { rows: drbBySite(parseSiteList(sites.rows), lines.rows, members.rows, plansCut ? null : plans!.rows), plansCut }
+    return { rows: drbBySite(parseSiteList(sites.rows), counts.rows, plansCut ? null : plans!.rows, names?.rows ?? null), plansCut }
   })()
 
   const flexP = (async () => {
@@ -412,8 +411,9 @@ async function activeCounts(
       if (!r.ok) throw new Error(`FlexWash ${r.status}: ${String((data as Any)?.message ?? (data as Any)?.error ?? '').slice(0, 200)}`)
       return data
     }
-    // end = the day after the range, so the range ending yesterday gives today's count.
-    const range = { start: win.start, end: win.end }
+    // end = the day after the range, so the range ending yesterday gives today's count;
+    // start gives the count 30 days ago.
+    const range = { start: addDays(today, -30), end: addDays(today, -1) }
     const [by, across, frozen] = await Promise.all([
       call('/external/memberships/get-active-memberships-by-car-wash', { carWashIds: ids, dateRange: range }),
       call('/external/memberships/get-active-memberships-across', { carWashIds: ids, dateRange: range }).catch(() => null),
@@ -437,7 +437,6 @@ async function activeCounts(
   return {
     ok: true,
     as_of: today,
-    drb_window: { start: win.start, end: win.end },
     ...merged,
     flexwash_frozen: f?.frozen?.count ?? null,
     flexwash_by_package: f?.across?.end?.byPackageTemplate ?? null,
