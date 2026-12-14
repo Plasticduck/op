@@ -8,6 +8,7 @@ import { utilityReports, type ReadReport, type UtilityReport } from '@/lib/queri
 import { fpa, type FpaSite } from '@/lib/queries/fpa'
 import { downloadCsv } from '@/lib/csv'
 import { EstimateVsFpa, ReportVsFpa } from './FpaChecks'
+import { FlaggedTable, type FlaggedLine } from './FlaggedTable'
 import { money, monthName, utilityName } from './format'
 
 // Finance > Utility Accruals. The monthly QuickBooks report arrives by email; this shows its
@@ -95,30 +96,31 @@ export default function UtilityAccrualsPage() {
     // The newest report for the month, if it was sent more than once, else the FP&A's.
     const report = parsed.find((p) => p.month === pick) ?? model.months.find((m) => m.month === pick)
     if (!report) return null
-    const { rows, months: before } = suggestAccruals(report, [...parsed, ...model.months])
-    const flagged = rows.flatMap((r) => {
+    const { rows, months: before } = suggestAccruals(report, [...parsed, ...model.months], (l, m) => closedNote(model.sites, l, m) !== null)
+    const lines = rows.flatMap((r): FlaggedLine[] => {
       const closed = closedNote(model.sites, r.location, report.month)
-      return r.cells.filter((c) => c.flagged).map((c) => {
+      return r.cells.filter((c) => c.flagged || c.low).map((c) => {
         const billed = billedMonths(model.months, report.month, r.location, c.gl)
         const notes = [
+          ...(closed && c.usual === 0 ? ['No pumping while closed'] : []),
           ...(c.over > 0 ? [`Less ${money(c.over)} that ${monthName(monthBefore(report.month), true)} ran over`] : []),
           ...(billed !== null && billed < 10 ? [`Billed in ${billed} of the last 12 months`] : []),
         ]
-        return { location: r.location, closed, notes, ...c }
+        return { ...c, location: r.location, closed, notes }
       })
     })
     // Months that came from the model rather than a report.
     const filled = new Set(before.filter((m) => !parsed.some((p) => p.months.includes(m))))
-    return { report, months, emailed, rows, before, filled, flagged, fromFpa: !emailed.has(report.month) }
+    return { report, months, emailed, rows, before, filled, flagged: lines.filter((l) => l.flagged), low: lines.filter((l) => l.low), fromFpa: !emailed.has(report.month) }
   }, [reports, model, month, loading])
 
   const exportCsv = () => {
     if (!view) return
     downloadCsv(`utility-accruals-${view.report.month}.csv`, [
-      ['Month', 'Location', 'Account', 'Utility', 'Booked', ...view.before.map((m) => monthName(m, true)), 'Usual month', 'Accrual', 'Notes'],
-      ...view.flagged.map((f) => [
-        view.report.month, f.location, f.gl, utilityName(f.gl), f.booked,
-        ...view.before.map((m) => f.before.find((b) => b.month === m)?.amount ?? ''), f.usual ?? '', f.accrue ?? '', [f.closed, ...f.notes].filter(Boolean).join('. '),
+      ['Month', 'Location', 'Account', 'Utility', 'Flag', 'Booked', ...view.before.map((m) => monthName(m, true)), 'Usual month', 'Accrual', 'Short by', 'Notes'],
+      ...[...view.flagged, ...view.low].map((f) => [
+        view.report.month, f.location, f.gl, utilityName(f.gl), f.low ? 'Low' : f.booked < 0 ? 'Negative' : 'Zero', f.booked,
+        ...view.before.map((m) => f.before.find((b) => b.month === m)?.amount ?? ''), f.usual ?? '', f.accrue ?? '', f.low ? f.short : '', [f.closed, ...f.notes].filter(Boolean).join('. '),
       ]),
     ])
   }
@@ -184,66 +186,42 @@ export default function UtilityAccrualsPage() {
                 <h2 className="text-sm font-semibold text-ink">To accrue for {monthName(view.report.month)}</h2>
                 <p className="text-xs text-ink-muted">Zero or negative, where there has been a bill in the months before.</p>
               </div>
-              {view.flagged.length > 0 && <Button size="sm" variant="secondary" onClick={exportCsv}><Download className="size-4" /> CSV</Button>}
+              {view.flagged.length + view.low.length > 0 && <Button size="sm" variant="secondary" onClick={exportCsv}><Download className="size-4" /> CSV</Button>}
             </div>
             {view.flagged.length === 0 ? (
               <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-ink-muted"><CheckCircle2 className="size-4 text-ok" /> Every utility with a bill in earlier months has one this month.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[940px] text-sm">
-                  <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Location</th>
-                      <th className="px-3 py-2.5 font-medium">Utility</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">{monthName(view.report.month, true)}</th>
-                      {view.before.map((m) => (
-                        <th key={m} className="whitespace-nowrap px-3 py-2.5 text-right font-medium">
-                          {monthName(m, true)}
-                          {view.filled.has(m) && !view.fromFpa && <span className="block text-[10px] font-normal normal-case tracking-normal text-ink-subtle">from FP&amp;A</span>}
-                        </th>
-                      ))}
-                      <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Usual month</th>
-                      <th className="px-4 py-2.5 text-right font-medium">Accrue</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {view.flagged.map((f) => (
-                      <tr key={f.location + f.gl} className="border-t border-border">
-                        <td className="px-4 py-2 font-medium text-ink">
-                          {f.location}
-                          {f.closed && <span className="block text-xs font-normal text-warn">{f.closed}</span>}
-                        </td>
-                        <td className="px-3 py-2 text-ink-muted">
-                          {utilityName(f.gl)}
-                          {f.notes.map((n) => <span key={n} className="block text-xs text-ink-subtle">{n}</span>)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-medium tabular-nums text-danger">{money(f.booked)}</td>
-                        {view.before.map((m) => {
-                          const b = f.before.find((x) => x.month === m)
-                          return <td key={m} className="px-3 py-2 text-right tabular-nums text-ink-subtle">{b ? money(b.amount) : ''}</td>
-                        })}
-                        <td className="px-3 py-2 text-right tabular-nums text-ink-muted">{f.usual === null ? '' : money(f.usual)}</td>
-                        <td className="px-4 py-2 text-right font-semibold tabular-nums text-ink">{f.accrue === null ? <span className="whitespace-nowrap text-xs font-medium text-warn">No estimate</span> : money(f.accrue)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-border bg-content font-semibold text-ink">
-                      <td className="px-4 py-2.5" colSpan={4 + view.before.length}>Total</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{money(view.flagged.reduce((a, f) => a + (f.accrue ?? 0), 0))}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <FlaggedTable
+                lines={view.flagged} month={view.report.month} before={view.before} fromFpa={view.fromFpa ? new Set() : view.filled}
+                last={{ title: 'Accrue', value: (l) => l.accrue }} tone="text-danger" total
+              />
             )}
           </section>
           <p className="mt-2 text-xs text-ink-subtle">
             A usual month is the middle of the last three months, so one odd month doesn't throw it off. The accrual brings this month up to that: a negative is treated as last month's accrual reversed with no bill yet, so it takes the usual month plus the amount reversed, less whatever last month ran over.
           </p>
 
+          {view.low.length > 0 && (
+            <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card">
+              <div className="border-b border-border px-4 py-3">
+                <h2 className="text-sm font-semibold text-ink">Unusually low in {monthName(view.report.month)}</h2>
+                <p className="text-xs text-ink-muted">
+                  Under two thirds of the usual month and of the same month last year, and at least 100 short. Not in the accrual total: in past months most low bills stayed low the month after, so check for a missing bill first.
+                </p>
+              </div>
+              <FlaggedTable
+                lines={view.low} month={view.report.month} before={view.before} fromFpa={view.fromFpa ? new Set() : view.filled}
+                last={{ title: 'Short by', value: (l) => l.short }} tone="text-warn"
+              />
+            </section>
+          )}
+
           {/* Everything on the report */}
           <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card">
-            <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-ink">Utilities by location, {monthName(view.report.month)}</h2>
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-semibold text-ink">Utilities by location, {monthName(view.report.month)}</h2>
+              <p className="text-xs text-ink-muted">Red is zero or negative. Yellow is unusually low.</p>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
                 <thead className="bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
@@ -258,7 +236,7 @@ export default function UtilityAccrualsPage() {
                     <tr key={r.location} className="border-t border-border">
                       <td className="whitespace-nowrap px-4 py-2 font-medium text-ink">{r.location}</td>
                       {r.cells.map((c) => (
-                        <td key={c.gl} className={`px-3 py-2 text-right tabular-nums ${c.flagged ? 'bg-danger-soft font-medium text-danger' : c.booked === 0 ? 'text-ink-subtle' : 'text-ink-muted'}`}>{money(c.booked)}</td>
+                        <td key={c.gl} className={`px-3 py-2 text-right tabular-nums ${c.flagged ? 'bg-danger-soft font-medium text-danger' : c.low ? 'bg-warn-soft font-medium text-warn' : c.booked === 0 ? 'text-ink-subtle' : 'text-ink-muted'}`}>{money(c.booked)}</td>
                       ))}
                       <td className="px-4 py-2 text-right font-medium tabular-nums text-ink">{money(r.booked)}</td>
                     </tr>

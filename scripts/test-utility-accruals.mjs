@@ -43,4 +43,16 @@ const t12=testEstimate(model);assert.equal(t12.months.length,10);const ph=t12.by
 const neg=(now,a,b,c)=>{const x=two(one(now,a),'Nov 26','Oct 26');return suggestAccruals(x,[x,two(one(b,c),'Sep 26','Aug 26')]).rows[0].cells[2]}
 assert.deepEqual([neg(-200,200,200,200).accrue,neg(-200,200,200,200).over],[400,0]);assert.deepEqual([neg(-300,1000,200,200).accrue,neg(-300,1000,200,200).over],[0,800]);assert.equal(neg(-300,250,200,200).accrue,450);assert.equal(neg(0,1000,200,200).accrue,200)
 assert(Object.is(suggestAccruals(fpaMonths([{month:'2026-10-01',qb_class:'01 - First St',gl:'70090',amount:-0.001}])[0],[]).rows[0].cells[5].booked,-0)===false)
+// Low: far under the usual and last year, by enough to matter, and kept out of the accrual
+const lo=(now,hist,ly)=>{const rs=[];hist.forEach((a,i)=>rs.push({month:`2026-${String(9-i).padStart(2,'0')}-01`,qb_class:'01 - First St',gl:'70088',amount:a}));if(ly!=null)rs.push({month:'2025-10-01',qb_class:'01 - First St',gl:'70088',amount:ly});rs.push({month:'2026-10-01',qb_class:'01 - First St',gl:'70088',amount:now});const m=fpaMonths(rs);return suggestAccruals(m[0],m).rows[0].cells[3]}
+const L1=lo(400,[1000,1000,1000]);assert.deepEqual([L1.low,L1.short,L1.flagged,L1.accrue],[true,600,false,null])
+assert.equal(lo(700,[1000,1000,1000]).low,false);assert.equal(lo(20,[100,100,100]).low,false) // close enough; too small to matter
+assert.equal(lo(400,[1000,1000,1000],450).low,false);assert.equal(lo(400,[1000,1000,1000],950).low,true) // seasonal; not
+assert.equal(lo(400,[1600,1000,1000]).low,false);assert.deepEqual([lo(400,[1200,1000,1000]).short,lo(400,[1200,1000,1000]).over],[400,200]) // last month ran over
+assert.equal(lo(0,[1000,1000,1000]).low,false)
+// Closed wash: no pumping is due, so a negative accrues nothing and a zero isn't missing. Other utilities still count.
+const shutFrom=m=>(l,x)=>x>=m;const cl=(now,a,f)=>{const x=two(one(now,a),'Nov 26','Oct 26');return suggestAccruals(x,[x,two(one(200,200),'Sep 26','Aug 26')],f).rows[0].cells[2]}
+assert.deepEqual([cl(-200,200,shutFrom('2026-07')).flagged,cl(-200,200,shutFrom('2026-07')).accrue],[true,0]);assert.equal(cl(0,200,shutFrom('2026-07')).flagged,false);assert.equal(cl(-200,200,()=>false).accrue,400)
+// Reopened: the shut months aren't a usual month
+assert.equal(cl(0,200,(l,m)=>m<'2026-11').accrue,null)
 console.log('all checks passed')

@@ -226,6 +226,8 @@ src/
                             negative, less what last month ran over). The FP&A model's closed months fill in history no report has,
                             can be picked as a month, and are what the report and the estimate are tested against (FpaChecks.tsx);
                             fpa_readers RLS applies, so without it the page runs on the reports alone
+                            Unusually low bills (under 2/3 of the usual and of last year, 100+ short) are listed apart and never
+                            in the accrual total. A wash the FP&A has as closed gets no pumping accrual (Kevan's calls)
     purchasing/             Finance > Purchase Request (/app/purchase-requests): drafts, approvers
                             (in order or any order, owner approval rules by amount/category), e-signed
                             by the requester then each approver, sealed PDF with a certificate of

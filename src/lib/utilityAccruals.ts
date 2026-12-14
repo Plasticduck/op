@@ -1,8 +1,8 @@
 // Finance > Utility Accruals: reads the Utilities section of the emailed QuickBooks report
 // (Profit & Loss by class, this month beside earlier ones) and suggests what to accrue.
 // Pure: the caller hands over the sheet as rows of cells. Kevan's rules (2026-12-14): only
-// the Utilities accounts, by location, flag zeros and negatives, estimate from previous
-// months. The FP&A model's closed months fill in history and are what it's tested against.
+// the Utilities accounts, by location, flag zeros, negatives and unusually low bills,
+// estimate from previous months, and no pumping at a closed wash. The FP&A model's closed months fill in history and are what it's tested against.
 
 export const UTILITIES = [
   { gl: '70085', name: 'Phone' },
@@ -102,13 +102,22 @@ export type UtilityCell = {
   booked: number
   before: { month: string; amount: number }[] // previous months, newest first
   usual: number | null // what a month normally costs, null when there's nothing to go on
-  flagged: boolean
-  over: number // on a negative: how far last month ran over the usual, already taken off the accrual
+  flagged: boolean // zero or negative
+  low: boolean // a bill, but far under the usual
+  over: number // on a negative or low line: how far last month ran over the usual, already taken off below
+  short: number // on a low line, what it would take to reach the usual
   accrue: number | null // null on a flagged line = no estimate, someone has to decide
 }
 export type UtilityRow = { location: string; cells: UtilityCell[]; booked: number; accrue: number }
 
 const LOOK_BACK = 3
+// Low means under two thirds of both the usual month and the same month last year (so a
+// spring gas bill doesn't count), by enough to matter. Over the FP&A's closed months that
+// is about 7 lines a month. Most were followed by another low bill, not a catch-up, so a low
+// line is for someone to check and isn't an accrual by itself.
+const LOW = 2 / 3
+const LOW_MIN = 100
+const PUMPING = '70087'
 
 // The middle of the last three months: one odd month (a catch-up bill, a reversal) doesn't
 // move it the way an average or "same as last month" would.
@@ -120,7 +129,10 @@ function middle(xs: number[]): number {
 
 // `report` is the month being closed. `all` is every report received, newest first: a past
 // month is read from the newest one that has it, since that's after its bills were booked.
-export function suggestAccruals(report: ParsedReport, all: ParsedReport[]): { rows: UtilityRow[]; months: string[] } {
+// `closed` says whether a wash was shut for a month.
+export function suggestAccruals(
+  report: ParsedReport, all: ParsedReport[], closed: (location: string, month: string) => boolean = () => false,
+): { rows: UtilityRow[]; months: string[] } {
   const past = new Map<string, ParsedReport>()
   for (const r of [...all, report]) for (const m of r.months) if (m < report.month && !past.has(m)) past.set(m, r)
   const months = [...past.keys()].sort().reverse().slice(0, LOOK_BACK)
@@ -138,12 +150,18 @@ export function suggestAccruals(report: ParsedReport, all: ParsedReport[]): { ro
     return ix.get(`${month}|${siteKey(location)}|${gl}`)
   }
 
+  const there = (month: string, location: string) => past.get(month)?.locations.some((l) => siteKey(l) === siteKey(location)) ?? false
+  const yearAgo = `${+report.month.slice(0, 4) - 1}${report.month.slice(4)}`
+
   const rows = report.locations.map((location): UtilityRow => {
+    const shut = closed(location, report.month)
     const cells = UTILITIES.map(({ gl }): UtilityCell => {
       const booked = read(report, report.month, location, gl) ?? 0
       const before = months.flatMap((month) => {
         // A location missing from an old report wasn't open yet, which isn't a zero.
-        if (!past.get(month)!.locations.some((l) => siteKey(l) === siteKey(location))) return []
+        if (!there(month, location)) return []
+        // Once a wash reopens, the months it was shut say nothing about a normal one.
+        if (!shut && closed(location, month)) return []
         return [{ month, amount: read(past.get(month)!, month, location, gl) ?? 0 }]
       })
       const mid = before.length ? cents(middle(before.map((b) => b.amount))) : null
@@ -154,9 +172,20 @@ export function suggestAccruals(report: ParsedReport, all: ParsedReport[]): { ro
       // the usual amount plus what was reversed to leave a normal month. Unless last month
       // ran high: then the negative is at least partly that month being corrected (both of
       // October 2026's were), and accruing the whole of it would book the cost twice.
+      // Nothing is pumped at a closed wash, so none is due, and a negative is an earlier
+      // accrual coming off. Filling it back in would book pumping that never happened.
+      if (shut && gl === PUMPING) return { gl, booked, before, usual: 0, flagged: booked < 0, low: false, over: 0, short: 0, accrue: booked < 0 ? 0 : null }
       const last = before.find((b) => b.month === monthBefore(report.month))
-      const over = booked < 0 && usual !== null && last ? Math.max(0, cents(last.amount - usual)) : 0
-      return { gl, booked, before, usual, flagged, over, accrue: flagged && usual !== null ? Math.max(0, cents(usual - booked - over)) : null }
+      const ran = usual !== null && last ? Math.max(0, cents(last.amount - usual)) : 0
+      const short = usual !== null ? cents(usual - booked - ran) : 0
+      const lastYear = there(yearAgo, location) ? read(past.get(yearAgo)!, yearAgo, location, gl) ?? 0 : 0
+      const low = booked > 0 && usual !== null && booked < LOW * usual && short >= LOW_MIN && !(lastYear > 0 && booked >= LOW * lastYear)
+      return {
+        gl, booked, before, usual, flagged, low,
+        over: booked < 0 || low ? ran : 0,
+        short: low ? short : 0,
+        accrue: flagged && usual !== null ? Math.max(0, cents(usual - booked - (booked < 0 ? ran : 0))) : null,
+      }
     })
     return {
       location,
