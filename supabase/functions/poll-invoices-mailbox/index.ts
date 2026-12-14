@@ -6,6 +6,9 @@
 // re-imported. A message that fails is left unread to retry next run rather than
 // aborting the batch. Capped per run; the next run picks up the rest.
 //
+// The monthly utility report comes to the same mailbox. It is recognized by its subject and
+// kept for Finance > Utility Accruals instead (utility_report.ts), never filed as an invoice.
+//
 // The response lists what happened to each message (invoices filed, files
 // skipped and why), so a quiet "filed nothing" shows in net._http_response.
 // Body { replaySince: ISO time } re-reads messages received since then, read or
@@ -16,7 +19,11 @@
 //   and SUPABASE_URL (for the webhook URL).
 // Auth: service-role JWT only (called by pg_cron).
 
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import { fileUtilityReport, isUtilityReport } from './utility_report.ts'
+
 const GRAPH = 'https://graph.microsoft.com/v1.0'
+const MW_ACCOUNT = '54f3e299-1f61-4ed2-9921-3d02160b72e6'
 const MAX_PER_RUN = 25
 
 function json(body: unknown, status: number) {
@@ -84,7 +91,7 @@ Deno.serve(async (req) => {
     : 'isRead eq false and hasAttachments eq true'
   const listUrl = `${GRAPH}/users/${mb}/mailFolders/inbox/messages` +
     `?$filter=${encodeURIComponent(filter)}` +
-    `&$top=${MAX_PER_RUN}&$select=id,subject,from,internetMessageId,bodyPreview`
+    `&$top=${MAX_PER_RUN}&$select=id,subject,from,internetMessageId,bodyPreview,receivedDateTime`
   const listRes = await fetch(listUrl, { headers: gh })
   // deno-lint-ignore no-explicit-any
   const listJson: any = await listRes.json().catch(() => ({}))
@@ -95,6 +102,14 @@ Deno.serve(async (req) => {
   let failed = 0
   const errors: string[] = []
   const results: unknown[] = []
+
+  // Mark read so it is not re-imported.
+  const markRead = (id: string) =>
+    fetch(`${GRAPH}/users/${mb}/messages/${id}`, {
+      method: 'PATCH',
+      headers: { ...gh, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isRead: true }),
+    })
 
   for (const m of messages) {
     const id = m.id as string
@@ -121,6 +136,23 @@ Deno.serve(async (req) => {
 
       // deno-lint-ignore no-explicit-any
       const fromAddr = (m.from as any)?.emailAddress
+
+      if (isUtilityReport(m.subject)) {
+        // Without the files there is nothing to keep: try again next run.
+        if (!attRes.ok) throw new Error(`attachments ${attRes.status}`)
+        const svc = createClient(supaUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+        const saved = await fileUtilityReport(svc, MW_ACCOUNT, {
+          messageId: (m.internetMessageId as string) ?? id,
+          subject: (m.subject as string) ?? '',
+          receivedAt: (m.receivedDateTime as string) ?? null,
+          from: { name: fromAddr?.name ?? '', email: fromAddr?.address ?? '' },
+        }, attachments)
+        results.push({ subject: m.subject, utilityReport: saved })
+        await markRead(id)
+        filed++
+        continue
+      }
+
       const payload = {
         to: mailbox,
         from: fromAddr ? { name: fromAddr.name ?? '', email: fromAddr.address ?? '' } : '',
@@ -151,12 +183,7 @@ Deno.serve(async (req) => {
         continue // leave unread to retry
       }
 
-      // Mark read so it is not re-imported.
-      await fetch(`${GRAPH}/users/${mb}/messages/${id}`, {
-        method: 'PATCH',
-        headers: { ...gh, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isRead: true }),
-      })
+      await markRead(id)
       filed++
     } catch (e) {
       failed++

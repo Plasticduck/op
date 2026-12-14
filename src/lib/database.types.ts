@@ -16769,6 +16769,60 @@ export type Database = {
           },
         ]
       }
+      utility_reports: {
+        Row: {
+          account_id: string
+          content_type: string | null
+          created_at: string
+          file_name: string
+          file_path: string | null
+          file_size: number | null
+          id: string
+          message_id: string
+          received_at: string
+          sender_email: string
+          sender_name: string
+          subject: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          content_type?: string | null
+          created_at?: string
+          file_name?: string
+          file_path?: string | null
+          file_size?: number | null
+          id?: string
+          message_id: string
+          received_at?: string
+          sender_email?: string
+          sender_name?: string
+          subject?: string
+        }
+        Update: {
+          account_id?: string
+          content_type?: string | null
+          created_at?: string
+          file_name?: string
+          file_path?: string | null
+          file_size?: number | null
+          id?: string
+          message_id?: string
+          received_at?: string
+          sender_email?: string
+          sender_name?: string
+          subject?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "utility_reports_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_site_visits: {
         Row: {
           account_id: string
