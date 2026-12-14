@@ -10,6 +10,7 @@ import {
   BookOpenCheck,
   Boxes,
   Cctv,
+  PlugZap,
   ReceiptText,
   AlarmClockOff,
   AlertTriangle,
@@ -429,6 +430,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Mileage',
         icon: Car,
         roles: ['owner', 'regional_manager', 'executive', 'finance'],
+      },
+      {
+        to: '/app/utility-accruals',
+        label: 'Utility Accruals',
+        icon: PlugZap,
+        roles: ['owner'],
+        emails: ['kevan@washlyfe.com'], // being built: visible to Kevan only
       },
       {
         to: '/app/quickbooks',
