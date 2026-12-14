@@ -189,7 +189,11 @@ src/
                             interior, Lube Shop, house accounts, member lookup, site reviews/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
-                            per diem, mileage, event pay, capital requests
+                            per diem, mileage, event pay, capital requests.
+                            Commissions (/app/commissions): new memberships from FlexWash and SiteWatch by salesperson,
+                            payable on the first paid recharge. The page reads both systems in pieces through
+                            flex-commissions (rules + tests in its logic.ts) and adds up the pay in lib/commissions.ts;
+                            never from FlexWash line items, which are too big for one call and count declined cards
     people/                 employees, schedule (drag+drop; Staffing guide for labor planners) + public schedule portal,
                             timeclock (kiosk + geofence/face), timesheets, reviews, training
                             (+ training/academy: the native Academy, see docs/academy),

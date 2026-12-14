@@ -20,7 +20,8 @@ const PAGE = 1000
 const MAX_PAGES = 400
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function postOnce(post: FlexPoster, path: string, body: Record<string, unknown>): Promise<Any> {
+// One request, tried again when FlexWash is busy or answers with a server error.
+export async function postOnce(post: FlexPoster, path: string, body: Record<string, unknown>): Promise<Any> {
   for (let attempt = 0; ; attempt++) {
     let res: Awaited<ReturnType<FlexPoster>>
     try {

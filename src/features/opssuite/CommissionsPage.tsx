@@ -1,147 +1,188 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, RefreshCw, TriangleAlert } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Select } from '@/components/ui/Select'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
-import { flexwashSales, type FlexSite } from '@/lib/queries/flexwashSales'
-import { fetchCommissions, type CommissionReport } from '@/lib/queries/flexCommissions'
+import { addUpCommissions, COMMISSION_RATES, COMMISSION_TIERS, type CommissionSystem } from '@/lib/commissions'
+import { centralToday, loadCommissions, type CommissionData } from '@/lib/queries/commissions'
 
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const usd2 = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const isoDay = (d: Date) => d.toISOString().slice(0, 10)
-const TIERS = ['Mighty', 'Super Shine', 'Wonder'] as const
+const count = (n: number) => n.toLocaleString('en-US')
+const shortDay = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const daysBefore = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') - n * 86_400_000).toISOString().slice(0, 10)
+
+const SYSTEMS: { key: 'both' | CommissionSystem; label: string }[] = [
+  { key: 'both', label: 'FlexWash + SiteWatch' },
+  { key: 'flexwash', label: 'FlexWash only' },
+  { key: 'sitewatch', label: 'SiteWatch only' },
+]
 
 export default function CommissionsPage() {
-  const [sites, setSites] = useState<FlexSite[]>([])
   const [site, setSite] = useState('all')
-  const [start, setStart] = useState(() => isoDay(new Date(Date.now() - 45 * 86400000)))
-  const [end, setEnd] = useState(() => isoDay(new Date()))
-  const [report, setReport] = useState<CommissionReport | null>(null)
+  const [system, setSystem] = useState<'both' | CommissionSystem>('both')
+  const [start, setStart] = useState(() => daysBefore(centralToday(), 45))
+  const [end, setEnd] = useState(centralToday)
+  const [data, setData] = useState<CommissionData | null>(null)
   const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState('')
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => { void flexwashSales.sites().then(setSites).catch(() => {}) }, [])
 
   const run = useCallback(async () => {
     setLoading(true)
+    setProgress('')
     setError(null)
     try {
-      const r = await fetchCommissions(start, end, site === 'all' ? undefined : [site])
-      setReport(r)
+      setData(await loadCommissions(start, end, setProgress))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load commissions.')
     } finally {
       setLoading(false)
     }
-  }, [start, end, site])
+  }, [start, end])
 
   // Auto-run once on first mount so the page shows real numbers immediately.
   useEffect(() => {
     void run()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rates = report?.rates ?? { Mighty: 12, 'Super Shine': 10, Wonder: 3 }
-  const t = report?.totals
+  const { rows, totals: t } = useMemo(
+    () => addUpCommissions((data?.sales ?? []).filter((s) => (site === 'all' || s.site === site) && (system === 'both' || s.sys === system))),
+    [data, site, system],
+  )
+  const people = rows.filter((r) => r.name).length
+  const stale = data != null && (data.start !== start || data.end !== end)
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-      <PageHeader title="Commissions" subtitle="Membership-sale commissions from FlexWash, attributed to the salesperson, payable once the member's first recharge posts." />
+      <PageHeader title="Commissions" subtitle="Membership-sale commissions from FlexWash and SiteWatch, by salesperson, payable once the member's first recharge is paid." />
 
       <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-ink-muted">
-        <strong className="text-ink">Prototype.</strong> New membership sales are matched to the salesperson FlexWash records on the sale, and marked <span className="font-medium text-ok">payable</span> once that membership makes its first recharge (otherwise <span className="font-medium text-ink">pending</span>). Rates: Mighty Protector {usd(rates.Mighty ?? 12)}, Super Shine {usd(rates['Super Shine'] ?? 10)}, Wonder {usd(rates.Wonder ?? 3)}. Plans that don't match a tier are "Other" (no commission yet).
+        <strong className="text-ink">Prototype.</strong> Each new membership goes to the salesperson on the sale. It is <span className="font-medium text-ok">payable</span> once the member's first recharge is paid, and <span className="font-medium text-ink">pending</span> until then. A declined card is not a recharge. Rates: Mighty Protector {usd(COMMISSION_RATES.Mighty)}, Super Shine {usd(COMMISSION_RATES['Super Shine'])}, Wonder {usd(COMMISSION_RATES.Wonder)}. Every other plan, MVP included, is "Other" (no commission yet).
       </div>
 
       {/* Controls */}
       <div className="mt-5 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
+        <label className="flex w-48 flex-col gap-1 text-xs font-medium text-ink-muted">
           Site
-          <Select value={site} onChange={(e) => setSite(e.target.value)} className="h-9 w-56">
-            <option value="all">All FlexWash sites</option>
-            {sites.map((s) => <option key={s.car_wash_id} value={s.car_wash_id}>{s.name ?? `Site ${s.site_number}`}</option>)}
+          <Select value={site} onChange={(e) => setSite(e.target.value)}>
+            <option value="all">All sites</option>
+            {(data?.sites ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
           </Select>
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
-          Sold from
-          <Input type="date" value={start} max={end} onChange={(e) => setStart(e.target.value)} className="h-9 w-40" />
+        <label className="flex w-52 flex-col gap-1 text-xs font-medium text-ink-muted">
+          System
+          <Select value={system} onChange={(e) => setSystem(e.target.value as typeof system)}>
+            {SYSTEMS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </Select>
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
+        <label className="flex w-40 flex-col gap-1 text-xs font-medium text-ink-muted">
+          Sold from
+          <Input type="date" value={start} max={end} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label className="flex w-40 flex-col gap-1 text-xs font-medium text-ink-muted">
           Sold to
-          <Input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} className="h-9 w-40" />
+          <Input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
         </label>
         <Button onClick={() => void run()} disabled={loading}>
           {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Run report
         </Button>
-        {report && <span className="ml-auto self-center text-xs text-ink-subtle">{report.siteCount} site{report.siteCount === 1 ? '' : 's'} · recharges counted through {report.today}</span>}
+        {loading && data && <span className="self-center text-xs text-ink-subtle">{progress}</span>}
       </div>
 
-      {error && (
-        <div className="mt-4 flex items-start gap-2 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" /> {error}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {data?.problems.map((p) => <Alert key={p} tone="warn">{p}</Alert>)}
+
+      {loading && !data && (
+        <div className="mt-8 flex flex-col items-center gap-1 text-ink-muted">
+          <div className="flex items-center gap-2"><Loader2 className="size-5 animate-spin" /> Reading every site's membership sales and recharges. This can take up to a minute.</div>
+          {progress && <div className="text-xs text-ink-subtle">{progress}</div>}
         </div>
       )}
 
-      {loading && !report && (
-        <div className="mt-8 flex items-center justify-center gap-2 text-ink-muted">
-          <Loader2 className="size-5 animate-spin" /> Pulling FlexWash sales… this can take ~20 seconds for all sites.
-        </div>
-      )}
-
-      {report && (
+      {data && (
         <>
+          <p className="mt-4 text-xs text-ink-subtle">
+            Sold {shortDay(data.start)} to {shortDay(data.end)}. Recharges counted through {shortDay(data.through)}.
+            {stale && !loading && <span className="font-medium text-warn"> The dates above changed. Run the report to update it.</span>}
+          </p>
+
           {/* Summary */}
-          <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Memberships sold" value={String(t!.sales)} />
-            <Stat label="Payable commissions" value={usd(t!.payableAmount)} sub={`${t!.payableCount} recharged`} tone="ok" />
-            <Stat label="Pending commissions" value={usd(t!.pendingAmount)} sub={`${t!.pendingCount} awaiting 1st recharge`} />
-            <Stat label="Salespeople" value={String(report.employees.length)} />
+          <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Stat label="Memberships sold" value={count(t.sold)} sub={`${count(t.bySystem.flexwash)} FlexWash, ${count(t.bySystem.sitewatch)} SiteWatch`} />
+            <Stat label="Payable commissions" value={usd(t.payableAmount)} sub={`${count(t.payableCount)} recharged`} tone="ok" />
+            <Stat label="Pending commissions" value={usd(t.pendingAmount)} sub={`${count(t.pendingCount)} awaiting 1st recharge`} />
+            <Stat label="Salespeople" value={count(people)} />
           </div>
 
           {/* By salesperson */}
           <section className="mt-6 overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="w-full min-w-[980px] text-sm">
               <thead className="border-b border-border bg-content text-left text-xs uppercase tracking-wide text-ink-muted">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Salesperson</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Sold</th>
-                  {TIERS.map((tr) => <th key={tr} className="px-3 py-2.5 text-right font-medium">{tr}</th>)}
+                  <th className="px-3 py-2.5 text-right font-medium">FlexWash</th>
+                  <th className="px-3 py-2.5 text-right font-medium">SiteWatch</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Sold</th>
+                  {COMMISSION_TIERS.map((tier) => <th key={tier} className="px-3 py-2.5 text-right font-medium">{tier}</th>)}
                   <th className="px-4 py-2.5 text-right font-medium">Payable</th>
                   <th className="px-4 py-2.5 text-right font-medium">Pending</th>
                 </tr>
               </thead>
               <tbody>
-                {report.employees.map((e) => (
-                  <tr key={e.name} className="border-t border-border hover:bg-content">
-                    <td className="px-4 py-2 font-medium text-ink">{e.name}</td>
-                    <td className="px-4 py-2 text-right tabular-nums text-ink-muted">{e.sales}</td>
-                    {TIERS.map((tr) => <td key={tr} className="px-3 py-2 text-right tabular-nums text-ink-subtle">{e.byTier[tr]?.sold ?? 0}</td>)}
-                    <td className="px-4 py-2 text-right tabular-nums font-semibold text-ok">{usd2(e.payableAmount)} <span className="text-xs font-normal text-ink-subtle">({e.payableCount})</span></td>
-                    <td className="px-4 py-2 text-right tabular-nums text-ink-muted">{usd2(e.pendingAmount)} <span className="text-xs text-ink-subtle">({e.pendingCount})</span></td>
+                {rows.map((r) => (
+                  <tr key={r.name ?? ''} className="border-t border-border hover:bg-content">
+                    <td className={`px-4 py-2 ${r.name ? 'font-medium text-ink' : 'text-ink-muted'}`}>{r.name ?? 'No salesperson on the sale'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.bySystem.flexwash)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.bySystem.sitewatch)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-ink">{count(r.sold)}</td>
+                    {COMMISSION_TIERS.map((tier) => <td key={tier} className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.byTier[tier])}</td>)}
+                    {r.name ? (
+                      <>
+                        <td className="px-4 py-2 text-right tabular-nums font-semibold text-ok">{usd2(r.payableAmount)} <span className="text-xs font-normal text-ink-subtle">({count(r.payableCount)})</span></td>
+                        <td className="px-4 py-2 text-right tabular-nums text-ink-muted">{usd2(r.pendingAmount)} <span className="text-xs text-ink-subtle">({count(r.pendingCount)})</span></td>
+                      </>
+                    ) : (
+                      <td colSpan={2} className="px-4 py-2 text-right text-xs text-ink-subtle">No one to pay</td>
+                    )}
                   </tr>
                 ))}
-                {report.employees.length === 0 && (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-ink-muted">No membership sales in this range.</td></tr>
+                {rows.length === 0 && (
+                  <tr><td colSpan={10} className="px-4 py-8 text-center text-sm text-ink-muted">No membership sales in this range.</td></tr>
                 )}
               </tbody>
-              {report.employees.length > 0 && (
+              {rows.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-border bg-content font-semibold text-ink">
                     <td className="px-4 py-2.5">Total</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{t!.sales}</td>
-                    {TIERS.map((tr) => <td key={tr} className="px-3 py-2.5 text-right tabular-nums">{t!.byTier[tr]?.sold ?? 0}</td>)}
-                    <td className="px-4 py-2.5 text-right tabular-nums text-ok">{usd2(t!.payableAmount)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{usd2(t!.pendingAmount)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{count(t.bySystem.flexwash)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{count(t.bySystem.sitewatch)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{count(t.sold)}</td>
+                    {COMMISSION_TIERS.map((tier) => <td key={tier} className="px-3 py-2.5 text-right tabular-nums">{count(t.byTier[tier])}</td>)}
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ok">{usd2(t.payableAmount)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{usd2(t.pendingAmount)}</td>
                   </tr>
                 </tfoot>
               )}
             </table>
           </section>
 
-          <p className="mt-4 text-xs text-ink-subtle">
-            Commission is earned when the membership is sold and becomes payable the day its first recharge posts (≈ one month after the sale). "Payable" here = memberships sold in this range that have already recharged; "Pending" = sold but not yet recharged. New memberships only (reups and interior/MVP plans aren't commissioned yet). Salesperson, plan, and recharge all come from FlexWash's line-item feed.
-          </p>
+          <div className="mt-4 space-y-1.5 text-xs text-ink-subtle">
+            <p>New memberships only, with the signup paid. Members who already had a plan before in the same system are left out{data.returning > 0 && <>: {count(data.returning)} of the SiteWatch sales in this range, all sites</>}.</p>
+            <p>The FlexWash salesperson is the employee on the order. The SiteWatch salesperson is the one picked under Commission Tracking on the sale, or the Wash Sales login when none was picked. A person with the same name in both systems is one row.</p>
+            <p>SiteWatch tags its $10 first month deals at the Wonder rate, whichever plan was sold, so they pay {usd(COMMISSION_RATES.Wonder)}. Memberships bought on the SiteWatch website have no salesperson and aren't listed.</p>
+          </div>
         </>
       )}
+    </div>
+  )
+}
+
+function Alert({ tone, children }: { tone: 'danger' | 'warn'; children: string }) {
+  return (
+    <div className={`mt-4 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${tone === 'danger' ? 'border-danger/40 bg-danger-soft text-danger' : 'border-warn/40 bg-warn-soft text-ink'}`}>
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" /> {children}
     </div>
   )
 }
