@@ -220,6 +220,10 @@ src/
     utilityaccruals/        Finance > Utility Accruals (/app/utility-accruals, kevan only while it's built): the monthly report
                             emailed to the invoice inbox. poll-invoices-mailbox tells it apart by subject
                             (utility_report.ts) and keeps it in utility_reports + the private utility-reports bucket (0285)
+                            The page reads the Excel file in the browser (lib/utilityAccruals.ts, pure; check it with
+                            node --experimental-strip-types scripts/test-utility-accruals.mjs): accounts 70085-70091 by location,
+                            zero or negative flagged, accrual = middle of the last three months less what's booked. History comes
+                            only from the emailed reports, never the FP&A model (Kevan's call)
     purchasing/             Finance > Purchase Request (/app/purchase-requests): drafts, approvers
                             (in order or any order, owner approval rules by amount/category), e-signed
                             by the requester then each approver, sealed PDF with a certificate of
