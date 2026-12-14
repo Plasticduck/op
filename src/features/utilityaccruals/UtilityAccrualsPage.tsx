@@ -6,10 +6,10 @@ import { Select } from '@/components/ui/Select'
 import { billedMonths, fpaMonths, monthBefore, siteKey, suggestAccruals, UTILITIES, type ParsedReport } from '@/lib/utilityAccruals'
 import { utilityReports, type ReadReport, type UtilityReport } from '@/lib/queries/utilityReports'
 import { fpa, type FpaSite } from '@/lib/queries/fpa'
-import { downloadCsv } from '@/lib/csv'
+import { saveFile } from '@/lib/csv'
 import { EstimateVsFpa, ReportVsFpa } from './FpaChecks'
 import { FlaggedTable, type FlaggedLine } from './FlaggedTable'
-import { money, monthName, utilityName } from './format'
+import { money, monthName } from './format'
 
 // Finance > Utility Accruals. The monthly QuickBooks report arrives by email; this shows its
 // Utilities section by location, the bills that look missing (zero or negative), and what to
@@ -114,15 +114,19 @@ export default function UtilityAccrualsPage() {
     return { report, months, emailed, rows, before, filled, flagged: lines.filter((l) => l.flagged), low: lines.filter((l) => l.low), fromFpa: !emailed.has(report.month) }
   }, [reports, model, month, loading])
 
-  const exportCsv = () => {
+  // Every accrual on the list. A line with no estimate has no amount to book, and zero books nothing.
+  const entry = (view?.flagged ?? []).filter((f) => (f.accrue ?? 0) > 0)
+  const unpriced = (view?.flagged ?? []).filter((f) => f.accrue === null).length
+  const exportJe = async () => {
     if (!view) return
-    downloadCsv(`utility-accruals-${view.report.month}.csv`, [
-      ['Month', 'Location', 'Account', 'Utility', 'Flag', 'Booked', ...view.before.map((m) => monthName(m, true)), 'Usual month', 'Accrual', 'Short by', 'Notes'],
-      ...[...view.flagged, ...view.low].map((f) => [
-        view.report.month, f.location, f.gl, utilityName(f.gl), f.low ? 'Low' : f.booked < 0 ? 'Negative' : 'Zero', f.booked,
-        ...view.before.map((m) => f.before.find((b) => b.month === m)?.amount ?? ''), f.usual ?? '', f.accrue ?? '', f.low ? f.short : '', [f.closed, ...f.notes].filter(Boolean).join('. '),
-      ]),
-    ])
+    try {
+      const [{ CFB }, { journalFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityJournal')])
+      const file = journalFile(view.report.month, entry.map((f) => ({ gl: f.gl, location: Number(siteKey(f.location)), amount: f.accrue! })), CFB)
+      saveFile(`Utilities JE ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      setError(null)
+    } catch {
+      setError("The journal entry couldn't be created. Refresh the page and try again.")
+    }
   }
 
   return (
@@ -185,8 +189,9 @@ export default function UtilityAccrualsPage() {
               <div>
                 <h2 className="text-sm font-semibold text-ink">To accrue for {monthName(view.report.month)}</h2>
                 <p className="text-xs text-ink-muted">Zero or negative, where there has been a bill in the months before.</p>
+                {unpriced > 0 && <p className="text-xs text-warn">{unpriced === 1 ? '1 line has' : `${unpriced} lines have`} no estimate and {unpriced === 1 ? "isn't" : "aren't"} in the total or the journal entry.</p>}
               </div>
-              {view.flagged.length + view.low.length > 0 && <Button size="sm" variant="secondary" onClick={exportCsv}><Download className="size-4" /> CSV</Button>}
+              {entry.length > 0 && <Button size="sm" onClick={() => void exportJe()}><Download className="size-4" /> Export JE</Button>}
             </div>
             {view.flagged.length === 0 ? (
               <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-ink-muted"><CheckCircle2 className="size-4 text-ok" /> Every utility with a bill in earlier months has one this month.</p>
@@ -206,7 +211,7 @@ export default function UtilityAccrualsPage() {
               <div className="border-b border-border px-4 py-3">
                 <h2 className="text-sm font-semibold text-ink">Unusually low in {monthName(view.report.month)}</h2>
                 <p className="text-xs text-ink-muted">
-                  Under two thirds of the usual month and of the same month last year, and at least 100 short. Not in the accrual total: in past months most low bills stayed low the month after, so check for a missing bill first.
+                  Under two thirds of the usual month and of the same month last year, and at least 100 short. Not in the accrual total or the journal entry: in past months most low bills stayed low the month after, so check for a missing bill first.
                 </p>
               </div>
               <FlaggedTable

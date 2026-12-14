@@ -46,11 +46,14 @@ export function toCsv(rows: Cell[][]): string {
 
 // Downloads with a byte-order mark so Excel reads accents and symbols right.
 export function downloadCsv(filename: string, rows: Cell[][]) {
-  const blob = new Blob(['﻿' + toCsv(rows)], { type: 'text/csv;charset=utf-8' })
+  saveFile(filename.endsWith('.csv') ? filename : `${filename}.csv`, new Blob(['\ufeff' + toCsv(rows)], { type: 'text/csv;charset=utf-8' }))
+}
+
+export function saveFile(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`
+  a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()

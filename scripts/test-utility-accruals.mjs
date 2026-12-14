@@ -55,4 +55,12 @@ const shutFrom=m=>(l,x)=>x>=m;const cl=(now,a,f)=>{const x=two(one(now,a),'Nov 2
 assert.deepEqual([cl(-200,200,shutFrom('2026-07')).flagged,cl(-200,200,shutFrom('2026-07')).accrue],[true,0]);assert.equal(cl(0,200,shutFrom('2026-07')).flagged,false);assert.equal(cl(-200,200,()=>false).accrue,400)
 // Reopened: the shut months aren't a usual month
 assert.equal(cl(0,200,(l,m)=>m<'2026-11').accrue,null)
+// The journal entry: a debit and a credit for each accrual, totals two rows down, in a file Excel's reader opens
+const X=(await import('xlsx')).default;const {journalFile}=await import('../src/lib/utilityJournal.ts')
+const jb=X.read(journalFile('2026-11',[{gl:'70088',location:1,amount:1200.1},{gl:'70089',location:1,amount:300.2},{gl:'70091',location:'A & B',amount:50}],X.CFB),{cellFormula:true,cellNF:true}),js=jb.Sheets.JE
+const at=(...c)=>c.map(k=>js[k]?.v);assert.deepEqual(at('A1','A2','A3','D3'),['MightyWash Operations','Month End Utilities Review/Accrual','As of the month end',46356])
+assert.deepEqual(at('A9','B9','C9','D9','E9'),['GL Account','Account Name','Location','Debit','Credit'])
+assert.deepEqual(at('A10','B10','C10','D10','E10'),[70088,'Electric',1,1200.1,undefined]);assert.deepEqual(at('A11','B11','C11','D11','E11'),[undefined,'Utilities Payable',1,undefined,1200.1])
+assert.deepEqual(at('A14','B14','C14'),[70091,'Water','A & B']);assert.deepEqual([at('D18','E18'),js.D18.f,js.E18.f],[[1550.3,1550.3],'SUM(D10:D15)','SUM(E10:E15)'])
+assert.equal(X.read(journalFile('2028-02',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v,X.read(journalFile('2028-03',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v-31) // Feb 29, 2028
 console.log('all checks passed')
