@@ -13,7 +13,7 @@ export type ReadReport = { report: UtilityReport; parsed: ParsedReport | null; p
 // The numbers are read from the file each time, so a fix to the reader reaches every report.
 async function read(report: UtilityReport): Promise<ReadReport> {
   const fail = (problem: string): ReadReport => ({ report, parsed: null, problem })
-  if (!report.file_path) return fail('The email had no report file attached.')
+  if (!report.file_path) return fail(report.problem ?? "The email came without a report file that can be read. Attach the Excel file as a copy, not a OneDrive link, and send it again.")
   if (report.content_type === 'application/pdf') return fail('This one is a PDF. Send the report as Excel so the numbers can be read.')
   try {
     const { data, error } = await supabase.storage.from(BUCKET).download(report.file_path)

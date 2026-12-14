@@ -13,18 +13,23 @@ export function isUtilityReport(subject: unknown): boolean {
   return s.replace(/^((fw|fwd|re): ?)+/, '').startsWith(SUBJECT)
 }
 
-export type Attachment = { name?: string; contentType?: string; contentBytes: string }
+// As Graph lists them. A OneDrive link and an attached email have no contentBytes.
+export type Attachment = { '@odata.type'?: string; name?: string; contentType?: string; contentBytes?: string }
 const KINDS: Record<string, string> = {
   pdf: 'application/pdf',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   xls: 'application/vnd.ms-excel',
+  xlsm: 'application/vnd.ms-excel.sheet.macroenabled.12',
+  xlsb: 'application/vnd.ms-excel.sheet.binary.macroenabled.12',
   csv: 'text/csv',
 }
 
-// The report files on the email, leaving out logos and signatures.
+// The report files on the email, leaving out logos and signatures. Goes by the file type and
+// not by Graph's isInline flag, which some mail apps set on a normal attachment.
 export function reportFiles(attachments: Attachment[]): { name: string; type: string; base64: string }[] {
   const out: { name: string; type: string; base64: string }[] = []
   for (const a of attachments) {
+    if (!a.contentBytes) continue
     const name = String(a.name ?? '').trim() || 'report'
     const ext = name.toLowerCase().match(/\.([a-z]+)$/)?.[1] ?? ''
     const kind = KINDS[ext] ? ext : Object.keys(KINDS).find((k) => KINDS[k] === String(a.contentType ?? '').split(';')[0].trim().toLowerCase())
@@ -35,6 +40,17 @@ export function reportFiles(attachments: Attachment[]): { name: string; type: st
     out.push({ name: same ? `(${same + 1}) ${full}` : full, type: KINDS[kind], base64: a.contentBytes })
   }
   return out
+}
+
+// What to tell the page when nothing on the email could be kept.
+export function whyNoFile(attachments: Attachment[]): string {
+  const name = (a: Attachment) => `"${String(a.name ?? '').trim() || 'unnamed'}"`
+  const link = attachments.find((a) => /referenceAttachment/i.test(a['@odata.type'] ?? ''))
+  if (link) return `${name(link)} was sent as a OneDrive link, not a copy, so there was no file to read. In Outlook, choose "Attach as copy" and send it again.`
+  const mail = attachments.find((a) => /itemAttachment/i.test(a['@odata.type'] ?? ''))
+  if (mail) return `The report was inside another email (${name(mail)}). Attach the Excel file itself and send it again.`
+  if (!attachments.length) return 'The email had no file attached.'
+  return `The email had ${attachments.slice(0, 3).map(name).join(', ')}, which isn't an Excel file that can be read. Attach the report as Excel and send it again.`
 }
 
 export type Email = { messageId: string; subject: string; receivedAt: string | null; from: { name: string; email: string } }
@@ -57,8 +73,8 @@ export async function fileUtilityReport(svc: Any, accountId: string, email: Emai
 
   if (!files.length) {
     // Still listed, so a report that came without its file is noticed.
-    if (!done.size) {
-      const { error } = await svc.from('utility_reports').insert(base)
+    if (![...done].some(Boolean)) {
+      const { error } = await svc.from('utility_reports').upsert({ ...base, file_name: '', problem: whyNoFile(attachments) }, { onConflict: 'account_id,message_id,file_name' })
       if (error) throw new Error(error.message)
     }
     return []
@@ -79,5 +95,7 @@ export async function fileUtilityReport(svc: Any, accountId: string, email: Emai
     }
     saved.push(f.name)
   }
+  // Read again and the file is there this time: the "no file" line no longer holds.
+  if (done.has('')) await svc.from('utility_reports').delete().eq('account_id', accountId).eq('message_id', email.messageId).eq('file_name', '')
   return saved
 }

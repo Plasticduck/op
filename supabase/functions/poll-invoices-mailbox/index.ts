@@ -146,7 +146,7 @@ Deno.serve(async (req) => {
           subject: (m.subject as string) ?? '',
           receivedAt: (m.receivedDateTime as string) ?? null,
           from: { name: fromAddr?.name ?? '', email: fromAddr?.address ?? '' },
-        }, attachments)
+        }, attJson.value ?? [])
         results.push({ subject: m.subject, utilityReport: saved })
         await markRead(id)
         filed++

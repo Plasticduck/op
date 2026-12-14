@@ -16779,6 +16779,7 @@ export type Database = {
           file_size: number | null
           id: string
           message_id: string
+          problem: string | null
           received_at: string
           sender_email: string
           sender_name: string
@@ -16794,6 +16795,7 @@ export type Database = {
           file_size?: number | null
           id?: string
           message_id: string
+          problem?: string | null
           received_at?: string
           sender_email?: string
           sender_name?: string
@@ -16808,6 +16810,7 @@ export type Database = {
           file_size?: number | null
           id?: string
           message_id?: string
+          problem?: string | null
           received_at?: string
           sender_email?: string
           sender_name?: string
