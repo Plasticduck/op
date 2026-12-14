@@ -997,6 +997,88 @@ export type Database = {
           },
         ]
       }
+      accounting_regionals: {
+        Row: {
+          account_id: string
+          created_at: string
+          id: string
+          name: string
+          region: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          name: string
+          region: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          region?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_regionals_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      accounting_vendor_approvals: {
+        Row: {
+          account_id: string
+          approvers: NonNullable<Json>
+          created_at: string
+          id: string
+          notes: string
+          updated_at: string
+          updated_by: string | null
+          vendor: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          approvers?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          notes?: string
+          updated_at?: string
+          updated_by?: string | null
+          vendor: string
+        }
+        Update: {
+          account_id?: string
+          approvers?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          notes?: string
+          updated_at?: string
+          updated_by?: string | null
+          vendor?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_vendor_approvals_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "accounting_vendor_approvals_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       accounts: {
         Row: {
           account_type: string
@@ -18641,6 +18723,10 @@ export type Database = {
         }[]
       }
       auth_account_id: { Args: Record<PropertyKey, never>; Returns: string }
+      auth_can_edit_vendor_approvals: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       auth_can_see_employee: { Args: { emp: string }; Returns: boolean }
       auth_employee_id: { Args: Record<PropertyKey, never>; Returns: string }
       auth_has_location: { Args: { loc: string }; Returns: boolean }

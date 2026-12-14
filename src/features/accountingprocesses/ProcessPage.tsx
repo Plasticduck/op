@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { accountingProcesses, type Process, type ProcessBlock, type ProcessImage } from '@/lib/queries/accountingProcesses'
 import { AREAS, areaPath } from './areas'
 import { ProcessTable } from './ProcessTable'
+import { VendorApprovals } from './VendorApprovals'
 
 // One accounting process: its steps, screenshots and tables, drawn from the blocks saved
 // with it.
@@ -128,6 +129,8 @@ function Block({ block, id, first, images, onZoom }: {
     }
     case 'table':
       return <ProcessTable columns={block.columns} rows={block.rows} search={block.search} />
+    case 'vendor-approvals':
+      return <VendorApprovals />
     case 'steps':
       return (
         <ol className="space-y-4">

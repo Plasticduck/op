@@ -17,6 +17,8 @@ export type ProcessBlock =
   | { type: 'note'; tone: 'info' | 'warn'; text: string }
   // `search` is the placeholder of a search box over the rows, for the long tables.
   | { type: 'table'; columns: string[]; rows: string[][]; search?: string }
+  // The Vendor Approval Guide's lists, which are edited on the page (queries/vendorApprovals.ts).
+  | { type: 'vendor-approvals' }
 
 type Row = Database['public']['Tables']['accounting_processes']['Row']
 export type ProcessSummary = Pick<Row, 'id' | 'slug' | 'title' | 'summary'> & { area: ProcessArea }

@@ -234,6 +234,9 @@ src/
                             Accounts Payable / Accounts Receivable tabs, one page per process. The contents (steps, tables and
                             screenshots) live in accounting_processes + accounting_process_images (0287), never in the repo or the
                             bundle: they name bank accounts, rents and vendors. Block types: lib/queries/accountingProcesses.ts
+                            The Vendor Approval Guide is edited on its page (VendorApprovals.tsx): vendors, approvers (in sets, each
+                            with what it's for) and notes in accounting_vendor_approvals, regionals in accounting_regionals (0288).
+                            Anyone with the page reads them; the super admin and Admins with the page change them
     purchasing/             Finance > Purchase Request (/app/purchase-requests): drafts, approvers
                             (in order or any order, owner approval rules by amount/category), e-signed
                             by the requester then each approver, sealed PDF with a certificate of
@@ -281,7 +284,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0287.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0288.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
