@@ -6,11 +6,13 @@
 // The page asks in pieces, because one call can't hold the company: the first version read
 // every FlexWash line item for every site (about 220 MB for a month) and was stopped for
 // using too much memory. Each piece is read a page at a time and answers only what the
-// page needs. Read-only in both systems.
+// page needs. Read-only in both systems. Member names, plates and phones are only compared
+// here: none of them go to the page.
 //
 // Body, one of:
 //   { mode: 'sites' }                                   car washes, stores in either system
-//   { mode: 'flexwash_sales', start, end }              new memberships, every car wash
+//   { mode: 'flexwash_sales', start, end }              new memberships, every car wash, each
+//                                                       checked for a paid SiteWatch plan before
 //   { mode: 'flexwash_recharges', start, end, carWashIds, vehicles: [[key, saleDay]] }
 //                                                       first paid recharge after each sale
 //   { mode: 'sitewatch', start, end }                   new memberships + first recharge
@@ -24,7 +26,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { pageGranted } from '../_shared/page_access.ts'
 import { dateWindows, postOnce, type FlexPoster } from '../_shared/flexwash_pages.ts'
 import {
-  FirstRecharges, flexSale, parseSites, readWindow, SITELIST_SQL, siteLabel, sitewatchSales, type Sale, type SwSite,
+  canCheck, FirstRecharges, flexMember, flexSale, historySql, markReturning, parseSites, PLATES_PER_QUERY, readWindow,
+  SITELIST_SQL, siteLabel, sitewatchSales, type Member, type Sale, type SwSite,
 } from './logic.ts'
 // deno-lint-ignore no-explicit-any
 type Any = any
@@ -99,7 +102,9 @@ async function carWashes(svc: Any): Promise<{ id: string; store: number }[]> {
   return (data as Any[]).map((r) => ({ id: String(r.car_wash_id), store: Number(r.site_number) }))
 }
 
-async function flexwashSales(svc: Any, start: string, end: string): Promise<Sale[]> {
+// `unchecked` counts the sales that couldn't be looked up in SiteWatch, so a returning
+// member among them would still show as new.
+async function flexwashSales(svc: Any, start: string, end: string): Promise<{ sales: Sale[]; unchecked: number }> {
   const washes = await carWashes(svc)
   const storeOf = new Map(washes.map((w) => [w.id, w.store]))
   const post = await flexPoster(svc)
@@ -107,15 +112,37 @@ async function flexwashSales(svc: Any, start: string, end: string): Promise<Sale
   // The orders report answers one plan at a time, so first which plans sold.
   const stats = await postOnce(post, '/external/memberships/get-new-membership-stats', range)
   if (!Array.isArray(stats?.byPackageTemplate)) throw new Error('FlexWash answered without its membership plans.')
-  const sales: Sale[] = []
+  const sold: { sale: Sale; member: Member }[] = []
   await pool(stats.byPackageTemplate as Any[], 4, (t) =>
     eachOrderPage(post, '/external/order-list/get-new-membership-revenue-by-package-template-orders', { ...range, packageTemplateId: t.packageTemplateId }, (orders) => {
       for (const o of orders) {
-        const s = flexSale(o, storeOf)
-        if (s) sales.push(s)
+        const sale = flexSale(o, storeOf)
+        if (sale) sold.push({ sale, member: flexMember(o) })
       }
     }))
-  return sales
+  return { sales: sold.map((s) => s.sale), unchecked: await checkHistory(sold) }
+}
+
+async function checkHistory(sold: { sale: Sale; member: Member }[]): Promise<number> {
+  const plates = [...new Set(sold.map((s) => s.member.plate).filter(canCheck))]
+  const read = new Set<string>()
+  const rows: Any[][] = []
+  const batches: string[][] = []
+  for (let i = 0; i < plates.length; i += PLATES_PER_QUERY) batches.push(plates.slice(i, i + PLATES_PER_QUERY))
+  try {
+    const run = batches.length ? await siteWatch() : null
+    await pool(batches, 2, async (b) => {
+      const a = await run!(historySql(b))
+      if (a.truncated) return
+      for (const r of a.rows) rows.push(r)
+      for (const p of b) read.add(p)
+    })
+  } catch (e) {
+    // SiteWatch being down doesn't lose the FlexWash sales; the page says they weren't checked.
+    console.error(`flex-commissions history: ${e instanceof Error ? e.message : e}`)
+  }
+  markReturning(sold, rows)
+  return sold.filter((s) => !read.has(s.member.plate)).length
 }
 
 // ---- SiteWatch --------------------------------------------------------------------
@@ -182,7 +209,7 @@ async function answer(svc: Any, body: Body): Promise<Record<string, unknown>> {
 
   if (body.mode === 'flexwash_sales') {
     const { start, end } = range(body, SALES_DAYS)
-    return { sales: await flexwashSales(svc, start, end) }
+    return await flexwashSales(svc, start, end)
   }
 
   if (body.mode === 'flexwash_recharges') {
@@ -202,10 +229,10 @@ async function answer(svc: Any, body: Body): Promise<Record<string, unknown>> {
     const run = await siteWatch()
     const sites = await siteWatchSites(run)
     const rows: Any[][] = []
-    await pool(dateWindows(start, end, 2), 3, async (w) => {
+    await pool(dateWindows(start, end, 2), 2, async (w) => {
       for (const row of await readWindow(run, w.start, w.end)) rows.push(row)
     })
-    return sitewatchSales(rows, sites)
+    return { sales: sitewatchSales(rows, sites) }
   }
 
   // A page left open from before this changed asks with no mode.

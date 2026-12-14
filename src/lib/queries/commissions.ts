@@ -15,7 +15,6 @@ export type CommissionData = {
   end: string
   through: string // recharges are counted up to this day
   sales: CommissionSale[]
-  returning: number // SiteWatch sales left out because the member had a plan before
   sites: string[]
   problems: string[] // anything that couldn't be read, so the totals are short
 }
@@ -69,16 +68,19 @@ async function flexwash(start: string, end: string, through: string, washes: Sit
   let done = 0
   step(done, total)
 
-  await eachOf(salePieces, 3, async (p) => {
-    const r = await call<{ sales: CommissionSale[] }>({ mode: 'flexwash_sales', ...p })
+  let unchecked = 0
+  await eachOf(salePieces, 2, async (p) => {
+    const r = await call<{ sales: CommissionSale[]; unchecked: number }>({ mode: 'flexwash_sales', ...p })
     for (const s of r.sales) sales.push(s)
+    unchecked += r.unchecked
     step(++done, total)
   })
+  if (unchecked) problems.push(`${unchecked.toLocaleString('en-US')} FlexWash ${unchecked === 1 ? "sale couldn't" : "sales couldn't"} be checked for an earlier SiteWatch plan, so a returning member may be counted as new.`)
 
   const first = new Map<string, string>()
   let failed = ''
   await eachOf(rechargePieces, 4, async (p) => {
-    const vehicles = sales.filter((s) => s.key && s.day < p.end).map((s) => [s.key, s.day])
+    const vehicles = sales.filter((s) => s.key && !s.returning && s.day < p.end).map((s) => [s.key, s.day])
     try {
       const r = vehicles.length
         ? await call<{ first: Record<string, string> }>({ mode: 'flexwash_recharges', ...p, vehicles })
@@ -97,18 +99,17 @@ async function flexwash(start: string, end: string, through: string, washes: Sit
   return sales
 }
 
-async function sitewatch(start: string, end: string, step: (done: number, of: number) => void): Promise<{ sales: CommissionSale[]; returning: number }> {
-  const out = { sales: [] as CommissionSale[], returning: 0 }
+async function sitewatch(start: string, end: string, step: (done: number, of: number) => void): Promise<CommissionSale[]> {
+  const sales: CommissionSale[] = []
   const parts = pieces(start, end, 31)
   let done = 0
   step(done, parts.length)
   await eachOf(parts, 2, async (p) => {
-    const r = await call<{ sales: CommissionSale[]; returning: number }>({ mode: 'sitewatch', ...p })
-    for (const s of r.sales) out.sales.push(s)
-    out.returning += r.returning
+    const r = await call<{ sales: CommissionSale[] }>({ mode: 'sitewatch', ...p })
+    for (const s of r.sales) sales.push(s)
     step(++done, parts.length)
   })
-  return out
+  return sales
 }
 
 // Every site in both systems: the page filters by site and system without asking again.
@@ -135,9 +136,9 @@ export async function loadCommissions(start: string, end: string, onProgress: (t
   if (fw.status === 'rejected') problems.push(`FlexWash sales are missing from this report: ${message(fw.reason)}`)
   if (sw.status === 'rejected') problems.push(`SiteWatch sales are missing from this report: ${message(sw.reason)}`)
 
-  const sales = [...(fw.status === 'fulfilled' ? fw.value : []), ...(sw.status === 'fulfilled' ? sw.value.sales : [])]
+  const sales = [...(fw.status === 'fulfilled' ? fw.value : []), ...(sw.status === 'fulfilled' ? sw.value : [])]
   // Stores in number order, then any sale rung at headquarters.
   const listed = sites.map((s) => s.site)
   const extra = [...new Set(sales.map((s) => s.site))].filter((s) => !listed.includes(s)).sort()
-  return { start, end, through, sales, returning: sw.status === 'fulfilled' ? sw.value.returning : 0, sites: [...listed, ...extra], problems }
+  return { start, end, through, sales, sites: [...listed, ...extra], problems }
 }

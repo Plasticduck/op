@@ -3,7 +3,9 @@
 //
 // A commission belongs to one NEW membership: the salesperson on the sale earns it, and
 // it becomes payable on the member's first PAID recharge (a later day than the sale).
-// Members who were on a plan before aren't new, in either system.
+// Nothing later pays again. Kevan's rules (2026-12-14): a member who had a paid plan
+// before doesn't count, special deals pay the same as the plan they're on, MVP pays its
+// own rate, and a SiteWatch sale belongs to the register login.
 //
 // FlexWash (checked against its line items, 2026-12-14):
 //   - Sales come from the new-membership orders report, which lists paid sales only. Line
@@ -12,22 +14,22 @@
 //     classes as a recharge are declined attempts, so line items can't be used for this.
 //   - A sale and its recharge are matched on the vehicle's id. The plate changes on some
 //     members, and a recharge can post at a different car wash than the sale.
+//   - FlexWash calls a member new when they're new to FlexWash. About 3 in 10 had a paid
+//     plan in SiteWatch before their site moved over, so each sale is looked up there too.
 //
 // SiteWatch:
-//   - SALEPASSES STATUS 1 is a new pass and 3 is a recharge (status list in
+//   - SALEPASSES STATUS 1 is a new pass, 2 a plan change and 3 a recharge (status list in
 //     member-lookup/counts.ts). Only ARM Plans Sold (001004005) counts; website signups
 //     sit in another category and have no salesperson.
-//   - SiteWatch's own commission items name the seller. More than 9 sales in 10 carry a
-//     Commission Tracking item (001012) named after the person, and a Commission ARM item
-//     (001012001) ending in -W, -S or -M, the plan it pays at. The Wash Sales login on the
-//     ticket is whoever was signed in at the register, a different person on nearly half
-//     the sales, so it's only used when there is no commission item.
-// SiteWatch's query endpoint caps a result at 1,000 rows and refuses any text with "SET".
+//   - The register login is the Wash Sales employee on the ticket (EMPROLE 101), as on the
+//     MSA Sale Audit. Tickets rung under the kiosk's login belong to nobody.
+//   - Each vehicle is its own customer, and its plate is a customer code, "ABC1234-TX".
+// SiteWatch's query endpoint caps a result at 1,000 rows and refuses SQL commands in the text.
 
 // deno-lint-ignore no-explicit-any
 type Any = any
 
-export type Tier = 'Mighty' | 'Super Shine' | 'Wonder' | 'Other'
+export type Tier = 'Mighty' | 'Super Shine' | 'Wonder' | 'MVP' | 'Other'
 export type Sale = {
   sys: 'flexwash' | 'sitewatch'
   store: number | null
@@ -37,6 +39,7 @@ export type Sale = {
   plan: string
   day: string
   first: string | null // first paid recharge
+  returning: boolean // had a paid plan before, so no commission
   key?: string | null // FlexWash vehicle, to match recharges
 }
 export type SwSite = { store: number | null; name: string }
@@ -58,27 +61,18 @@ export function sellerName(raw: unknown): string | null {
   return n
 }
 
-// MVP (interior) plans have no commission yet, even when the name says Mighty.
+// The plan's tier by its name, whatever deal it was sold on ("$10 FTM MIGHTY Sld" is a
+// Mighty). MVP has its own rate, even when the name also says Mighty.
 export function tierOfPlan(plan: unknown): Tier {
   const n = squash(plan).toLowerCase()
-  if (/\bmvp\b/.test(n)) return 'Other'
+  if (/\bmvp\b/.test(n)) return 'MVP'
   if (n.includes('mighty')) return 'Mighty'
   if (n.includes('super')) return 'Super Shine'
   if (n.includes('wonder')) return 'Wonder'
   const group = n.match(/^special group ([msw])$/)?.[1]
-  return group ? LETTER[group] : 'Other'
+  return group ? GROUP[group] : 'Other'
 }
-const LETTER: Record<string, Tier> = { m: 'Mighty', s: 'Super Shine', w: 'Wonder' }
-
-// SiteWatch's commission item says which plan a sale pays at. It matches the plan sold
-// except on the $10 first-month deals, which are all tagged Wonder, so an untagged one is
-// Wonder too.
-export function tierOfSiteWatch(plan: unknown, tagMin: unknown, tagMax: unknown): Tier {
-  const tag = squash(tagMin) === squash(tagMax) ? squash(tagMin).match(/-\s*([msw])$/i)?.[1] : undefined
-  if (tag) return LETTER[tag.toLowerCase()]
-  if (/^\$10 ftm\b/i.test(squash(plan))) return 'Wonder'
-  return tierOfPlan(plan)
-}
+const GROUP: Record<string, Tier> = { m: 'Mighty', s: 'Super Shine', w: 'Wonder' }
 
 // ---- FlexWash ---------------------------------------------------------------------
 
@@ -91,6 +85,17 @@ export function flexDay(s: unknown): string | null {
 // The end of the vehicle's id: 48 bits is plenty to tell a few thousand apart, and the
 // page sends these back to every recharge call.
 const vehicleKey = (v: Any): string | null => (v?.id ? String(v.id).slice(-12) : null)
+
+// What it takes to find a FlexWash member in SiteWatch. Stays on the server.
+export type Member = { plate: string; phone: string; name: string }
+
+export function flexMember(order: Any): Member {
+  return {
+    plate: String(order?.vehicles?.[0]?.licensePlate ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''),
+    phone: lastTen(order?.customer?.phoneNumber),
+    name: squash(order?.customer?.name),
+  }
+}
 
 export function flexSale(order: Any, storeOf: Map<string, number>): Sale | null {
   const day = flexDay(order?.localizedInsertedAt)
@@ -106,6 +111,7 @@ export function flexSale(order: Any, storeOf: Map<string, number>): Sale | null 
     plan,
     day,
     first: null,
+    returning: false,
     key: vehicleKey(order.vehicles?.[0]),
   }
 }
@@ -143,11 +149,12 @@ export class FirstRecharges {
 
 export const SITELIST_SQL = 'SELECT sl.ID, TRIM(sl.SITENAME) FROM SITELIST sl'
 
-const item = (agg: 'MIN' | 'MAX', branch: string) =>
-  `(SELECT ${agg}(TRIM(ci.NAME)) FROM SALEITEMS cs JOIN ITEM ci ON ci.OBJID=cs.ITEM ` +
-  `JOIN ITEMRPTCATEGORY cr ON cr.OBJID=ci.REPORTCATEGORY ` +
-  `WHERE cs.SITE=s.SITE AND cs.SALEID=s.OBJID AND cs.FLAGS>=0 AND cr.BRANCH ${branch})`
 const dayText = (c: string) => `SUBSTRING(CAST(${c} AS CHAR(24)) FROM 1 FOR 10)`
+
+// A paid plan line on a pass event: sold, changed or recharged for more than $0. A pass
+// that was only ever free, or declined, doesn't make someone a returning member.
+const paidLine = (p: string, i: string) =>
+  `JOIN SALEITEMS ${i} ON ${i}.SITE=${p}.SITE AND ${i}.SALEID=${p}.SALEID AND ${i}.SEQ=${p}.ITEMSEQ AND ${i}.AMT>0 AND ${i}.FLAGS>=0`
 
 // One row per new pass sold from `start` through `end`. `half` (0 or 1) keeps every other
 // site, for a day too busy for one answer.
@@ -156,14 +163,12 @@ export function sitewatchSql(start: string, end: string, half?: 0 | 1): string {
   return (
     `SELECT s.SITE, sp.CUSTOMER, SUBSTRING(CAST(s.CREATED AS CHAR(24)) FROM 1 FOR 19) AS RUNG, ${dayText('s.LOGDATE')} AS SOLD, ` +
     `TRIM(it.NAME) AS ITEM, ` +
-    `${item('MIN', "='001012'")} AS SELLER1, ${item('MAX', "='001012'")} AS SELLER2, ` +
-    `${item('MIN', "STARTING WITH '001012001'")} AS TAG1, ${item('MAX', "STARTING WITH '001012001'")} AS TAG2, ` +
     `(SELECT MIN(TRIM(e.FIRSTNAME) || ' ' || TRIM(e.LASTNAME)) FROM SALEEMPLOYEES se JOIN EMPLOYEE e ON e.OBJID=se.EMPLOYEE ` +
     `WHERE se.SITE=s.SITE AND se.SALEID=s.OBJID AND se.EMPROLE=101) AS LOGIN, ` +
     `(SELECT MIN(${dayText('s2.LOGDATE')}) FROM SALEPASSES p2 JOIN SALE s2 ON s2.SITE=p2.SITE AND s2.OBJID=p2.SALEID ` +
     `WHERE p2.CUSTOMER=sp.CUSTOMER AND p2.STATUS=3 AND s2.LOGDATE>s.LOGDATE) AS RECHARGED, ` +
-    `CASE WHEN EXISTS(SELECT 1 FROM SALEPASSES p3 JOIN SALE s3 ON s3.SITE=p3.SITE AND s3.OBJID=p3.SALEID ` +
-    `WHERE p3.CUSTOMER=sp.CUSTOMER AND p3.STATUS<>0 AND s3.LOGDATE<s.LOGDATE) THEN 1 ELSE 0 END AS BEFORE ` +
+    `CASE WHEN EXISTS(SELECT 1 FROM SALEPASSES p3 JOIN SALE s3 ON s3.SITE=p3.SITE AND s3.OBJID=p3.SALEID ${paidLine('p3', 'i3')} ` +
+    `WHERE p3.CUSTOMER=sp.CUSTOMER AND p3.STATUS IN (1, 2, 3) AND s3.LOGDATE<s.LOGDATE) THEN 1 ELSE 0 END AS BEFORE ` +
     `FROM SALEPASSES sp JOIN SALE s ON s.SITE=sp.SITE AND s.OBJID=sp.SALEID ` +
     `JOIN SALEITEMS si ON si.SITE=sp.SITE AND si.SALEID=sp.SALEID AND si.SEQ=sp.ITEMSEQ AND si.FLAGS>=0 ` +
     `JOIN ITEM it ON it.OBJID=si.ITEM ` +
@@ -206,34 +211,79 @@ export async function readWindow(run: (sql: string) => Promise<Answer>, start: s
   return [...(await readWindow(run, start, mid)), ...(await readWindow(run, addDays(mid, 1), end))]
 }
 
-// The sales to pay on, and how many were left out because the member had a plan before.
-// One customer is one vehicle: a pass ended and sold again the same day is one sale, the
-// last one rung.
-export function sitewatchSales(rows: Any[][], sites: Map<number, SwSite>): { sales: Sale[]; returning: number } {
+// Every membership sold, with returning members marked. One customer is one vehicle: a
+// pass ended and sold again the same day is one sale, the last one rung.
+export function sitewatchSales(rows: Any[][], sites: Map<number, SwSite>): Sale[] {
   const last = new Map<string, Any[]>()
   for (const r of rows) {
     const k = `${r[1]}|${r[3]}`
     const had = last.get(k)
     if (!had || String(r[2]) > String(had[2])) last.set(k, r)
   }
-  const sales: Sale[] = []
-  let returning = 0
-  for (const r of last.values()) {
-    if (Number(r[11])) { returning++; continue }
+  return [...last.values()].map((r) => {
     const site = sites.get(Number(r[0]))
-    const login = sellerName(r[9])
-    // Two sellers on one sale is about 1 in 500: the one signed in at the register.
-    const named = [sellerName(r[5]), sellerName(r[6])]
-    sales.push({
+    return {
       sys: 'sitewatch',
       store: site?.store ?? null,
       site: site?.store ? siteLabel(site.store) : site?.name || `SiteWatch site ${r[0]}`,
-      seller: named.find((n) => n && n === login) ?? named[0] ?? login,
-      tier: tierOfSiteWatch(r[4], r[7], r[8]),
+      seller: sellerName(r[5]),
+      tier: tierOfPlan(r[4]),
       plan: squash(r[4]),
       day: String(r[3]),
-      first: r[10] ? String(r[10]) : null,
-    })
+      first: r[6] ? String(r[6]) : null,
+      returning: Number(r[7]) > 0,
+    }
+  })
+}
+
+// ---- FlexWash members with a paid SiteWatch plan before -----------------------------
+
+const lastTen = (s: unknown) => {
+  const d = String(s ?? '').replace(/\D/g, '')
+  return d.length >= 10 ? d.slice(-10) : ''
+}
+
+// SiteWatch refuses a query with an SQL command anywhere in its text, and a plate could
+// spell one. Those plates are never sent: the sale counts as not checked.
+const COMMAND = /SET|DROP|ALTER|INSERT|UPDATE|DELETE|CREATE|GRANT|REVOKE|MERGE|EXEC|TRUNC|COMMIT|SELECT|UNION/
+export const canCheck = (plate: string) => /^[A-Z0-9]{3,12}$/.test(plate) && !COMMAND.test(plate)
+
+export const PLATES_PER_QUERY = 150
+
+// Who SiteWatch has on these plates, and when each first paid for a plan.
+export function historySql(plates: string[]): string {
+  if (!plates.length || plates.length > PLATES_PER_QUERY || !plates.every(canCheck)) throw new Error('Bad plates.')
+  return (
+    `SELECT cc.CODE, (SELECT MIN(${dayText('s.LOGDATE')}) FROM SALEPASSES p JOIN SALE s ON s.SITE=p.SITE AND s.OBJID=p.SALEID ${paidLine('p', 'i')} ` +
+    `WHERE p.CUSTOMER=cc.CUSTOMER AND p.STATUS IN (1, 2, 3)) AS FIRSTPAID, c.MAINPHONE, c.FIRSTNAME, c.LASTNAME ` +
+    // LEFT keeps Firebird starting from the plate index instead of reading every customer.
+    `FROM CUSTOMERCODE cc LEFT JOIN CUSTOMER c ON c.OBJID=cc.CUSTOMER ` +
+    `WHERE ${plates.map((p) => `cc.CODE STARTING WITH '${p}-'`).join(' OR ')}`
+  )
+}
+
+const words = (s: unknown) =>
+  squash(s).toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1 && !['jr', 'sr', 'ii', 'iii', 'iv'].includes(w))
+
+// Plates move between owners, so the same plate alone isn't enough: the phone or a name has
+// to match as well. Of 527 plates found, 472 did.
+function samePerson(m: Member, r: Any[]): boolean {
+  if (m.phone && m.phone === lastTen(r[2])) return true
+  const theirs = new Set([...words(r[3]), ...words(r[4])])
+  return words(m.name).some((w) => theirs.has(w))
+}
+
+// Marks the sales whose member paid for a SiteWatch plan before the day of the sale.
+export function markReturning(sales: { sale: Sale; member: Member }[], rows: Any[][]): void {
+  const byPlate = new Map<string, Any[][]>()
+  for (const r of rows) {
+    if (!r[1]) continue
+    const plate = String(r[0]).split('-')[0].trim()
+    const list = byPlate.get(plate)
+    if (list) list.push(r)
+    else byPlate.set(plate, [r])
   }
-  return { sales, returning }
+  for (const { sale, member } of sales) {
+    if ((byPlate.get(member.plate) ?? []).some((r) => String(r[1]) < sale.day && samePerson(member, r))) sale.returning = true
+  }
 }

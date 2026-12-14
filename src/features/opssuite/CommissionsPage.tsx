@@ -52,6 +52,7 @@ export default function CommissionsPage() {
     [data, site, system],
   )
   const people = rows.filter((r) => r.name).length
+  const tiers = COMMISSION_TIERS.filter((tier) => tier !== 'Other' || t.byTier.Other > 0)
   const stale = data != null && (data.start !== start || data.end !== end)
 
   return (
@@ -59,7 +60,7 @@ export default function CommissionsPage() {
       <PageHeader title="Commissions" subtitle="Membership-sale commissions from FlexWash and SiteWatch, by salesperson, payable once the member's first recharge is paid." />
 
       <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-xs text-ink-muted">
-        <strong className="text-ink">Prototype.</strong> Each new membership goes to the salesperson on the sale. It is <span className="font-medium text-ok">payable</span> once the member's first recharge is paid, and <span className="font-medium text-ink">pending</span> until then. A declined card is not a recharge. Rates: Mighty Protector {usd(COMMISSION_RATES.Mighty)}, Super Shine {usd(COMMISSION_RATES['Super Shine'])}, Wonder {usd(COMMISSION_RATES.Wonder)}. Every other plan, MVP included, is "Other" (no commission yet).
+        <strong className="text-ink">Prototype.</strong> Each new membership goes to the salesperson on the sale. It is <span className="font-medium text-ok">payable</span> once the member's first recharge is paid, and <span className="font-medium text-ink">pending</span> until then. Only that first recharge pays, a declined card is not a recharge, and members who had a paid plan before don't count. Rates: Mighty Protector {usd(COMMISSION_RATES.Mighty)}, Super Shine {usd(COMMISSION_RATES['Super Shine'])}, Wonder {usd(COMMISSION_RATES.Wonder)}, MVP {usd(COMMISSION_RATES.MVP)}. Special deals pay the rate of their plan.
       </div>
 
       {/* Controls */}
@@ -105,6 +106,7 @@ export default function CommissionsPage() {
         <>
           <p className="mt-4 text-xs text-ink-subtle">
             Sold {shortDay(data.start)} to {shortDay(data.end)}. Recharges counted through {shortDay(data.through)}.
+            {t.returning > 0 && <> {count(t.returning)} returning member{t.returning === 1 ? '' : 's'} left out.</>}
             {stale && !loading && <span className="font-medium text-warn"> The dates above changed. Run the report to update it.</span>}
           </p>
 
@@ -125,7 +127,7 @@ export default function CommissionsPage() {
                   <th className="px-3 py-2.5 text-right font-medium">FlexWash</th>
                   <th className="px-3 py-2.5 text-right font-medium">SiteWatch</th>
                   <th className="px-3 py-2.5 text-right font-medium">Sold</th>
-                  {COMMISSION_TIERS.map((tier) => <th key={tier} className="px-3 py-2.5 text-right font-medium">{tier}</th>)}
+                  {tiers.map((tier) => <th key={tier} className="px-3 py-2.5 text-right font-medium">{tier}</th>)}
                   <th className="px-4 py-2.5 text-right font-medium">Payable</th>
                   <th className="px-4 py-2.5 text-right font-medium">Pending</th>
                 </tr>
@@ -137,7 +139,7 @@ export default function CommissionsPage() {
                     <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.bySystem.flexwash)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.bySystem.sitewatch)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-ink">{count(r.sold)}</td>
-                    {COMMISSION_TIERS.map((tier) => <td key={tier} className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.byTier[tier])}</td>)}
+                    {tiers.map((tier) => <td key={tier} className="px-3 py-2 text-right tabular-nums text-ink-subtle">{count(r.byTier[tier])}</td>)}
                     {r.name ? (
                       <>
                         <td className="px-4 py-2 text-right tabular-nums font-semibold text-ok">{usd2(r.payableAmount)} <span className="text-xs font-normal text-ink-subtle">({count(r.payableCount)})</span></td>
@@ -149,7 +151,7 @@ export default function CommissionsPage() {
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={10} className="px-4 py-8 text-center text-sm text-ink-muted">No membership sales in this range.</td></tr>
+                  <tr><td colSpan={6 + tiers.length} className="px-4 py-8 text-center text-sm text-ink-muted">No membership sales in this range.</td></tr>
                 )}
               </tbody>
               {rows.length > 0 && (
@@ -159,7 +161,7 @@ export default function CommissionsPage() {
                     <td className="px-3 py-2.5 text-right tabular-nums">{count(t.bySystem.flexwash)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{count(t.bySystem.sitewatch)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{count(t.sold)}</td>
-                    {COMMISSION_TIERS.map((tier) => <td key={tier} className="px-3 py-2.5 text-right tabular-nums">{count(t.byTier[tier])}</td>)}
+                    {tiers.map((tier) => <td key={tier} className="px-3 py-2.5 text-right tabular-nums">{count(t.byTier[tier])}</td>)}
                     <td className="px-4 py-2.5 text-right tabular-nums text-ok">{usd2(t.payableAmount)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{usd2(t.pendingAmount)}</td>
                   </tr>
@@ -169,9 +171,9 @@ export default function CommissionsPage() {
           </section>
 
           <div className="mt-4 space-y-1.5 text-xs text-ink-subtle">
-            <p>New memberships only, with the signup paid. Members who already had a plan before in the same system are left out{data.returning > 0 && <>: {count(data.returning)} of the SiteWatch sales in this range, all sites</>}.</p>
-            <p>The FlexWash salesperson is the employee on the order. The SiteWatch salesperson is the one picked under Commission Tracking on the sale, or the Wash Sales login when none was picked. A person with the same name in both systems is one row.</p>
-            <p>SiteWatch tags its $10 first month deals at the Wonder rate, whichever plan was sold, so they pay {usd(COMMISSION_RATES.Wonder)}. Memberships bought on the SiteWatch website have no salesperson and aren't listed.</p>
+            <p>New memberships only, with the signup paid. A returning member is a vehicle that had a paid plan before. FlexWash members are also checked against SiteWatch, by license plate and then phone or name. SiteWatch members are checked against SiteWatch only.</p>
+            <p>The FlexWash salesperson is the employee on the order. The SiteWatch salesperson is the register login, so a sale rung under the kiosk's login has no salesperson. A person with the same name in both systems is one row.</p>
+            <p>Memberships bought on the SiteWatch website have no salesperson and aren't listed.{t.byTier.Other > 0 && <> "Other" is a plan with no commission rate.</>}</p>
           </div>
         </>
       )}

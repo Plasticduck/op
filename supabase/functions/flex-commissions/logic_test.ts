@@ -1,8 +1,9 @@
 // deno test supabase/functions/flex-commissions/logic_test.ts
 // deno-lint-ignore-file no-explicit-any
-import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1'
+import { assert, assertEquals, assertRejects, assertThrows } from 'jsr:@std/assert@1'
 import {
-  addDays, FirstRecharges, flexDay, flexSale, parseSites, readWindow, sellerName, sitewatchSales, sitewatchSql, tierOfPlan, tierOfSiteWatch,
+  addDays, canCheck, FirstRecharges, flexDay, flexMember, flexSale, historySql, markReturning, parseSites, readWindow, sellerName,
+  sitewatchSales, sitewatchSql, tierOfPlan,
 } from './logic.ts'
 
 Deno.test('seller names line up across systems, and system accounts are nobody', () => {
@@ -14,24 +15,16 @@ Deno.test('seller names line up across systems, and system accounts are nobody',
   assertEquals(sellerName(null), null)
 })
 
-Deno.test('plan names to tiers in both systems', () => {
+Deno.test('plan names to tiers in both systems, whatever the deal', () => {
   assertEquals(tierOfPlan('Mighty Protect UNLMTD'), 'Mighty')
   assertEquals(tierOfPlan('Phase 2 Super UNLMTD'), 'Super Shine')
   assertEquals(tierOfPlan('Wonder Clean UNLMTD'), 'Wonder')
-  assertEquals(tierOfPlan('MVP UNLMTD'), 'Other')
-  assertEquals(tierOfPlan('MVP Mighty ARM Sld'), 'Other')
+  assertEquals(tierOfPlan('$10 FTM MIGHTY Sld'), 'Mighty')
+  assertEquals(tierOfPlan('$10 FTM SUPER Sld'), 'Super Shine')
   assertEquals(tierOfPlan('Special Group M'), 'Mighty')
+  assertEquals(tierOfPlan('Special Group Wonder'), 'Wonder')
   assertEquals(tierOfPlan('DRB Founders'), 'Other')
-})
-
-Deno.test("SiteWatch's commission item decides the tier when there is one", () => {
-  assertEquals(tierOfSiteWatch('Intro Unl Super', '27 Pat Example -S', '27 Pat Example -S'), 'Super Shine')
-  assertEquals(tierOfSiteWatch('$10 FTM MIGHTY Sld', '27 Pat Example -W', '27 Pat Example -W'), 'Wonder')
-  assertEquals(tierOfSiteWatch('$10 FTM MIGHTY Sld', null, null), 'Wonder')
-  assertEquals(tierOfSiteWatch('Intro MVP', '27 Pat Example -$15', '27 Pat Example -$15'), 'Other')
-  assertEquals(tierOfSiteWatch('Special Group W', null, null), 'Wonder')
-  // Two commission items that disagree: go by the plan.
-  assertEquals(tierOfSiteWatch('Intro Unl Super', '27 A B -M', '9 C D -S'), 'Super Shine')
+  for (const p of ['MVP UNLMTD', 'Launch MVP UNLMTD', 'Intro MVP', 'MVP Mighty ARM Sld']) assertEquals(tierOfPlan(p), 'MVP')
 })
 
 const order = (o: Record<string, unknown> = {}) => ({
@@ -48,7 +41,7 @@ Deno.test('a FlexWash order becomes a sale at its store', () => {
   assertEquals(flexDay('1/9/2026 8:00 AM'), '2026-01-09')
   assertEquals(flexSale(order(), stores), {
     sys: 'flexwash', store: 17, site: 'Mighty Wash #17', seller: 'Pat Example', tier: 'Super Shine',
-    plan: 'Super Shine UNLMTD', day: '2026-11-04', first: null, key: 'aaaaaaaaaaaa',
+    plan: 'Super Shine UNLMTD', day: '2026-11-04', first: null, returning: false, key: 'aaaaaaaaaaaa',
   })
   assertEquals(flexSale(order({ employee: null, vehicles: [] }), stores)?.seller, null)
   assertEquals(flexSale(order({ vehicles: [] }), stores)?.key, null)
@@ -80,36 +73,66 @@ Deno.test('SiteWatch query: whole last day, nothing the endpoint refuses', () =>
   assertEquals(addDays('2026-12-31', 1), '2027-01-01')
 })
 
-//              site cust rung                   sold          item               seller1        seller2        tag1                 tag2                 login          recharged    before
+//              site cust rung                   sold          item                login          recharged     before
 const row = (o: Record<number, any> = {}) =>
-  Object.assign(['37', '1', '2026-11-14 08:00:00', '2026-11-14', 'Intro Unl Wonder', 'Pat Example', 'Pat Example', '27 Pat Example -W', '27 Pat Example -W', 'Sam Register', '2026-12-14', '0'], o)
+  Object.assign(['37', '1', '2026-11-14 08:00:00', '2026-11-14', 'Intro Unl Wonder', 'Sam Register', '2026-12-14', '0'], o)
 
-Deno.test('SiteWatch sales: seller, site, recharge, and returning members left out', () => {
+Deno.test('SiteWatch sales: the register login, site, recharge and returning members', () => {
   const sites = parseSites([['37', 'MightyWash 027'], ['98', 'Mighty Wash Headquarters'], ['1', 'OLD MW02']])
-  const { sales, returning } = sitewatchSales([
+  const sales = sitewatchSales([
     row(),
-    row({ 1: '2', 11: '1' }), // had a plan before
-    row({ 1: '3', 5: null, 6: null, 7: null, 8: null }), // no commission item: the login
-    row({ 1: '4', 5: null, 6: null, 7: null, 8: null, 9: 'xpt employee', 10: null }), // kiosk
+    row({ 1: '2', 7: '1' }), // had a paid plan before
+    row({ 1: '3', 5: 'xpt employee', 6: null }), // rung under the kiosk's login
+    row({ 1: '4', 5: null }),
     row({ 0: '98', 1: '5' }),
-    row({ 1: '6', 5: 'Al First', 6: 'Sam Register' }), // two sellers: the one at the register
   ], sites)
-  assertEquals(returning, 1)
-  assertEquals(sales.map((s) => s.seller), ['Pat Example', 'Sam Register', null, 'Pat Example', 'Sam Register'])
+  assertEquals(sales.map((s) => s.returning), [false, true, false, false, false])
+  assertEquals(sales.map((s) => s.seller), ['Sam Register', 'Sam Register', null, null, 'Sam Register'])
   assertEquals(sales[0], {
-    sys: 'sitewatch', store: 27, site: 'Mighty Wash #27', seller: 'Pat Example', tier: 'Wonder', plan: 'Intro Unl Wonder', day: '2026-11-14', first: '2026-12-14',
+    sys: 'sitewatch', store: 27, site: 'Mighty Wash #27', seller: 'Sam Register', tier: 'Wonder', plan: 'Intro Unl Wonder', day: '2026-11-14', first: '2026-12-14', returning: false,
   })
-  assertEquals([sales[2].first, sales[3].store, sales[3].site], [null, null, 'Mighty Wash Headquarters'])
+  assertEquals([sales[2].first, sales[4].store, sales[4].site], [null, null, 'Mighty Wash Headquarters'])
 })
 
 Deno.test('a pass ended and sold again the same day is one sale, the last', () => {
-  const sites = parseSites([['37', 'MightyWash 027']])
-  const { sales } = sitewatchSales([
-    row({ 2: '2026-11-14 10:00:00', 4: 'Intro Unl Super', 7: 'x -S', 8: 'x -S' }),
-    row(),
-    row({ 2: '2026-11-15 09:00:00', 3: '2026-11-15', 11: '1' }),
-  ], sites)
+  const sales = sitewatchSales([row({ 2: '2026-11-14 10:00:00', 4: 'Intro Unl Super' }), row()], parseSites([['37', 'MightyWash 027']]))
   assertEquals(sales.map((s) => s.tier), ['Super Shine'])
+})
+
+Deno.test('a FlexWash member with a paid SiteWatch plan before is returning, if it is the same person', () => {
+  const sale = (plate: string, phone: string | null, name: string | null) => {
+    const o = order({ vehicles: [{ id: 1, licensePlate: plate }], customer: { phoneNumber: phone, name } })
+    return { sale: flexSale(o, new Map())!, member: flexMember(o) }
+  }
+  const rows = [
+    ['ABC1234-TX', '2025-03-01', '(806) 555-0101', 'JANE', 'EXAMPLE'],
+    ['NEW1-NM~1', '2026-11-04', '806-555-0102', 'Al', 'Today'], // first paid the day of the sale
+    ['FREE1-TX', null, '806-555-0103', 'Bo', 'Free'], // never paid for a plan
+    ['TWO1-TX', '2024-01-01', '806-555-0000', 'Old', 'Owner'],
+    ['TWO1-NM', '2024-06-01', null, 'Cy', 'Second Jr'],
+  ]
+  const list = [
+    sale('abc-1234', '8065550101', null), // phone
+    sale('ABC1234', null, 'Jane Newname'), // a name
+    sale('ABC1234', '8065559999', 'Somebody Else'), // the car changed hands
+    sale('ABC12345', '8065550101', 'Jane Example'), // another vehicle
+    sale('NEW1', '8065550102', 'Al Today'),
+    sale('FREE1', '8065550103', 'Bo Free'),
+    sale('TWO1', null, 'Cy Second'),
+    sale('TWO1', null, 'Pat Other Jr'),
+    sale('', null, null),
+  ]
+  markReturning(list, rows)
+  assertEquals(list.map((l) => l.sale.returning), [true, true, false, false, false, false, true, false, false])
+})
+
+Deno.test('only plain plates are looked up, never one SiteWatch would refuse', () => {
+  assertEquals(['ABC1234', 'SET1234', 'DROP1', 'AB', "A'B1", ''].map(canCheck), [true, false, false, false, false, false])
+  const sql = historySql(['ABC1234', 'XYZ9'])
+  assert(sql.endsWith("WHERE cc.CODE STARTING WITH 'ABC1234-' OR cc.CODE STARTING WITH 'XYZ9-'"))
+  assert(!/SET/i.test(sql))
+  assertThrows(() => historySql(['SET1234']))
+  assertThrows(() => historySql(["X' OR '1'='1"]))
 })
 
 Deno.test('a full answer is read again in smaller pieces, so no sale is lost', async () => {
