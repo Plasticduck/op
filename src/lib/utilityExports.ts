@@ -41,28 +41,41 @@ export function journalFile(month: string, lines: JournalLine[], zip: Zip): Uint
 }
 
 // ---- Utilities by location ----------------------------------------------------------
-// The page's grid, with the same red and yellow.
+// The page's grid with the month before beside each amount, the way the QuickBooks report has
+// it. The red and yellow are the page's, so they're only on the month itself.
 
-export type GridRow = { location: string; cells: { booked: number; flagged: boolean; low: boolean }[] }
+export type GridRow = { location: string; cells: { booked: number; prior: number | null; flagged: boolean; low: boolean }[] }
 
-export function gridFile(title: string, utilities: string[], grid: GridRow[], zip: Zip): Uint8Array {
-  const col = (i: number) => String.fromCharCode(66 + i) // utilities start at B
-  const last = col(utilities.length - 1), total = col(utilities.length)
+export function gridFile(names: { month: string; prior: string }, utilities: string[], grid: GridRow[], zip: Zip): Uint8Array {
+  // Two columns each from B: the month, then the one before.
+  const now = (i: number) => String.fromCharCode(66 + i * 2)
+  const before = (i: number) => String.fromCharCode(67 + i * 2)
+  const groups = [...utilities, 'Total'], total = utilities.length
   const rows = [
-    { n: 1, cells: [text('A1', title, STYLE.bold)] },
-    { n: 2, cells: [text('A2', 'Red is zero or negative. Yellow is unusually low.', STYLE.muted)] },
-    { n: 4, cells: [text('A4', 'Location', STYLE.bold), ...[...utilities, 'Total'].map((u, i) => text(`${col(i)}4`, u, STYLE.boldRight))] },
+    { n: 1, cells: [text('A1', `Utilities by location, ${names.month} and ${names.prior}`, STYLE.bold)] },
+    { n: 2, cells: [text('A2', `For ${names.month}, red is zero or negative and yellow is unusually low.`, STYLE.muted)] },
+    { n: 4, cells: groups.map((u, i) => text(`${now(i)}4`, u, STYLE.boldCenter)) },
+    { n: 5, cells: [text('A5', 'Location', STYLE.bold), ...groups.flatMap((_, i) => [text(`${now(i)}5`, names.month, STYLE.boldRight), text(`${before(i)}5`, names.prior, STYLE.boldRight)])] },
     ...grid.map((r, i) => {
-      const n = 5 + i
+      const n = 6 + i
+      const add = (col: (i: number) => string) => utilities.map((_, j) => `${col(j)}${n}`).join('+')
+      const priors = r.cells.flatMap((c) => (c.prior === null ? [] : [c.prior]))
       return {
         n,
         cells: [
           text(`A${n}`, r.location),
-          ...r.cells.map((c, j) => number(`${col(j)}${n}`, c.booked, c.flagged ? STYLE.red : c.low ? STYLE.yellow : STYLE.amount)),
-          number(`${total}${n}`, cents(r.cells.reduce((a, c) => a + c.booked, 0)), STYLE.boldAmount, `SUM(B${n}:${last}${n})`),
+          ...r.cells.flatMap((c, j) => [
+            number(`${now(j)}${n}`, c.booked, c.flagged ? STYLE.red : c.low ? STYLE.yellow : STYLE.amount),
+            // Blank, not zero, for a wash that wasn't open yet.
+            ...(c.prior === null ? [] : [number(`${before(j)}${n}`, c.prior, STYLE.mutedAmount)]),
+          ]),
+          number(`${now(total)}${n}`, cents(r.cells.reduce((a, c) => a + c.booked, 0)), STYLE.boldAmount, add(now)),
+          ...(priors.length ? [number(`${before(total)}${n}`, cents(priors.reduce((a, p) => a + p, 0)), STYLE.mutedAmount, add(before))] : []),
         ],
       }
     }),
   ]
-  return styledXlsx({ name: 'Utilities by location', widths: [30, ...utilities.map((u) => Math.max(12, u.length + 2)), 13], rows, freeze: 5 }, zip)
+  return styledXlsx({
+    name: 'Utilities by location', widths: [30, ...groups.flatMap(() => [12, 12])], rows, freeze: 6, merges: groups.map((_, i) => `${now(i)}4:${before(i)}4`),
+  }, zip)
 }

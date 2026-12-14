@@ -133,7 +133,7 @@ export default function UtilityAccrualsPage() {
     if (!view) return
     try {
       const [{ CFB }, { gridFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
-      const file = gridFile(`Utilities by location, ${monthName(view.report.month)}`, UTILITIES.map((u) => u.name), view.rows, CFB)
+      const file = gridFile({ month: monthName(view.report.month, true), prior: monthName(monthBefore(view.report.month), true) }, UTILITIES.map((u) => u.name), view.rows, CFB)
       saveFile(`Utilities by location ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
       setError(null)
     } catch {

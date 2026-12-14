@@ -63,9 +63,13 @@ assert.deepEqual(at('A9','B9','C9','D9','E9'),['GL Account','Account Name','Loca
 assert.deepEqual(at('A10','B10','C10','D10','E10'),[70088,'Electric',1,1200.1,undefined]);assert.deepEqual(at('A11','B11','C11','D11','E11'),[undefined,'Utilities Payable',1,undefined,1200.1])
 assert.deepEqual(at('A14','B14','C14'),[70091,'Water','A & B']);assert.deepEqual([at('D18','E18'),js.D18.f,js.E18.f],[[1550.3,1550.3],'SUM(D10:D15)','SUM(E10:E15)'])
 assert.equal(X.read(journalFile('2028-02',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v,X.read(journalFile('2028-03',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v-31) // Feb 29, 2028
-// The grid: the page's numbers, with a total Excel works out
-const gs=X.read(gridFile('Utilities by location, November 2026',['Phone','Electric'],[{location:'01 - First & Main',cells:[{booked:10.1,flagged:false,low:false},{booked:-5,flagged:true,low:false}]}],X.CFB),{cellFormula:true}).Sheets['Utilities by location']
-assert.deepEqual(['A1','A4','B4','C4','D4','A5','B5','C5','D5'].map(k=>gs[k].v),['Utilities by location, November 2026','Location','Phone','Electric','Total','01 - First & Main',10.1,-5,5.1]);assert.equal(gs.D5.f,'SUM(B5:C5)')
+// The grid: each month beside the one before, with totals Excel works out; a wash with no month before is blank there
+const gs=X.read(gridFile({month:'Nov 2026',prior:'Oct 2026'},['Phone','Electric'],[{location:'01 - First & Main',cells:[{booked:10.1,prior:9,flagged:false,low:false},{booked:-5,prior:20.5,flagged:true,low:false}]},{location:'02 - New',cells:[{booked:1,prior:null,flagged:false,low:false},{booked:2,prior:null,flagged:false,low:false}]}],X.CFB),{cellFormula:true}).Sheets['Utilities by location']
+const g=(...c)=>c.map(k=>gs[k]?.v);assert.deepEqual(g('B4','D4','F4'),['Phone','Electric','Total']);assert.deepEqual(g('A5','B5','C5','F5','G5'),['Location','Nov 2026','Oct 2026','Nov 2026','Oct 2026'])
+assert.deepEqual(g('A6','B6','C6','D6','E6','F6','G6'),['01 - First & Main',10.1,9,-5,20.5,5.1,29.5]);assert.deepEqual([gs.F6.f,gs.G6.f],['B6+D6','C6+E6']);assert.deepEqual(g('B7','C7','F7','G7'),[1,undefined,3,undefined])
+assert.deepEqual(gs['!merges'].map(X.utils.encode_range),['B4:C4','D4:E4','F4:G4'])
+// The month before comes through even where it isn't used for the estimate: a wash that just reopened
+const ro=two(one(0,200),'Nov 26','Oct 26');const rc=suggestAccruals(ro,[ro],(l,m)=>m<'2026-11').rows[0].cells[2];assert.deepEqual([rc.prior,rc.before],[200,[]]);assert.equal(suggestAccruals(model.at(-1),model).rows[0].cells[0].prior,null)
 // Two QuickBooks names for one wash are one line, under the name with the bills, and counted once
 const tw=parseUtilitySheet(sheet({'08 - Annex':[[0,0,0,0,0,0,0],[0,0,0,0,0,0,0]],'08 - Main St':[[90,0,0,0,50,0,0],[90,0,0,700,50,0,0]],'09 - Ninth St':L['01 - First St']},['Nov 26','Oct 26']))
 const tr=suggestAccruals(tw,[tw]).rows;assert.deepEqual(tr.map(r=>[r.location,r.booked,r.accrue]),[['08 - Main St',140,700],['09 - Ninth St',1940.5,0]])

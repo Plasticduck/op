@@ -100,6 +100,7 @@ const isLocation = (s: string) => /^\d{2}\s*-/.test(s)
 export type UtilityCell = {
   gl: string
   booked: number
+  prior: number | null // the month before, null when no report or closed month has it
   before: { month: string; amount: number }[] // previous months, newest first
   usual: number | null // what a month normally costs, null when there's nothing to go on
   flagged: boolean // zero or negative
@@ -151,12 +152,14 @@ export function suggestAccruals(
   }
 
   const there = (month: string, location: string) => past.get(month)?.locations.some((l) => siteKey(l) === siteKey(location)) ?? false
+  const lastMonth = monthBefore(report.month)
   const yearAgo = `${+report.month.slice(0, 4) - 1}${report.month.slice(4)}`
 
   const rows = washes(report).map((location): UtilityRow => {
     const shut = closed(location, report.month)
     const cells = UTILITIES.map(({ gl }): UtilityCell => {
       const booked = read(report, report.month, location, gl) ?? 0
+      const prior = there(lastMonth, location) ? read(past.get(lastMonth)!, lastMonth, location, gl) ?? 0 : null
       const before = months.flatMap((month) => {
         // A location missing from an old report wasn't open yet, which isn't a zero.
         if (!there(month, location)) return []
@@ -174,14 +177,14 @@ export function suggestAccruals(
       // October 2026's were), and accruing the whole of it would book the cost twice.
       // Nothing is pumped at a closed wash, so none is due, and a negative is an earlier
       // accrual coming off. Filling it back in would book pumping that never happened.
-      if (shut && gl === PUMPING) return { gl, booked, before, usual: 0, flagged: booked < 0, low: false, over: 0, short: 0, accrue: booked < 0 ? 0 : null }
-      const last = before.find((b) => b.month === monthBefore(report.month))
+      if (shut && gl === PUMPING) return { gl, booked, prior, before, usual: 0, flagged: booked < 0, low: false, over: 0, short: 0, accrue: booked < 0 ? 0 : null }
+      const last = before.find((b) => b.month === lastMonth)
       const ran = usual !== null && last ? Math.max(0, cents(last.amount - usual)) : 0
       const short = usual !== null ? cents(usual - booked - ran) : 0
       const lastYear = there(yearAgo, location) ? read(past.get(yearAgo)!, yearAgo, location, gl) ?? 0 : 0
       const low = booked > 0 && usual !== null && booked < LOW * usual && short >= LOW_MIN && !(lastYear > 0 && booked >= LOW * lastYear)
       return {
-        gl, booked, before, usual, flagged, low,
+        gl, booked, prior, before, usual, flagged, low,
         over: booked < 0 || low ? ran : 0,
         short: low ? short : 0,
         accrue: flagged && usual !== null ? Math.max(0, cents(usual - booked - (booked < 0 ? ran : 0))) : null,
