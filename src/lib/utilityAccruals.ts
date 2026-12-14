@@ -153,7 +153,7 @@ export function suggestAccruals(
   const there = (month: string, location: string) => past.get(month)?.locations.some((l) => siteKey(l) === siteKey(location)) ?? false
   const yearAgo = `${+report.month.slice(0, 4) - 1}${report.month.slice(4)}`
 
-  const rows = report.locations.map((location): UtilityRow => {
+  const rows = washes(report).map((location): UtilityRow => {
     const shut = closed(location, report.month)
     const cells = UTILITIES.map(({ gl }): UtilityCell => {
       const booked = read(report, report.month, location, gl) ?? 0
@@ -200,6 +200,20 @@ export function suggestAccruals(
 // The same wash on two reports, even if its class was renamed in between.
 export const siteKey = (location: string) => location.match(/^\d{2}/)?.[0] ?? location
 
+// One name per wash. QuickBooks has two for site 8 (IBA beside Odessa Tres Hermanas); amounts
+// are added up by number, so listing both would show, and accrue, the same money twice. The
+// name with the bills on it is the one kept.
+function washes(report: ParsedReport): string[] {
+  const size = new Map<string, number>()
+  for (const l of report.lines) size.set(l.location, (size.get(l.location) ?? 0) + Math.abs(l.amount))
+  const names = new Map<string, string>()
+  for (const l of report.locations) {
+    const had = names.get(siteKey(l))
+    if (had === undefined || (size.get(l) ?? 0) > (size.get(had) ?? 0)) names.set(siteKey(l), l)
+  }
+  return [...names.values()]
+}
+
 export const monthBefore = (m: string) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 2, 15)).toISOString().slice(0, 7)
 
 // ---- The FP&A model ----------------------------------------------------------------
@@ -244,7 +258,8 @@ export function compareToFpa(report: ParsedReport, model: ParsedReport[]): { mon
     if (!closed) continue
     months.push(month)
     const ours = totals(report, month), theirs = totals(closed, month)
-    for (const location of new Set([...report.locations, ...closed.locations.filter((l) => !report.locations.some((x) => siteKey(x) === siteKey(l)))])) {
+    const here = washes(report)
+    for (const location of [...here, ...washes(closed).filter((l) => !here.some((x) => siteKey(x) === siteKey(l)))]) {
       for (const { gl } of UTILITIES) {
         const k = `${siteKey(location)}|${gl}`
         const a = ours.get(k) ?? 0, b = theirs.get(k) ?? 0

@@ -56,11 +56,18 @@ assert.deepEqual([cl(-200,200,shutFrom('2026-07')).flagged,cl(-200,200,shutFrom(
 // Reopened: the shut months aren't a usual month
 assert.equal(cl(0,200,(l,m)=>m<'2026-11').accrue,null)
 // The journal entry: a debit and a credit for each accrual, totals two rows down, in a file Excel's reader opens
-const X=(await import('xlsx')).default;const {journalFile}=await import('../src/lib/utilityJournal.ts')
+const X=(await import('xlsx')).default;const {journalFile,gridFile}=await import('../src/lib/utilityExports.ts')
 const jb=X.read(journalFile('2026-11',[{gl:'70088',location:1,amount:1200.1},{gl:'70089',location:1,amount:300.2},{gl:'70091',location:'A & B',amount:50}],X.CFB),{cellFormula:true,cellNF:true}),js=jb.Sheets.JE
 const at=(...c)=>c.map(k=>js[k]?.v);assert.deepEqual(at('A1','A2','A3','D3'),['MightyWash Operations','Month End Utilities Review/Accrual','As of the month end',46356])
 assert.deepEqual(at('A9','B9','C9','D9','E9'),['GL Account','Account Name','Location','Debit','Credit'])
 assert.deepEqual(at('A10','B10','C10','D10','E10'),[70088,'Electric',1,1200.1,undefined]);assert.deepEqual(at('A11','B11','C11','D11','E11'),[undefined,'Utilities Payable',1,undefined,1200.1])
 assert.deepEqual(at('A14','B14','C14'),[70091,'Water','A & B']);assert.deepEqual([at('D18','E18'),js.D18.f,js.E18.f],[[1550.3,1550.3],'SUM(D10:D15)','SUM(E10:E15)'])
 assert.equal(X.read(journalFile('2028-02',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v,X.read(journalFile('2028-03',[{gl:'70085',location:1,amount:1}],X.CFB)).Sheets.JE.D3.v-31) // Feb 29, 2028
+// The grid: the page's numbers, with a total Excel works out
+const gs=X.read(gridFile('Utilities by location, November 2026',['Phone','Electric'],[{location:'01 - First & Main',cells:[{booked:10.1,flagged:false,low:false},{booked:-5,flagged:true,low:false}]}],X.CFB),{cellFormula:true}).Sheets['Utilities by location']
+assert.deepEqual(['A1','A4','B4','C4','D4','A5','B5','C5','D5'].map(k=>gs[k].v),['Utilities by location, November 2026','Location','Phone','Electric','Total','01 - First & Main',10.1,-5,5.1]);assert.equal(gs.D5.f,'SUM(B5:C5)')
+// Two QuickBooks names for one wash are one line, under the name with the bills, and counted once
+const tw=parseUtilitySheet(sheet({'08 - Annex':[[0,0,0,0,0,0,0],[0,0,0,0,0,0,0]],'08 - Main St':[[90,0,0,0,50,0,0],[90,0,0,700,50,0,0]],'09 - Ninth St':L['01 - First St']},['Nov 26','Oct 26']))
+const tr=suggestAccruals(tw,[tw]).rows;assert.deepEqual(tr.map(r=>[r.location,r.booked,r.accrue]),[['08 - Main St',140,700],['09 - Ninth St',1940.5,0]])
+assert.equal(compareToFpa(tw,[{...tw,month:'2026-10',months:['2026-10'],lines:tw.lines.filter(l=>l.month==='2026-10')}]).checked,14)
 console.log('all checks passed')

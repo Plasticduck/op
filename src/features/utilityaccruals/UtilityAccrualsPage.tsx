@@ -43,6 +43,7 @@ function closedNote(sites: FpaSite[], location: string, month: string): string |
   return site.reopen_date.slice(0, 7) > month ? `Closed since ${monthName(site.closed_from, true)}, reopens ${monthName(site.reopen_date, true)}` : null
 }
 
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const size = (n: number | null) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 
@@ -120,12 +121,23 @@ export default function UtilityAccrualsPage() {
   const exportJe = async () => {
     if (!view) return
     try {
-      const [{ CFB }, { journalFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityJournal')])
+      const [{ CFB }, { journalFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
       const file = journalFile(view.report.month, entry.map((f) => ({ gl: f.gl, location: Number(siteKey(f.location)), amount: f.accrue! })), CFB)
-      saveFile(`Utilities JE ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      saveFile(`Utilities JE ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
       setError(null)
     } catch {
       setError("The journal entry couldn't be created. Refresh the page and try again.")
+    }
+  }
+  const exportGrid = async () => {
+    if (!view) return
+    try {
+      const [{ CFB }, { gridFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
+      const file = gridFile(`Utilities by location, ${monthName(view.report.month)}`, UTILITIES.map((u) => u.name), view.rows, CFB)
+      saveFile(`Utilities by location ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
+      setError(null)
+    } catch {
+      setError("The Excel file couldn't be created. Refresh the page and try again.")
     }
   }
 
@@ -223,9 +235,12 @@ export default function UtilityAccrualsPage() {
 
           {/* Everything on the report */}
           <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card">
-            <div className="border-b border-border px-4 py-3">
-              <h2 className="text-sm font-semibold text-ink">Utilities by location, {monthName(view.report.month)}</h2>
-              <p className="text-xs text-ink-muted">Red is zero or negative. Yellow is unusually low.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Utilities by location, {monthName(view.report.month)}</h2>
+                <p className="text-xs text-ink-muted">Red is zero or negative. Yellow is unusually low.</p>
+              </div>
+              <Button size="sm" onClick={() => void exportGrid()}><Download className="size-4" /> Export</Button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
