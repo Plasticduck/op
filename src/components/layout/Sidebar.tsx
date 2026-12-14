@@ -8,6 +8,7 @@ import {
   FileSignature,
   Armchair,
   BookOpenCheck,
+  BookText,
   Boxes,
   Cctv,
   PlugZap,
@@ -437,6 +438,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: PlugZap,
         roles: ['owner'],
         emails: ['kevan@washlyfe.com'], // being built: visible to Kevan only
+      },
+      {
+        to: '/app/accounting-processes',
+        label: 'Accounting Processes & Procedures',
+        icon: BookText,
+        roles: ['owner'],
+        emails: ['kevan@washlyfe.com'], // Kevan only for now; RLS lets in whoever he grants it to (0287)
       },
       {
         to: '/app/quickbooks',

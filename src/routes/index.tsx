@@ -150,6 +150,8 @@ const BonusesPage = lz(() => import('@/features/opssuite/BonusesPage'))
 const CommissionsPage = lz(() => import('@/features/opssuite/CommissionsPage'))
 const MsaTranscriptsPage = lz(() => import('@/features/opssuite/msaTranscripts/MsaTranscriptsPage'))
 const UtilityAccrualsPage = lz(() => import('@/features/utilityaccruals/UtilityAccrualsPage'))
+const AccountingProcessesPage = lz(() => import('@/features/accountingprocesses/AccountingProcessesPage'))
+const AccountingProcessPage = lz(() => import('@/features/accountingprocesses/ProcessPage'))
 const QuickBooksPage = lz(() => import('@/features/quickbooks/QuickBooksPage'))
 const FpaPage = lz(() => import('@/features/fpa/FpaPage'))
 const EventPayPage = lz(() => import('@/features/opssuite/EventPayPage'))
@@ -349,6 +351,8 @@ export const router = createBrowserRouter([
           { path: 'commissions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<CommissionsPage />)}</RequireEmails> },
           { path: 'msa-transcripts', element: <RequireRole allow={['owner']}><RequireSitePerformance>{s(<MsaTranscriptsPage />)}</RequireSitePerformance></RequireRole> },
           { path: 'utility-accruals', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<UtilityAccrualsPage />)}</RequireEmails> },
+          { path: 'accounting-processes', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<AccountingProcessesPage />)}</RequireEmails> },
+          { path: 'accounting-processes/:slug', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<AccountingProcessPage />)}</RequireEmails> },
           { path: 'quickbooks', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<QuickBooksPage />)}</RequireEmails> },
           // Kevan's page. The model's data is kept to the fpa_readers list in the database.
           { path: 'fpa', element: <RequireEmails allow={FPA_PAGE_EMAILS}>{s(<FpaPage />)}</RequireEmails> },

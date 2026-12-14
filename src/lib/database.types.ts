@@ -894,6 +894,109 @@ export type Database = {
           },
         ]
       }
+      accounting_process_images: {
+        Row: {
+          account_id: string
+          alt: string
+          created_at: string
+          data: string
+          height: number
+          id: string
+          key: string
+          mime: string
+          process_id: string
+          width: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          alt?: string
+          created_at?: string
+          data: string
+          height: number
+          id?: string
+          key: string
+          mime: string
+          process_id: string
+          width: number
+        }
+        Update: {
+          account_id?: string
+          alt?: string
+          created_at?: string
+          data?: string
+          height?: number
+          id?: string
+          key?: string
+          mime?: string
+          process_id?: string
+          width?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_process_images_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "accounting_process_images_process_id_fkey"
+            columns: ["process_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_processes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      accounting_processes: {
+        Row: {
+          account_id: string
+          area: string
+          body: NonNullable<Json>
+          created_at: string
+          id: string
+          slug: string
+          sort: number
+          summary: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          area: string
+          body?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          slug: string
+          sort?: number
+          summary?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          area?: string
+          body?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          slug?: string
+          sort?: number
+          summary?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_processes_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       accounts: {
         Row: {
           account_type: string

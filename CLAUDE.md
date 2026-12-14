@@ -230,6 +230,10 @@ src/
                             in the accrual total. A wash the FP&A has as closed gets no pumping accrual (Kevan's calls)
                             Export JE writes the accruals in accounting's journal entry layout and Export the location grid
                             (lib/utilityExports.ts, on lib/styledXlsx.ts: Excel with bold and fills, which xlsx can't write)
+    accountingprocesses/    Finance > Accounting Processes & Procedures (/app/accounting-processes, kevan only until he grants it):
+                            Accounts Payable / Accounts Receivable tabs, one page per process. The contents (steps, tables and
+                            screenshots) live in accounting_processes + accounting_process_images (0287), never in the repo or the
+                            bundle: they name bank accounts, rents and vendors. Block types: lib/queries/accountingProcesses.ts
     purchasing/             Finance > Purchase Request (/app/purchase-requests): drafts, approvers
                             (in order or any order, owner approval rules by amount/category), e-signed
                             by the requester then each approver, sealed PDF with a certificate of
@@ -277,7 +281,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0286.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0287.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
