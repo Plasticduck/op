@@ -2,7 +2,7 @@
 // Checks lib/utilityAccruals.ts on a made-up report laid out the way QuickBooks exports a
 // Profit & Loss by class with a previous month beside it.
 import assert from 'node:assert/strict'
-const {parseUtilitySheet,suggestAccruals,monthOf}=await import('../src/lib/utilityAccruals.ts')
+const {parseUtilitySheet,suggestAccruals,monthOf,fpaMonths,compareToFpa,billedMonths,testEstimate}=await import('../src/lib/utilityAccruals.ts')
 const A=['70085 · Phone','70086 · Internet','70087 · Pumping','70088 · Electric','70089 · Garbage & Recycling','70090 · Gas','70091 · Water/Storm/Sewer']
 const L={'01 - First St':[[100,0,400,1000.5,90,50,300],[100,0,300,900.25,90,50,310]],'02 - Second St':[[90,140,200,800,120,45,250],[90,140,200,700,120,60,240]],'03 - Third St':[[90,210,-200,500.1,80,60,110],[90,210,200,-75.5,80,90,550]]}
 const sheet=(L,[m,p],{str=false,bad=false}={})=>{const pad=['','','','',''];const c=Object.keys(L);const v=n=>str?(n<0?`-${Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2})}`:n.toLocaleString('en-US',{minimumFractionDigits:2})):n
@@ -26,4 +26,21 @@ const p=suggestAccruals(nov,[nov,sep,octEarly]);assert.deepEqual(p.months,['2026
 const q=suggestAccruals(nov,[nov]).rows[0].cells;assert.deepEqual([q[2].flagged,q[2].accrue,q[0].flagged],[true,null,false])
 // A wash that wasn't on last month's report
 const neu=suggestAccruals(nov,[parseUtilitySheet(sheet({'01 - First St':L['01 - First St']},['Sep 26','Aug 26']))]);assert.equal(neu.rows[0].cells[2].before.length,1)
+// ---- Against the FP&A model's closed months (made-up lines)
+const ym=i=>`20${25+Math.floor(i/12)}-${String(i%12+1).padStart(2,'0')}`
+// Oct 2025 to Oct 2026; pumping billed every third month; site 02 opened in Aug 2026
+const F=[];for(let i=9;i<=21;i++){const month=`${ym(i)}-01`;F.push({month,qb_class:'01 - First St',gl:'70085',amount:100},{month,qb_class:'01 - First St',gl:'70088',amount:1000+i});if(i%3===0)F.push({month,qb_class:'01 - First St',gl:'70087',amount:900});if(i>=19)F.push({month,qb_class:'02 - Second St',gl:'70085',amount:50});F.push({month,qb_class:'Corporate',gl:'70085',amount:7},{month,qb_class:'01 - First St',gl:'70080',amount:5})}
+const model=fpaMonths(F);assert.equal(model.length,13);assert.equal(model[0].month,'2026-10');assert.deepEqual(model[0].locations,['01 - First St','02 - Second St']);assert.deepEqual(model.at(-1).locations,['01 - First St'])
+assert(model.every(m=>m.lines.every(l=>l.gl!=='70080')))
+// The model fills the months no report covers, and a report wins where both have one
+const two=(l,m,p)=>parseUtilitySheet(sheet(l,[m,p]));const nv=two({'01 - First St':[[0,0,0,0,0,0,0],[110,0,0,1021,0,0,0]]},'Nov 26','Oct 26')
+const filled=suggestAccruals(nv,[nv,...model]);assert.deepEqual(filled.months,['2026-10','2026-09','2026-08']);assert.deepEqual(filled.rows[0].cells[0].before.map(b=>b.amount),[110,100,100]);assert.equal(filled.rows[0].cells[0].accrue,100);assert.equal(filled.rows[0].cells[3].accrue,1020)
+const d=compareToFpa(nv,model);assert.deepEqual(d.months,['2026-10']);assert.equal(d.checked,14)
+assert.deepEqual(d.differences.map(x=>[x.location.slice(0,2),x.gl,x.report,x.fpa]),[['01','70085',110,100],['01','70087',0,900],['02','70085',0,50]].filter(x=>!(x[1]==='70087'&&21%3)))
+assert.equal(billedMonths(model,'2026-11','01 - First St','70087'),4);assert.equal(billedMonths(model,'2026-11','02 - Second St','70085'),null);assert.equal(billedMonths(model,'2026-10','01 - First St','70085'),12)
+const t12=testEstimate(model);assert.equal(t12.months.length,10);const ph=t12.byUtility[0];assert.deepEqual([ph.actual,ph.estimate,ph.miss],[1000,1000,0]);const el=t12.byUtility[3];assert.equal(el.miss,20)
+// A negative after a month that ran high is that month being corrected
+const neg=(now,a,b,c)=>{const x=two(one(now,a),'Nov 26','Oct 26');return suggestAccruals(x,[x,two(one(b,c),'Sep 26','Aug 26')]).rows[0].cells[2]}
+assert.deepEqual([neg(-200,200,200,200).accrue,neg(-200,200,200,200).over],[400,0]);assert.deepEqual([neg(-300,1000,200,200).accrue,neg(-300,1000,200,200).over],[0,800]);assert.equal(neg(-300,250,200,200).accrue,450);assert.equal(neg(0,1000,200,200).accrue,200)
+assert(Object.is(suggestAccruals(fpaMonths([{month:'2026-10-01',qb_class:'01 - First St',gl:'70090',amount:-0.001}])[0],[]).rows[0].cells[5].booked,-0)===false)
 console.log('all checks passed')

@@ -222,8 +222,10 @@ src/
                             (utility_report.ts) and keeps it in utility_reports + the private utility-reports bucket (0285)
                             The page reads the Excel file in the browser (lib/utilityAccruals.ts, pure; check it with
                             node --experimental-strip-types scripts/test-utility-accruals.mjs): accounts 70085-70091 by location,
-                            zero or negative flagged, accrual = middle of the last three months less what's booked. History comes
-                            only from the emailed reports, never the FP&A model (Kevan's call)
+                            zero or negative flagged, accrual = middle of the last three months less what's booked (and, on a
+                            negative, less what last month ran over). The FP&A model's closed months fill in history no report has,
+                            can be picked as a month, and are what the report and the estimate are tested against (FpaChecks.tsx);
+                            fpa_readers RLS applies, so without it the page runs on the reports alone
     purchasing/             Finance > Purchase Request (/app/purchase-requests): drafts, approvers
                             (in order or any order, owner approval rules by amount/category), e-signed
                             by the requester then each approver, sealed PDF with a certificate of

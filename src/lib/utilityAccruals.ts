@@ -2,7 +2,7 @@
 // (Profit & Loss by class, this month beside earlier ones) and suggests what to accrue.
 // Pure: the caller hands over the sheet as rows of cells. Kevan's rules (2026-12-14): only
 // the Utilities accounts, by location, flag zeros and negatives, estimate from previous
-// months, and take everything from these reports, never from the FP&A model.
+// months. The FP&A model's closed months fill in history and are what it's tested against.
 
 export const UTILITIES = [
   { gl: '70085', name: 'Phone' },
@@ -24,7 +24,8 @@ export type ParsedReport = {
   mismatches: string[] // locations whose lines don't add up to the report's own total
 }
 
-const cents = (n: number) => Math.round(n * 100) / 100
+// `|| 0` turns -0 into 0, which would otherwise print as -0.00.
+const cents = (n: number) => Math.round(n * 100) / 100 || 0
 const text = (c: unknown) => String(c ?? '').replace(/\s+/g, ' ').trim()
 
 // QuickBooks writes a month as "Nov 26". Anything else on that row ("$ Change") is ignored.
@@ -102,6 +103,7 @@ export type UtilityCell = {
   before: { month: string; amount: number }[] // previous months, newest first
   usual: number | null // what a month normally costs, null when there's nothing to go on
   flagged: boolean
+  over: number // on a negative: how far last month ran over the usual, already taken off the accrual
   accrue: number | null // null on a flagged line = no estimate, someone has to decide
 }
 export type UtilityRow = { location: string; cells: UtilityCell[]; booked: number; accrue: number }
@@ -149,8 +151,12 @@ export function suggestAccruals(report: ParsedReport, all: ParsedReport[]): { ro
       // A zero is only a missing bill if there's ever anything here.
       const flagged = booked < 0 || (booked === 0 && (before.length === 0 || before.some((b) => b.amount !== 0)))
       // A negative is last month's accrual reversed with no bill behind it yet, so it takes
-      // the usual amount plus what was reversed to leave a normal month.
-      return { gl, booked, before, usual, flagged, accrue: flagged && usual !== null ? cents(usual - booked) : null }
+      // the usual amount plus what was reversed to leave a normal month. Unless last month
+      // ran high: then the negative is at least partly that month being corrected (both of
+      // October 2026's were), and accruing the whole of it would book the cost twice.
+      const last = before.find((b) => b.month === monthBefore(report.month))
+      const over = booked < 0 && usual !== null && last ? Math.max(0, cents(last.amount - usual)) : 0
+      return { gl, booked, before, usual, flagged, over, accrue: flagged && usual !== null ? Math.max(0, cents(usual - booked - over)) : null }
     })
     return {
       location,
@@ -163,4 +169,91 @@ export function suggestAccruals(report: ParsedReport, all: ParsedReport[]): { ro
 }
 
 // The same wash on two reports, even if its class was renamed in between.
-const siteKey = (location: string) => location.match(/^\d{2}/)?.[0] ?? location
+export const siteKey = (location: string) => location.match(/^\d{2}/)?.[0] ?? location
+
+export const monthBefore = (m: string) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 2, 15)).toISOString().slice(0, 7)
+
+// ---- The FP&A model ----------------------------------------------------------------
+
+export type FpaLine = { month: string; qb_class: string | null; gl: string | null; amount: number }
+
+// The model's QuickBooks lines, as one report per closed month, newest first. One per month
+// so a wash that hadn't opened yet is missing from that month rather than zero in it.
+export function fpaMonths(rows: FpaLine[]): ParsedReport[] {
+  const byMonth = new Map<string, UtilityLine[]>()
+  for (const r of rows) {
+    const location = text(r.qb_class)
+    if (!isLocation(location) || !UTILITIES.some((u) => u.gl === r.gl)) continue
+    const month = r.month.slice(0, 7)
+    byMonth.set(month, [...(byMonth.get(month) ?? []), { month, location, gl: r.gl!, amount: r.amount }])
+  }
+  return [...byMonth].sort((a, b) => b[0].localeCompare(a[0])).map(([month, lines]) => ({
+    month, months: [month], locations: [...new Set(lines.map((l) => l.location))].sort(), lines, mismatches: [],
+  }))
+}
+
+const totals = (r: ParsedReport, month: string) => {
+  const t = new Map<string, number>()
+  for (const l of r.lines) {
+    if (l.month !== month) continue
+    const k = `${siteKey(l.location)}|${l.gl}`
+    t.set(k, cents((t.get(k) ?? 0) + l.amount))
+  }
+  return t
+}
+
+export type Difference = { month: string; location: string; gl: string; report: number; fpa: number }
+
+// The report's earlier months against the model's. They come from the same books, so a
+// difference is something booked or changed after the model was loaded.
+export function compareToFpa(report: ParsedReport, model: ParsedReport[]): { months: string[]; checked: number; differences: Difference[] } {
+  const differences: Difference[] = []
+  const months: string[] = []
+  let checked = 0
+  for (const month of report.months) {
+    const closed = model.find((m) => m.month === month)
+    if (!closed) continue
+    months.push(month)
+    const ours = totals(report, month), theirs = totals(closed, month)
+    for (const location of new Set([...report.locations, ...closed.locations.filter((l) => !report.locations.some((x) => siteKey(x) === siteKey(l)))])) {
+      for (const { gl } of UTILITIES) {
+        const k = `${siteKey(location)}|${gl}`
+        const a = ours.get(k) ?? 0, b = theirs.get(k) ?? 0
+        checked++
+        if (Math.abs(a - b) >= 0.01) differences.push({ month, location, gl, report: a, fpa: b })
+      }
+    }
+  }
+  return { months, checked, differences }
+}
+
+// How many of the 12 months before `month` had a bill, for telling a late bill from one that
+// only comes every few months. Null with less than a year to count.
+export function billedMonths(model: ParsedReport[], month: string, location: string, gl: string): number | null {
+  const year = model.filter((m) => m.month < month).slice(0, 12)
+  if (year.length < 12 || !year.every((m) => m.locations.some((l) => siteKey(l) === siteKey(location)))) return null
+  return year.filter((m) => (totals(m, m.month).get(`${siteKey(location)}|${gl}`) ?? 0) !== 0).length
+}
+
+export type EstimateTest = { gl: string; actual: number; estimate: number; miss: number }
+
+// What the usual month would have said for each closed month, against what was booked.
+// `miss` adds up every line's error, so highs and lows don't cancel out.
+export function testEstimate(model: ParsedReport[]): { months: string[]; byUtility: EstimateTest[] } {
+  const byUtility: EstimateTest[] = UTILITIES.map(({ gl }) => ({ gl, actual: 0, estimate: 0, miss: 0 }))
+  const months: string[] = []
+  model.slice(0, 12).forEach((closed, i) => {
+    if (model.length < i + 1 + LOOK_BACK) return
+    months.push(closed.month)
+    for (const row of suggestAccruals(closed, model).rows) {
+      row.cells.forEach((c, n) => {
+        if (c.before.length < LOOK_BACK) return // a new wash has no usual month yet
+        const t = byUtility[n]
+        t.actual += c.booked
+        t.estimate += c.usual ?? 0
+        t.miss += Math.abs((c.usual ?? 0) - c.booked)
+      })
+    }
+  })
+  return { months, byUtility }
+}

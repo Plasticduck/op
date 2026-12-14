@@ -28,7 +28,7 @@ export type FpaVersion = {
 export type FpaEntity = { key: string; label: string; kind: 'group' | 'site' | 'other'; filter_field: string | null; filter_value: string | null; sort: number }
 export type FpaSite = {
   key: string; site_number: number | null; name: string | null; region: string | null; segment: string | null; format: string | null
-  status: string | null; open_date: string | null; same_store: boolean | null; sort: number
+  status: string | null; open_date: string | null; closed_from: string | null; reopen_date: string | null; same_store: boolean | null; sort: number
 }
 export type FpaMetricRow = { entity_key: string; metric: string; month: string; value: number }
 export type FpaPlRow = { month: string; account: string | null; gl: string | null; amount: number; site_key: string | null }
@@ -70,7 +70,7 @@ export const fpa = {
     return (data ?? []) as FpaEntity[]
   },
   sites: async (): Promise<FpaSite[]> => {
-    const { data, error } = await supabase.from('fpa_current_sites').select('key, site_number, name, region, segment, format, status, open_date, same_store, sort').order('sort')
+    const { data, error } = await supabase.from('fpa_current_sites').select('key, site_number, name, region, segment, format, status, open_date, closed_from, reopen_date, same_store, sort').order('sort')
     if (error) throw new Error(error.message)
     return (data ?? []) as FpaSite[]
   },
@@ -97,6 +97,12 @@ export const fpa = {
       else if (filter.field === 'same_store') q = q.eq('same_store', true)
       return q.order('month').range(from, to)
     }).then((rows) => rows.map(num)),
+  // Every wash's lines for a few GL accounts, by QuickBooks class (Utility Accruals).
+  accountLines: (gls: string[], fromMonth: string) =>
+    allPages<{ month: string; qb_class: string | null; gl: string | null; amount: number }>((from, to) =>
+      supabase.from('fpa_current_pl_lines').select('month, qb_class, gl, amount')
+        .in('gl', gls).gte('month', fromMonth).order('month').order('qb_class').order('gl').order('amount').range(from, to),
+    ).then((rows) => rows.map(num)),
   budget: async (): Promise<FpaBudgetRow[]> => {
     const { data, error } = await supabase.from('fpa_current_budget_ytd').select('*').order('sort')
     if (error) throw new Error(error.message)
