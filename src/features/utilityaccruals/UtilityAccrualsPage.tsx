@@ -9,7 +9,7 @@ import { fpa, type FpaSite } from '@/lib/queries/fpa'
 import { saveFile } from '@/lib/csv'
 import { EstimateVsFpa, ReportVsFpa } from './FpaChecks'
 import { FlaggedTable, type FlaggedLine } from './FlaggedTable'
-import { money, monthName } from './format'
+import { money, monthName, utilityName } from './format'
 
 // Finance > Utility Accruals. The monthly QuickBooks report arrives by email; this shows its
 // Utilities section by location, the bills that look missing (zero or negative), and what to
@@ -129,6 +129,30 @@ export default function UtilityAccrualsPage() {
       setError("The journal entry couldn't be created. Refresh the page and try again.")
     }
   }
+  const exportAccruals = async () => {
+    if (!view) return
+    try {
+      const [{ CFB }, { accrualsFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
+      const fromFpa = view.fromFpa ? new Set<string>() : view.filled
+      const file = accrualsFile(
+        { month: monthName(view.report.month, true), before: view.before.map((m) => ({ name: monthName(m, true), fpa: fromFpa.has(m) })) },
+        view.flagged.map((l) => ({
+          location: l.location,
+          utility: utilityName(l.gl),
+          booked: l.booked,
+          before: view.before.map((m) => l.before.find((b) => b.month === m)?.amount ?? null),
+          usual: l.usual,
+          accrue: l.accrue,
+          notes: [...(l.closed ? [l.closed] : []), ...l.notes],
+        })),
+        CFB,
+      )
+      saveFile(`Utilities to accrue ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
+      setError(null)
+    } catch {
+      setError("The Excel file couldn't be created. Refresh the page and try again.")
+    }
+  }
   const exportGrid = async () => {
     if (!view) return
     try {
@@ -203,7 +227,12 @@ export default function UtilityAccrualsPage() {
                 <p className="text-xs text-ink-muted">Zero or negative, where there has been a bill in the months before.</p>
                 {unpriced > 0 && <p className="text-xs text-warn">{unpriced === 1 ? '1 line has' : `${unpriced} lines have`} no estimate and {unpriced === 1 ? "isn't" : "aren't"} in the total or the journal entry.</p>}
               </div>
-              {entry.length > 0 && <Button size="sm" onClick={() => void exportJe()}><Download className="size-4" /> Export JE</Button>}
+              {view.flagged.length > 0 && (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => void exportAccruals()}><Download className="size-4" /> Export</Button>
+                  {entry.length > 0 && <Button size="sm" onClick={() => void exportJe()}><Download className="size-4" /> Export JE</Button>}
+                </div>
+              )}
             </div>
             {view.flagged.length === 0 ? (
               <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-ink-muted"><CheckCircle2 className="size-4 text-ok" /> Every utility with a bill in earlier months has one this month.</p>

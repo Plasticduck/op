@@ -40,6 +40,49 @@ export function journalFile(month: string, lines: JournalLine[], zip: Zip): Uint
   return styledXlsx({ name: 'JE', widths: [11.5, 17, 10.5, 13.5, 13.5], rows }, zip)
 }
 
+// ---- To accrue ----------------------------------------------------------------------
+// The page's "To accrue" table: the month, the months the estimate is made from, the usual
+// month and the accrual. The notes the page shows under a line get a column of their own, last,
+// so the amounts sit together and can be filtered.
+
+export type AccrualLine = { location: string; utility: string; booked: number; before: (number | null)[]; usual: number | null; accrue: number | null; notes: string[] }
+
+const HEADER_ROW = 5
+
+export function accrualsFile(names: { month: string; before: { name: string; fpa: boolean }[] }, lines: AccrualLine[], zip: Zip): Uint8Array {
+  const col = (i: number) => String.fromCharCode(65 + i)
+  const usual = col(3 + names.before.length), accrue = col(4 + names.before.length), notes = col(5 + names.before.length)
+  const heads = ['Location', 'Utility', names.month, ...names.before.map((b) => (b.fpa ? `${b.name} (FP&A)` : b.name)), 'Usual month', 'Accrue', 'Notes']
+  const first = HEADER_ROW + 1, end = first + lines.length
+  const rows = [
+    { n: 1, cells: [text('A1', `Utilities to accrue, ${names.month}`, STYLE.bold)] },
+    { n: 2, cells: [text('A2', 'Zero or negative, where there has been a bill in the months before. A line with no estimate is not in the total.', STYLE.muted)] },
+    ...(names.before.some((b) => b.fpa) ? [{ n: 3, cells: [text('A3', 'Months marked (FP&A) come from the FP&A model, where no emailed report covers them.', STYLE.muted)] }] : []),
+    { n: HEADER_ROW, cells: heads.map((h, i) => text(`${col(i)}${HEADER_ROW}`, h, i < 2 || i === heads.length - 1 ? STYLE.bold : STYLE.boldRight)) },
+    ...lines.map((l, i) => {
+      const n = first + i
+      return {
+        n,
+        cells: [
+          text(`A${n}`, l.location),
+          text(`B${n}`, l.utility),
+          number(`C${n}`, l.booked, STYLE.red),
+          // Blank, not zero, for a month with nothing to show, as on the page.
+          ...l.before.flatMap((b, j) => (b === null ? [] : [number(`${col(3 + j)}${n}`, b, STYLE.mutedAmount)])),
+          ...(l.usual === null ? [] : [number(`${usual}${n}`, l.usual, STYLE.amount)]),
+          l.accrue === null ? text(`${accrue}${n}`, 'No estimate', STYLE.yellow) : number(`${accrue}${n}`, l.accrue, STYLE.boldAmount),
+          ...(l.notes.length ? [text(`${notes}${n}`, l.notes.join('; '), STYLE.muted)] : []),
+        ],
+      }
+    }),
+    // Summed by Excel, so the total follows an edited line; SUM skips "No estimate", as the page's total does.
+    { n: end, cells: [text(`A${end}`, 'Total', STYLE.bold), number(`${accrue}${end}`, cents(lines.reduce((a, l) => a + (l.accrue ?? 0), 0)), STYLE.boldAmount, `SUM(${accrue}${first}:${accrue}${end - 1})`)] },
+  ]
+  return styledXlsx({
+    name: 'To accrue', widths: [30, 22, 12, ...names.before.map(() => 15), 13, 13, 45], rows, freeze: first,
+  }, zip)
+}
+
 // ---- Utilities by location ----------------------------------------------------------
 // The page's grid with the month before beside each amount, the way the QuickBooks report has
 // it. The red and yellow are the page's, so they're only on the month itself.

@@ -74,4 +74,17 @@ const ro=two(one(0,200),'Nov 26','Oct 26');const rc=suggestAccruals(ro,[ro],(l,m
 const tw=parseUtilitySheet(sheet({'08 - Annex':[[0,0,0,0,0,0,0],[0,0,0,0,0,0,0]],'08 - Main St':[[90,0,0,0,50,0,0],[90,0,0,700,50,0,0]],'09 - Ninth St':L['01 - First St']},['Nov 26','Oct 26']))
 const tr=suggestAccruals(tw,[tw]).rows;assert.deepEqual(tr.map(r=>[r.location,r.booked,r.accrue]),[['08 - Main St',140,700],['09 - Ninth St',1940.5,0]])
 assert.equal(compareToFpa(tw,[{...tw,month:'2026-10',months:['2026-10'],lines:tw.lines.filter(l=>l.month==='2026-10')}]).checked,14)
+// To accrue: the page's table, FP&A months marked, blanks kept blank, notes last, a total Excel works out that skips "No estimate"
+const {accrualsFile}=await import('../src/lib/utilityExports.ts')
+const ab=accrualsFile({month:'Nov 2026',before:[{name:'Oct 2026',fpa:false},{name:'Sep 2026',fpa:true}]},[
+  {location:'01 - First & Main',utility:'Pumping',booked:-100,before:[100,200],usual:150,accrue:250.5,notes:['Closed since Jul 2026','No pumping while closed']},
+  {location:'02 - New',utility:'Water',booked:0,before:[80,null],usual:null,accrue:null,notes:[]},
+  {location:'03 - Third',utility:'Gas',booked:0,before:[40,40],usual:40,accrue:40,notes:[]}],X.CFB)
+const as=X.read(ab,{cellFormula:true}).Sheets['To accrue'],a=(...c)=>c.map(k=>as[k]?.v)
+assert.deepEqual(a('A1','A3'),['Utilities to accrue, Nov 2026','Months marked (FP&A) come from the FP&A model, where no emailed report covers them.'])
+assert.deepEqual(a('A5','B5','C5','D5','E5','F5','G5','H5'),['Location','Utility','Nov 2026','Oct 2026','Sep 2026 (FP&A)','Usual month','Accrue','Notes'])
+assert.deepEqual(a('A6','B6','C6','D6','E6','F6','G6','H6'),['01 - First & Main','Pumping',-100,100,200,150,250.5,'Closed since Jul 2026; No pumping while closed'])
+assert.deepEqual(a('C7','D7','E7','F7','G7','H7'),[0,80,undefined,undefined,'No estimate',undefined])
+assert.deepEqual([a('A9','G9'),as.G9.f],[['Total',290.5],'SUM(G6:G8)'])
+assert.equal(X.read(accrualsFile({month:'Nov 2026',before:[{name:'Oct 2026',fpa:false}]},[],X.CFB)).Sheets['To accrue'].A3,undefined)
 console.log('all checks passed')
