@@ -7,6 +7,7 @@ import { billedMonths, fpaMonths, monthBefore, siteKey, suggestAccruals, UTILITI
 import { utilityReports, type ReadReport, type UtilityReport } from '@/lib/queries/utilityReports'
 import { fpa, type FpaSite } from '@/lib/queries/fpa'
 import { saveFile } from '@/lib/csv'
+import type { Zip } from '@/lib/styledXlsx'
 import { EstimateVsFpa, ReportVsFpa } from './FpaChecks'
 import { FlaggedTable, type FlaggedLine } from './FlaggedTable'
 import { money, monthName, utilityName } from './format'
@@ -118,52 +119,42 @@ export default function UtilityAccrualsPage() {
   // Every accrual on the list. A line with no estimate has no amount to book, and zero books nothing.
   const entry = (view?.flagged ?? []).filter((f) => (f.accrue ?? 0) > 0)
   const unpriced = (view?.flagged ?? []).filter((f) => f.accrue === null).length
-  const exportJe = async () => {
+  // The Excel files. The writer loads only when one is asked for.
+  const exportXlsx = async (title: string, make: (lib: typeof import('@/lib/utilityExports'), zip: Zip) => Uint8Array, failed = "The Excel file couldn't be created. Refresh the page and try again.") => {
     if (!view) return
     try {
-      const [{ CFB }, { journalFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
-      const file = journalFile(view.report.month, entry.map((f) => ({ gl: f.gl, location: Number(siteKey(f.location)), amount: f.accrue! })), CFB)
-      saveFile(`Utilities JE ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
+      const [{ CFB }, lib] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
+      saveFile(`${title} ${monthName(view.report.month, true)}.xlsx`, new Blob([make(lib, CFB) as BlobPart], { type: XLSX_TYPE }))
       setError(null)
     } catch {
-      setError("The journal entry couldn't be created. Refresh the page and try again.")
+      setError(failed)
     }
   }
-  const exportAccruals = async () => {
-    if (!view) return
-    try {
-      const [{ CFB }, { accrualsFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
-      const fromFpa = view.fromFpa ? new Set<string>() : view.filled
-      const file = accrualsFile(
-        { month: monthName(view.report.month, true), before: view.before.map((m) => ({ name: monthName(m, true), fpa: fromFpa.has(m) })) },
-        view.flagged.map((l) => ({
-          location: l.location,
-          utility: utilityName(l.gl),
-          booked: l.booked,
-          before: view.before.map((m) => l.before.find((b) => b.month === m)?.amount ?? null),
-          usual: l.usual,
-          accrue: l.accrue,
-          notes: [...(l.closed ? [l.closed] : []), ...l.notes],
-        })),
-        CFB,
-      )
-      saveFile(`Utilities to accrue ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
-      setError(null)
-    } catch {
-      setError("The Excel file couldn't be created. Refresh the page and try again.")
+  // The two tables as the files have them.
+  const accrualTable = (v: NonNullable<typeof view>) => {
+    const fromFpa = v.fromFpa ? new Set<string>() : v.filled
+    return {
+      names: { month: monthName(v.report.month, true), before: v.before.map((m) => ({ name: monthName(m, true), fpa: fromFpa.has(m) })) },
+      lines: v.flagged.map((l) => ({
+        location: l.location,
+        utility: utilityName(l.gl),
+        booked: l.booked,
+        before: v.before.map((m) => l.before.find((b) => b.month === m)?.amount ?? null),
+        usual: l.usual,
+        accrue: l.accrue,
+        notes: [...(l.closed ? [l.closed] : []), ...l.notes],
+      })),
     }
   }
-  const exportGrid = async () => {
-    if (!view) return
-    try {
-      const [{ CFB }, { gridFile }] = await Promise.all([import('xlsx'), import('@/lib/utilityExports')])
-      const file = gridFile({ month: monthName(view.report.month, true), prior: monthName(monthBefore(view.report.month), true) }, UTILITIES.map((u) => u.name), view.rows, CFB)
-      saveFile(`Utilities by location ${monthName(view.report.month, true)}.xlsx`, new Blob([file as BlobPart], { type: XLSX_TYPE }))
-      setError(null)
-    } catch {
-      setError("The Excel file couldn't be created. Refresh the page and try again.")
-    }
-  }
+  const gridTable = (v: NonNullable<typeof view>) => ({
+    names: { month: monthName(v.report.month, true), prior: monthName(monthBefore(v.report.month), true) },
+    utilities: UTILITIES.map((u) => u.name),
+    grid: v.rows,
+  })
+  const exportJe = () => view && exportXlsx('Utilities JE', (lib, zip) => lib.journalFile(view.report.month, entry.map((f) => ({ gl: f.gl, location: Number(siteKey(f.location)), amount: f.accrue! })), zip), "The journal entry couldn't be created. Refresh the page and try again.")
+  const exportAccruals = () => view && exportXlsx('Utilities to accrue', (lib, zip) => { const t = accrualTable(view); return lib.accrualsFile(t.names, t.lines, zip) })
+  const exportGrid = () => view && exportXlsx('Utilities by location', (lib, zip) => { const t = gridTable(view); return lib.gridFile(t.names, t.utilities, t.grid, zip) })
+  const exportBoth = () => view && exportXlsx('Utility accruals', (lib, zip) => lib.combinedFile(accrualTable(view), gridTable(view), zip))
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
@@ -178,6 +169,11 @@ export default function UtilityAccrualsPage() {
                   {view.months.map((m) => <option key={m} value={m}>{monthName(m)}{view.emailed.has(m) ? '' : ' (FP&A)'}</option>)}
                 </Select>
               </div>
+            )}
+            {view && (
+              <Button variant="secondary" onClick={() => void exportBoth()} title="To accrue and Utilities by location, on one Excel tab">
+                <Download className="size-4" /> Export combined
+              </Button>
             )}
             <Button variant="secondary" onClick={() => void load()} disabled={loading}>
               {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh

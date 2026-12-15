@@ -87,4 +87,21 @@ assert.deepEqual(a('A6','B6','C6','D6','E6','F6','G6','H6'),['01 - First & Main'
 assert.deepEqual(a('C7','D7','E7','F7','G7','H7'),[0,80,undefined,undefined,'No estimate',undefined])
 assert.deepEqual([a('A9','G9'),as.G9.f],[['Total',290.5],'SUM(G6:G8)'])
 assert.equal(X.read(accrualsFile({month:'Nov 2026',before:[{name:'Oct 2026',fpa:false}]},[],X.CFB)).Sheets['To accrue'].A3,undefined)
+// Both on one sheet: To accrue as in its own file, the grid two rows under its total, with its formulas and merges moved down
+const {combinedFile}=await import('../src/lib/utilityExports.ts')
+const gridArgs={names:{month:'Nov 2026',prior:'Oct 2026'},utilities:['Phone','Electric'],grid:[{location:'01 - First & Main',cells:[{booked:10.1,prior:9,flagged:false,low:false},{booked:-5,prior:20.5,flagged:true,low:false}]}]}
+const accrualArgs={names:{month:'Nov 2026',before:[{name:'Oct 2026',fpa:false},{name:'Sep 2026',fpa:true}]},lines:[
+  {location:'01 - First & Main',utility:'Pumping',booked:-100,before:[100,200],usual:150,accrue:250.5,notes:['A long note that runs on']},
+  {location:'02 - New',utility:'Water',booked:0,before:[80,null],usual:null,accrue:null,notes:[]}]}
+const cbk=X.read(combinedFile(accrualArgs,gridArgs,X.CFB),{cellFormula:true,cellStyles:true});assert.deepEqual(cbk.SheetNames,['Utility accruals'])
+const cs=cbk.Sheets['Utility accruals'],cv=(...k)=>k.map(x=>cs[x]?.v)
+assert.deepEqual(cv('A1','A5','G5','A6','G6','H6','A8','G8'),['Utilities to accrue, Nov 2026','Location','Accrue','01 - First & Main',250.5,'A long note that runs on','Total',250.5]);assert.equal(cs.G8.f,'SUM(G6:G7)')
+assert.deepEqual(cv('A11','B14','D14','F14','A15','B15','C15','A16','B16','F16','G16'),['Utilities by location, Nov 2026 and Oct 2026','Phone','Electric','Total','Location','Nov 2026','Oct 2026','01 - First & Main',10.1,5.1,29.5]);assert.deepEqual([cs.F16.f,cs.G16.f],['B16+D16','C16+E16'])
+assert.deepEqual(cs['!merges'].map(X.utils.encode_range),['B14:C14','D14:E14','F14:G14'])
+// Utility (B) keeps its own width, the wider; Notes (H) keeps 45 while the grid stops short of it,
+// and takes the grid's width once the grid reaches it (the page's grid always does)
+assert.deepEqual([cs['!cols'][1].width,cs['!cols'][7].width,cs['!cols'].length],[22,45,8])
+const wide=X.read(combinedFile(accrualArgs,{...gridArgs,utilities:['Phone','Electric','Gas','Water'],grid:[]},X.CFB),{cellStyles:true}).Sheets['Utility accruals']['!cols'];assert.deepEqual([wide[7].width,wide.length],[12,11])
+// Nothing to accrue: a line saying so, and the grid right after it
+const ce=X.read(combinedFile({...accrualArgs,lines:[]},gridArgs,X.CFB)).Sheets['Utility accruals'];assert.match(ce.A2.v,/^Nothing to accrue/);assert.deepEqual([ce.A5?.v,ce.A9?.v],['Utilities by location, Nov 2026 and Oct 2026','Location'])
 console.log('all checks passed')
