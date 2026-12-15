@@ -8,8 +8,13 @@ begin;
 select set_config('t.mw', '54f3e299-1f61-4ed2-9921-3d02160b72e6', true);
 select set_config('t.reader', (select id::text from public.users where lower(email) = 'ssspore@mighty-wash.com'), true);
 select set_config('t.kevan', (select id::text from public.users where lower(email) = 'kevan@washlyfe.com'), true);
--- An Admin who is not on the list.
-select set_config('t.other_owner', (select id::text from public.users where lower(email) = 'lkeith@mighty-wash.com'), true);
+-- An Admin who is not on the list. Picked rather than named, since the list grows
+-- (Laramie was the named one until 0289 made them a reader).
+select set_config('t.other_owner', (select id::text from public.users
+  where account_id = '54f3e299-1f61-4ed2-9921-3d02160b72e6' and role = 'owner'
+    and lower(email) <> 'kevan@washlyfe.com'
+    and lower(email) not in (select email from public.fpa_readers)
+  order by email limit 1), true);
 select set_config('t.demo_owner', (select u.id::text from public.users u join public.accounts a on a.id = u.account_id where a.name = 'WashLyfe Demo' and u.role = 'owner' limit 1), true);
 
 do $$ begin
@@ -57,7 +62,7 @@ begin
   end;
 end $$;
 
--- ---- An Admin who isn't on the list (Laramie) sees nothing ----
+-- ---- An Admin who isn't on the list sees nothing ----
 select set_config('request.jwt.claims', json_build_object('sub', current_setting('t.other_owner'), 'role', 'authenticated')::text, true);
 
 do $$ begin
