@@ -213,7 +213,7 @@ src/
                             150 ft express template by drag and drop (tunnel_configurations, migration 0284), in the Tunnel tab's
                             feet and shape kinds so Maintenance Inventory can take it up later: docs/maintenance-inventory/TUNNEL_CONFIGURATION.md
     facilities/             Service Board
-    fpa/                    Finance > FP&A Model (/app/fpa, the 5 emails in fpa/access.ts): the FP&A workbook loaded into fpa_* tables
+    fpa/                    Finance > FP&A Model (/app/fpa, the 6 emails in fpa/access.ts): the FP&A workbook loaded into fpa_* tables
                             (migration 0253) as versions; only the super admin loads one; the page reads the fpa_current_* views and loads a new
                             .xlsx in the browser (lib/fpa/parse.ts). The data is readable only by the fpa_readers
                             emails, which is also who Operator AI describes it to (ask-operator/fpa.ts)
@@ -284,7 +284,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0288.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0289.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
