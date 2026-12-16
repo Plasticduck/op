@@ -93,8 +93,12 @@ but not what RLS allows. See **Access control** below.
   AI suggest on the Schedule page (`suggest-schedule`, `claude-opus-5-5`) drafts a whole week for
   any site from the roster, work history (per-person iSolved days in `labor_employee_days`,
   migration 0281, used only for people with iSolved labor access; else Operator's time clock and
-  past schedules), time off, shifts already booked and that labor plan. It never saves; the
-  manager applies it. Prompt, cleaning and checks in its `draft.ts` (tests: `draft_test.ts`).
+  past schedules), time off, shifts already booked, that labor plan and each person's employee
+  card (`employee_cards`, migration 0292: availability by weekday, min/max hours, max days,
+  preferred shift, other positions, can open/close, notes). Card availability and max hours/days
+  are rules (shifts outside the hours are trimmed or dropped in `cleanDraft`, limits flagged in
+  `checkDraft`); the rest steers the prompt. It never saves; the manager applies it. Prompt,
+  cleaning and checks in its `draft.ts` (tests: `draft_test.ts`).
   Conversation history: each person's Operator AI conversations are kept in
   `ai_conversations` / `ai_messages` (migration 0237, RLS: their own only; the app can
   read, rename and delete, ask-operator writes the turns with the service role so an
@@ -202,7 +206,11 @@ src/
                             payable on the first paid recharge. The page reads both systems in pieces through
                             flex-commissions (rules + tests in its logic.ts) and adds up the pay in lib/commissions.ts;
                             never from FlexWash line items, which are too big for one call and count declined cards
-    people/                 employees, schedule (drag+drop; Staffing guide for labor planners) + public schedule portal,
+    people/                 employees (+ employee cards: EmployeeCardModal / EmployeeCardFace, a Cards view on the
+                            Employees page, the card icon by each name on the Schedule; rules in lib/employeeCard.ts,
+                            checked by node --experimental-strip-types scripts/test-employee-card.mjs; RLS = the
+                            employee row's: Admins, and managers of that site),
+                            schedule (drag+drop; Staffing guide for labor planners) + public schedule portal,
                             timeclock (kiosk + geofence/face), timesheets, reviews, training
                             (+ training/academy: the native Academy, see docs/academy),
                             counseling, injuries, uniforms, time-off, calendar, breaks
@@ -296,7 +304,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0291.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0292.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

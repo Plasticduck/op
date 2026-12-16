@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   ClipboardPaste,
+  IdCard,
   Loader2,
   Plus,
   RefreshCw,
@@ -44,6 +45,9 @@ import { updateCompany } from '@/lib/queries/companySettings'
 import { isolvedRosterSync } from '@/lib/queries/isolved'
 import { isLaborPlanner } from '@/lib/queries/laborPlan'
 import { StaffingGuide } from './StaffingGuide'
+import { EmployeeCardModal } from '@/features/people/employees/EmployeeCardModal'
+import { employeeCards, type EmployeeCard } from '@/lib/queries/employeeCards'
+import { availabilityProblem, availabilitySummary, isEmptyCard } from '@/lib/employeeCard'
 import { fnErrorMessage } from '@/lib/fnError'
 import {
   employees as empQ,
@@ -133,6 +137,8 @@ function WeekBlock({
   const [shifts, setShifts] = useState<Shift[]>([])
   const [crossShifts, setCrossShifts] = useState<CrossShift[]>([])
   const [timeOffRows, setTimeOffRows] = useState<TimeOffRequest[]>([])
+  const [cards, setCards] = useState<Map<string, EmployeeCard>>(new Map())
+  const [cardFor, setCardFor] = useState<Employee | null>(null)
   const [loading, setLoading] = useState(true)
   const [addFor, setAddFor] = useState<{ employeeId: string; date: string } | null>(null)
   const [editShift, setEditShift] = useState<Shift | null>(null)
@@ -184,7 +190,7 @@ function WeekBlock({
 
     // Conflict signals.
     const empIds = empList.map((e) => e.id)
-    const [crossRes, offRes] = await Promise.all([
+    const [crossRes, offRes, cardRes] = await Promise.all([
       schedules.shiftsForEmployeesInRange(empIds, weekStartStr, weekEndStr),
       empIds.length === 0
         ? Promise.resolve({ data: [], error: null })
@@ -194,7 +200,9 @@ function WeekBlock({
             .in('employee_id', empIds)
             .in('status', ['pending', 'approved'])
             .or(`and(start_date.lte.${weekEndStr},end_date.gte.${weekStartStr})`),
+      employeeCards.forLocation(locationId),
     ])
+    setCards(cardRes.data)
     setCrossShifts(((crossRes as { data: CrossShift[] | null }).data ?? []))
     setTimeOffRows(((offRes as { data: TimeOffRequest[] | null }).data ?? []))
 
@@ -247,8 +255,14 @@ function WeekBlock({
       if (!s.schedule || s.schedule.location_id === locationId) continue
       push(`${s.employee_id}|${s.date}`, `Also scheduled at another site ${timeOfDay(s.start_time)} to ${timeOfDay(s.end_time)}`)
     }
+    // Shifts outside what the employee card says they can work.
+    for (const s of shifts) {
+      if (isLunchShift(s)) continue
+      const why = availabilityProblem(cards.get(s.employee_id), s.date, s.start_time, s.end_time)
+      if (why && !(m.get(`${s.employee_id}|${s.date}`) ?? []).includes(why)) push(`${s.employee_id}|${s.date}`, why)
+    }
     return m
-  }, [timeOffRows, crossShifts, locationId, weekStartStr, weekEndStr])
+  }, [timeOffRows, crossShifts, shifts, cards, locationId, weekStartStr, weekEndStr])
 
   const removeShift = async (id: string) => {
     await schedules.removeShift(id)
@@ -607,9 +621,29 @@ function WeekBlock({
                       onDragEnd={() => { setDrag(null); setDragOver(null) }}
                       title="Drag onto a day to create a shift"
                     >
-                      <div className="cursor-grab active:cursor-grabbing select-none">
-                        <div className="font-medium text-ink">{emp.first_name} {emp.last_name}</div>
+                      <div className="flex items-start gap-1">
+                        <div className="cursor-grab active:cursor-grabbing select-none">
+                          <div className="font-medium text-ink">{emp.first_name} {emp.last_name}</div>
+                        </div>
+                        <button
+                          type="button"
+                          draggable={false}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => { e.stopPropagation(); setCardFor(emp) }}
+                          title={cardTitle(cards.get(emp.id))}
+                          aria-label={`Employee card for ${emp.first_name} ${emp.last_name}`}
+                          className={cn(
+                            'mt-0.5 shrink-0 rounded p-0.5 hover:bg-content hover:text-accent',
+                            cards.get(emp.id) && !isEmptyCard(cards.get(emp.id)!) ? 'text-accent' : 'text-ink-subtle',
+                          )}
+                        >
+                          <IdCard className="size-3.5" />
+                        </button>
                       </div>
+                      {(() => {
+                        const summary = cards.get(emp.id) ? availabilitySummary(cards.get(emp.id)!.availability) : null
+                        return summary ? <div className="mt-0.5 max-w-[9rem] text-[10px] leading-tight text-ink-muted">{summary}</div> : null
+                      })()}
                       {/* Default position — not draggable so it can be changed inline. */}
                       <select
                         draggable={false}
@@ -731,10 +765,21 @@ function WeekBlock({
                       )
                     })}
                     <td className="px-3 py-2 text-right align-top tabular">
-                      <span className={cn('text-sm font-medium text-ink', empHours > 40 && 'text-warn')}>
-                        {empHours.toFixed(1)}
-                      </span>
-                      <div className="text-[10px] text-ink-subtle">hrs</div>
+                      {(() => {
+                        const max = cards.get(emp.id)?.max_week_hours ?? null
+                        const over = empHours > (max != null ? Math.min(max, 40) : 40) + 0.01
+                        return (
+                          <>
+                            <span
+                              className={cn('text-sm font-medium text-ink', over && 'text-warn')}
+                              title={over && max != null && empHours <= 40 ? `Over the ${max} hours a week on their employee card` : undefined}
+                            >
+                              {empHours.toFixed(1)}
+                            </span>
+                            <div className="text-[10px] text-ink-subtle">{max != null ? `of ${max} hrs` : 'hrs'}</div>
+                          </>
+                        )
+                      })()}
                     </td>
                   </tr>
                 )
@@ -796,6 +841,19 @@ function WeekBlock({
           onDeleted={(id) => {
             setShifts((arr) => arr.filter((s) => s.id !== id))
             setEditShift(null)
+          }}
+        />
+      )}
+
+      {cardFor && (
+        <EmployeeCardModal
+          employee={cardFor}
+          card={cards.get(cardFor.id) ?? null}
+          onClose={() => setCardFor(null)}
+          onSaved={(card, jobRole) => {
+            setCards((m) => new Map(m).set(card.employee_id, card))
+            setEmps((list) => list.map((x) => (x.id === card.employee_id ? { ...x, job_role: jobRole } : x)))
+            setCardFor(null)
           }}
         />
       )}
@@ -867,6 +925,11 @@ function WeekBlock({
       )}
     </div>
   )
+}
+
+function cardTitle(card: EmployeeCard | undefined): string {
+  if (!card || isEmptyCard(card)) return 'Employee card: not filled in yet. AI suggest reads it.'
+  return 'Employee card' + (availabilitySummary(card.availability) ? ': ' + availabilitySummary(card.availability) : '') + '. Click to open.'
 }
 
 type AISuggestion = {

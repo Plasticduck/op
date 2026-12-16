@@ -25,6 +25,9 @@ import {
   type UniformRequest,
 } from '@/lib/queries/people'
 import { EmployeeModal } from './EmployeeModal'
+import { EmployeeCardModal } from './EmployeeCardModal'
+import { EmployeeCardFace } from './EmployeeCardFace'
+import { employeeCards, type EmployeeCard } from '@/lib/queries/employeeCards'
 
 export default function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -37,13 +40,15 @@ export default function EmployeeDetailPage() {
   const [hours, setHours] = useState(0)
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
-  const [modal, setModal] = useState<null | 'pin' | 'review' | 'counsel' | 'uniform'>(null)
+  const [modal, setModal] = useState<null | 'pin' | 'review' | 'counsel' | 'uniform' | 'card'>(null)
+  const [card, setCard] = useState<EmployeeCard | null>(null)
 
   const load = useCallback(async () => {
     if (!id) return
     setLoading(true)
-    const e = await employees.get(id)
+    const [e, cardRes] = await Promise.all([employees.get(id), employeeCards.get(id)])
     setEmp((e.data as Employee | null) ?? null)
+    setCard(cardRes.data)
     if (!showHr) {
       setLoading(false)
       return
@@ -103,6 +108,14 @@ export default function EmployeeDetailPage() {
         {emp.start_date && <span>· started {shortDate(emp.start_date)}</span>}
       </div>
 
+      <EmployeeCardFace
+        className="lg:max-w-xl"
+        name="Employee card"
+        position="What AI suggest on the Schedule page respects for this person"
+        card={card}
+        onEdit={() => setModal('card')}
+      />
+
       {showHr && (
         <>
           <StatCardRow
@@ -137,6 +150,18 @@ export default function EmployeeDetailPage() {
       )}
 
       {editing && <EmployeeModal locationId={emp.location_id} existing={emp} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load() }} />}
+      {modal === 'card' && (
+        <EmployeeCardModal
+          employee={emp}
+          card={card}
+          onClose={() => setModal(null)}
+          onSaved={(saved, jobRole) => {
+            setCard(saved)
+            setEmp((x) => (x ? { ...x, job_role: jobRole } : x))
+            setModal(null)
+          }}
+        />
+      )}
       {modal === 'pin' && <PinModal employeeId={emp.id} onClose={() => setModal(null)} />}
       {modal === 'review' && <ReviewModal employeeId={emp.id} reviewerId={profile?.id ?? null} onClose={() => setModal(null)} onSaved={() => { setModal(null); void load() }} />}
       {modal === 'counsel' && <CounselModal employeeId={emp.id} recorderId={profile?.id ?? null} onClose={() => setModal(null)} onSaved={() => { setModal(null); void load() }} />}

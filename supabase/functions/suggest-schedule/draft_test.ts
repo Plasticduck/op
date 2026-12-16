@@ -2,9 +2,9 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { dayCoverage, spanSlots, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, draftAsAnswer, fitLength, flattenAnswer, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN,
+  answerSchema, cardFor, cardSnapshot, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, draftAsAnswer, fitLength, flattenAnswer, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN,
   parseTime, positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, typicalCoverage,
-  type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
+  type Card, type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
 } from './draft.ts'
 
 const rules: SiteRules = {
@@ -360,4 +360,81 @@ Deno.test('checkDraft: without a plan, an empty drafted day is flagged', () => {
   const { suggestions } = cleanDraft({ shifts: WEEK.slice(0, 6).map((d) => shift('p2', d, '07:00', '11:00')), notes: [] }, ctx)
   const c = checkDraft(ctx, suggestions)
   assertEquals(c.days, [{ date: WEEK[6], warnings: ['No one is scheduled.'] }])
+})
+
+// ---- employee cards ------------------------------------------------------------------
+
+const card = (over: Partial<Card> = {}): Card => ({
+  availability: {}, employment: null, min_week_hours: null, max_week_hours: null, max_days: null,
+  preferred_shift: null, also_positions: [], can_open: null, can_close: null, notes: '', ...over,
+})
+const withCard = (id: string, c: Card): Person[] => people.map((p) => (p.id === id ? { ...p, card: c } : p))
+
+Deno.test('cardFor: reads the row, drops bad availability, null when nothing is set', () => {
+  assertEquals(cardFor(null), null)
+  assertEquals(cardFor({ employee_id: 'x', availability: {}, also_positions: [], notes: '  ' }), null)
+  const c = cardFor({
+    availability: { '1': { from: '07:00', to: '15:00' }, '7': { off: true }, '8': { off: true }, '2': { from: '15:00', to: '07:00' }, '3': { from: '7am', to: '3pm' } },
+    employment: 'part_time', min_week_hours: '12.5', max_week_hours: 24, max_days: 3, preferred_shift: 'closer',
+    also_positions: ['MSA'], can_open: false, can_close: true, notes: ' Rides with a coworker ', bogus: 1,
+  })!
+  assertEquals(c.availability, { 1: { from: '07:00', to: '15:00' }, 7: { off: true } })
+  assertEquals([c.employment, c.min_week_hours, c.max_week_hours, c.max_days, c.preferred_shift], ['part_time', 12.5, 24, 3, 'closer'])
+  assertEquals([c.also_positions, c.can_open, c.can_close, c.notes], [['MSA'], false, true, 'Rides with a coworker'])
+  assertEquals(cardFor({ preferred_shift: 'graveyard', employment: 'contract', can_open: 'yes' }), null)
+})
+
+Deno.test('cleanDraft: card days off are left out, shifts held inside the card hours when 4 still fit', () => {
+  // Ana: off Sundays, Monday 07:00 to 13:00, Tuesday 12:00 to 15:00 (too short for any shift).
+  const ctx = ctxWith({ people: withCard('emp-2', card({ availability: { 7: { off: true }, 1: { from: '07:00', to: '13:00' }, 2: { from: '12:00', to: '15:00' } } })) })
+  const { suggestions, notes } = cleanDraft({ shifts: [
+    shift('p2', WEEK[6], '11:00', '18:00'),
+    shift('p2', WEEK[0], '07:00', '16:00', '11:00'),
+    shift('p2', WEEK[1], '12:00', '20:30'),
+    shift('p2', WEEK[2], '12:00', '20:30'),
+  ], notes: [] }, ctx)
+  assertEquals(suggestions.map((s) => [s.day_index, s.start_time, s.end_time]), [[0, '07:00', '13:00'], [2, '12:00', '20:30']])
+  assert(notes.some((n) => n === 'Kept 1 shift inside the hours on the employee\'s card.'), notes.join(' | '))
+  const left = notes.find((n) => n.startsWith('Left out 2'))!
+  assert(left.includes('Ana R. on Sun 2026-12-20: not available Sundays (employee card).'), left)
+  assert(left.includes('outside the 12:00 to 15:00 on their employee card'), left)
+  // The 6-hour Monday that was clipped keeps a lunch inside it.
+  const mon = suggestions[0]
+  assert(mon.lunch_start == null || (mon.lunch_start >= '07:00' && mon.lunch_end! <= '13:00'))
+})
+
+Deno.test('checkDraft: card limits on hours and days, at least as a note only, hourly never past 40', () => {
+  const ctx = ctxWith({ people: people.map((p) =>
+    p.id === 'emp-2' ? { ...p, card: card({ max_week_hours: 24, max_days: 3 }) }
+    : p.id === 'emp-3' ? { ...p, card: card({ min_week_hours: 30, max_week_hours: 45 }) }
+    : p) })
+  const raw: RawShift[] = []
+  for (let i = 0; i < 4; i++) raw.push(shift('p2', WEEK[i], '07:00', '15:00', '11:00')) // 4 days x 7 h = 28
+  for (let i = 0; i < 6; i++) raw.push(shift('p3', WEEK[i], '07:00', '16:00', '11:00')) // 6 x 8 = 48
+  const { suggestions } = cleanDraft({ shifts: raw, notes: [] }, ctx)
+  const c = checkDraft(ctx, suggestions)
+  assert(c.week.includes('Ana R. would work 28 hours this week, over the 24 on their employee card.'), c.week.join(' | '))
+  assert(c.week.includes('Ana R. would work 4 days this week, more than the 3 on their employee card.'), c.week.join(' | '))
+  // Ben's card says 45, but hourly people stop at 40.
+  assert(c.week.includes('Ben T. would work 48 hours this week, over 40.'), c.week.join(' | '))
+  assertEquals([c.over_40, c.over_days], [2, 1])
+  const p = problemsWorthFixing(c)
+  assert(p.some((x) => x.includes('over the 24 on their employee card')))
+  assert(p.some((x) => x.includes('more than the 3 on their employee card')))
+  // Under "at least" is reported but not sent back as a problem to fix.
+  const few = checkDraft(ctx, cleanDraft({ shifts: [shift('p3', WEEK[0], '07:00', '15:00', '11:00')], notes: [] }, ctx).suggestions)
+  assert(few.week.includes('Ben T. has 7 hours this week, under the 30 at least on their employee card.'), few.week.join(' | '))
+  assert(!problemsWorthFixing(few).some((x) => x.includes('at least')))
+})
+
+Deno.test('snapshot: the card as Claude reads it; also_works MSA turns on MSA shifts', () => {
+  assertEquals(cardSnapshot(card({ availability: { 7: { off: true }, 1: { from: '07:00', to: '15:00' } }, employment: 'part_time', max_week_hours: 24, max_days: 3, preferred_shift: 'opener', also_positions: ['MSA'], can_open: true, can_close: false, notes: 'No doubles' })), {
+    available: { Mon: '07:00 to 15:00', Sun: 'not available' },
+    employment: 'part-time', week_hours: { at_most: 24 }, at_most_days: 3, prefers: 'opener', also_works: ['MSA'], can_open: true, can_close: false, notes: 'No doubles',
+  })
+  const s = snapshot(ctxWith({ people: withCard('emp-3', card({ also_positions: ['MSA'] })) }, true))
+  assert((s.standard_shifts['Mon-Fri'] as { shift: string }[]).some((x) => x.shift === 'MSA opener'))
+  const ben = s.people.find((p) => p.id === 'p3')!
+  assertEquals(ben.card, { also_works: ['MSA'] })
+  assertEquals(s.people.find((p) => p.id === 'p2')!.card, undefined)
 })

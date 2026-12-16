@@ -1,6 +1,7 @@
 // suggest-schedule: Supabase Edge Function (Deno). AI suggest on the Schedule page.
-// Drafts a week for one site from what Operator knows: the roster, who worked which
-// days and hours (iSolved, Operator's time clock and past schedules), time off,
+// Drafts a week for one site from what Operator knows: the roster and each person's
+// employee card (employee_cards, migration 0292: availability, hours, positions, notes),
+// who worked which days and hours (iSolved, Operator's time clock and past schedules), time off,
 // shifts already on the grid here and at other sites, and for Mighty Wash sites with
 // site rules the labor plan's requirement (_shared/labor_plan.ts). It always drafts
 // the week when the site has people; thin history only means more defaults. Nothing
@@ -28,7 +29,7 @@ import { pageGranted } from '../_shared/page_access.ts'
 import { buildPlan, MW_ACCOUNT, siteLabel, siteZone, zoneNow } from '../_shared/labor_plan.ts'
 import { addDays, isoWeekday, toMin, WEEKDAY, type Interval, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, checkDraft, cleanDraft, draftAsAnswer, flattenAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
+  answerSchema, cardFor, checkDraft, cleanDraft, draftAsAnswer, flattenAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
   summarize, SYSTEM_PROMPT, snapshot, typicalCoverage,
   type Answer, type Checks, type Ctx, type DayInfo, type Fixed, type Person, type Suggestion, type TimeOff, type WorkDay,
 } from './draft.ts'
@@ -163,7 +164,7 @@ async function gather(
   const ids = emps.map((e) => e.id)
   const nums = emps.map((e) => e.isolved_number).filter((n): n is string => !!n)
 
-  const [locs, plan, offRows, weekHere, weekMine, histShifts, entries, iso, isoCovered] = await Promise.all([
+  const [locs, plan, offRows, weekHere, weekMine, histShifts, entries, iso, isoCovered, cardRows] = await Promise.all([
     svc.from('locations').select('id, name').eq('account_id', loc.account_id),
     siteNum ? buildPlan(svc, siteNum, weekStart, weekEnd).catch((e) => { console.error('labor plan', e); return null }) : Promise.resolve(null),
     ids.length
@@ -195,7 +196,12 @@ async function gather(
     withIsolved && siteNum
       ? svc.from('labor_actuals').select('date').eq('account_id', MW_ACCOUNT).eq('site_number', siteNum).gte('date', histStart).lte('date', histEnd)
       : Promise.resolve({ data: [] }),
+    ids.length
+      ? svc.from('employee_cards').select('*').eq('account_id', loc.account_id).in('employee_id', ids)
+      : Promise.resolve({ data: [], error: null }),
   ])
+  if (cardRows.error) throw new Error('employee cards: ' + cardRows.error.message)
+  const cards = new Map(((cardRows.data ?? []) as Record<string, unknown>[]).map((r) => [String(r.employee_id), cardFor(r)]))
   const locName = new Map(((locs.data ?? []) as { id: string; name: string }[]).map((l) => [l.id, l.name]))
 
   // History, best source first per person and day.
@@ -263,8 +269,12 @@ async function gather(
     const title = (e.job_role || e.role_title || '').trim() || null
     const gm = !!title && GM_ROLE.test(title)
     const name = `${e.first_name} ${(e.last_name ?? '').trim().slice(0, 1)}${e.last_name ? '.' : ''}`.trim()
-    return { id: e.id, key: 'p' + (i + 1), name, pay, gm, title, ...positionOf(title, gm, pay) }
+    return { id: e.id, key: 'p' + (i + 1), name, pay, gm, title, ...positionOf(title, gm, pay), card: cards.get(e.id) ?? null }
   })
+  const withCards = people.filter((p) => p.card).length
+  sources.push(withCards
+    ? `Employee cards (${withCards} of ${people.length} people): availability, hours and positions followed as set`
+    : 'No employee cards filled in for these people yet (Employees page, or the card icon by each name here)')
   // No title says who the GM is: a lone salaried person is; among several, the one
   // with the most hours here, if history shows it.
   if (!people.some((p) => p.gm)) {
@@ -376,7 +386,7 @@ async function askClaude(
   }
 }
 
-const score = (c: Checks) => c.short_slots + 4 * c.over_40 + problemsWorthFixing(c).length
+const score = (c: Checks) => c.short_slots + 4 * (c.over_40 + c.over_days) + problemsWorthFixing(c).length
 
 // ---- handler --------------------------------------------------------------------------
 
@@ -498,7 +508,7 @@ Deno.serve(async (req) => {
             type: 'text',
             text: 'Checked against the requirement and rules, your draft has these problems:\n- ' + problems.slice(0, 40).join('\n- ') +
               '\n\nYour draft:\n' + JSON.stringify(draftAsAnswer(ctx, draft.suggestions, raw.notes)) +
-              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts. Where a problem cannot be fixed with these people, say why in notes.',
+              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts and inside their employee cards. Where a problem cannot be fixed with these people, say why in notes.',
           }
           const second = await askClaude(anthropic, [data, ask], schema, abort.signal, passes).catch(() => null)
           if (second && 'answer' in second) {
@@ -517,7 +527,7 @@ Deno.serve(async (req) => {
         const suggestions: Suggestion[] = draft.suggestions
         console.log(JSON.stringify({
           fn: 'suggest-schedule', site: ctx.site, people: ctx.people.length, days: dates.length,
-          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, revised, plan: g.usedPlan, run: run(),
+          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, over_days: checks.over_days, cards: ctx.people.filter((p) => p.card).length, revised, plan: g.usedPlan, run: run(),
         }))
         send(JSON.stringify({
           ...base,
