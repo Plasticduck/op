@@ -19,6 +19,7 @@ import { useCompany } from '@/lib/company'
 import { supabase } from '@/lib/supabase'
 import { pageAllowed } from '@/lib/permissions'
 import { usePageAccess } from '@/lib/pageAccess'
+import { useOnScreenKeyboard } from '@/lib/useOnScreenKeyboard'
 import type { PermRole, Role } from '@/lib/rbac'
 import { cn } from '@/lib/utils'
 
@@ -95,6 +96,10 @@ export function BottomNav({ role }: { role: PermRole }) {
     /^\/app\/(messages|work-orders|work-orders-new|assets|parts)\/[0-9a-f-]+/i.test(pathname) ||
     /^\/app\/it-inventory\/(audits\/)?[0-9a-f]{8}-/i.test(pathname) ||
     /^\/app\/maintenance-inventory\/equipment\/[0-9a-f]{8}-/i.test(pathname)
+  // A native tab bar sits behind the keyboard. Ours is fixed to the page, so on
+  // iOS it would ride up and park on top of the keyboard, over whatever field
+  // is being typed in.
+  const keyboardOpen = useOnScreenKeyboard()
 
   useEffect(() => {
     if (open) {
@@ -141,7 +146,7 @@ export function BottomNav({ role }: { role: PermRole }) {
 
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]', keyboardOpen ? 'hidden' : 'flex lg:hidden')}>
         {barItems.map((t) => (
           <NavLink
             key={t.to}

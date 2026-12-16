@@ -33,6 +33,7 @@ import { StarMark } from '@/features/ask/StarMark'
 import { ConnectionsMenu } from '@/features/ask/ConnectionsMenu'
 import { useTypewriter } from '@/features/ask/useTypewriter'
 import { HistoryPanel } from '@/features/ask/HistoryPanel'
+import { useOnScreenKeyboard } from '@/lib/useOnScreenKeyboard'
 import { cn } from '@/lib/utils'
 
 type Msg = {
@@ -90,6 +91,9 @@ export default function AskOperatorPage() {
   const typed = useTypewriter(draft)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // Below lg the BottomNav covers the foot of the page, except while the phone
+  // keyboard is up, when it hides and the composer drops down to the keyboard.
+  const keyboardOpen = useOnScreenKeyboard()
 
   // Turn site names in answers into links that switch to that site's dashboard.
   const { locations, setActiveId } = useLocations()
@@ -172,6 +176,22 @@ export default function AskOperatorPage() {
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
   }, [input])
+
+  // iOS slides the page up to show the composer where it sat when tapped, before
+  // the nav hid and the composer dropped down to take its place. Slide the rest
+  // of the way so the foot of the page meets the keyboard, and again whenever
+  // the keyboard changes height (emoji, the suggestions bar).
+  useEffect(() => {
+    if (!keyboardOpen || document.activeElement !== inputRef.current) return
+    const vv = window.visualViewport
+    const pin = () => window.scrollTo(0, document.documentElement.scrollHeight)
+    const frame = requestAnimationFrame(pin)
+    vv?.addEventListener('resize', pin)
+    return () => {
+      cancelAnimationFrame(frame)
+      vv?.removeEventListener('resize', pin)
+    }
+  }, [keyboardOpen])
 
   const send = async (text: string) => {
     const question = text.trim()
@@ -309,7 +329,10 @@ export default function AskOperatorPage() {
   const empty = messages.length === 0 && !busy && !loadingConvo
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pb-4 lg:px-8">
+    <div className={cn(
+      'mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 lg:px-8',
+      keyboardOpen ? 'pb-2 lg:pb-4' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-4',
+    )}>
       <header className="flex items-center gap-2.5 py-4">
         <StarMark className="size-5 text-accent" />
         <h1 className="text-lg font-semibold tracking-tight text-ink">Operator AI</h1>
@@ -448,7 +471,7 @@ export default function AskOperatorPage() {
             {busy ? <StarMark active className="size-5" /> : <ArrowUp className="size-5" />}
           </button>
         </div>
-        <p className="mt-2 px-1 text-center text-[11px] text-ink-subtle">
+        <p className={cn('mt-2 px-1 text-center text-[11px] text-ink-subtle', keyboardOpen && 'hidden lg:block')}>
           Answers are AI-generated from your data and can occasionally be off. Double-check anything
           you act on.
         </p>
