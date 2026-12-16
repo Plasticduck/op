@@ -291,6 +291,10 @@ export const development = {
     return says(delErr)
   },
 
+  // Emails and texts about files just added (dev-upload-alert, which sends each file once).
+  // One call per upload, so a dropped folder is one alert.
+  announce: (fileIds: string[]) => supabase.functions.invoke('dev-upload-alert', { body: { file_ids: fileIds } }),
+
   // ---------------------------------------------------------------- bytes
   // A short-lived link to the stored copy. `download` makes the browser save it under that
   // name instead of showing it.

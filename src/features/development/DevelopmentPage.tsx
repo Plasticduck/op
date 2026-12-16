@@ -383,17 +383,27 @@ function Development({ accountId, userId }: { accountId: string; userId: string 
 
     // 3. The uploads themselves, a few at a time.
     const queue = plans.filter((p) => p.name)
+    const added: string[] = []
     const worker = async () => {
       for (let p = queue.shift(); p; p = queue.shift()) {
         patch(p.id, { status: 'uploading' })
-        const err = p.replace
-          ? await development.addVersion(p.replace, p.picked.file, userId)
-          : (await development.upload({ accountId, folderId: p.folder, name: p.name, blob: p.picked.file, userId })).error
+        let err: string | null
+        if (p.replace) err = await development.addVersion(p.replace, p.picked.file, userId)
+        else {
+          const res = await development.upload({ accountId, folderId: p.folder, name: p.name, blob: p.picked.file, userId })
+          err = res.error
+          if (res.data) added.push(res.data.id)
+        }
         patch(p.id, err ? { status: 'failed', error: err } : { status: 'done' })
       }
     }
     await Promise.all(Array.from({ length: PARALLEL_UPLOADS }, worker))
     refresh()
+    // One alert for the whole upload. A failed alert doesn't undo the upload, so it's only logged.
+    if (added.length)
+      void development.announce(added).then(({ error }) => {
+        if (error) console.warn('Development upload alert failed', error)
+      })
   }
 
   const onDrop = async (e: DragEvent) => {

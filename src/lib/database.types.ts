@@ -3034,6 +3034,7 @@ export type Database = {
       dev_files: {
         Row: {
           account_id: string
+          alerted_at: string | null
           created_at: string
           created_by: string | null
           folder_id: string | null
@@ -3051,6 +3052,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           account_id: string
+          alerted_at?: string | null
           created_at?: string
           created_by?: string | null
           folder_id?: string | null
@@ -3067,6 +3069,7 @@ export type Database = {
         }
         Update: {
           account_id?: string
+          alerted_at?: string | null
           created_at?: string
           created_by?: string | null
           folder_id?: string | null
