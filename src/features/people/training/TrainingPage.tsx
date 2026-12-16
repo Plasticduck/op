@@ -9,6 +9,7 @@ import {
   Medal,
   Plus,
   Route,
+  ShieldCheck,
   Trash2,
   Users,
   Wrench,
@@ -83,7 +84,7 @@ const TABS: { key: Tab; label: string; icon: typeof GraduationCap }[] = [
 
 // The Academy's tracks get a tab each (Site Support, Maintenance), then Team progress
 // for leaders, then the original training tabs.
-const TRACK_ICON: Record<string, typeof GraduationCap> = { 'site-support': Route, maintenance: Wrench }
+const TRACK_ICON: Record<string, typeof GraduationCap> = { 'site-support': Route, maintenance: Wrench, safety: ShieldCheck }
 const LEGACY_TABS = new Set<string>(['training', 'onboarding', 'certs', 'badges'])
 
 export default function TrainingPage() {

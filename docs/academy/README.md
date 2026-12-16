@@ -10,15 +10,17 @@ The Academy is split into tracks, and each track is a tab on the Training page.
 | --- | --- | --- |
 | **Site Support** | Levels 1 to 7 (L1 to L7) | The Road Map to Success: every role from Quality Control to Regional Manager. These are the original Academy levels. |
 | **Maintenance** | Tiers 1 to 3 (T1 to T3) | Maintenance certification, written from the "Maintenance Education" document (Manager Basic Knowledge). T1: know the material. T2: do the site-level work. T3: teach it. |
+| **Safety** | Levels 1 and 2 (S1, S2) | Safety certification, written from the Safety Director's process ("Safety Bullet Points MW"). S1 Safety Basics, for every team member: protective gear, Safety Data Sheets, first aid and bloodborne pathogens, fire extinguishers, hazards, and what to do when someone is hurt or a customer's vehicle is damaged. S2 Safety Leadership, for supervisors and managers: weekly site safety audits, OSHA inspections, injury reports and workers' comp, vehicle incident claims and company vehicles. Both are marked draft. |
 
 **Prerequisites:** a level can require other levels, from any track. It can't be signed off until those are complete. Mighty Wash:
 
 - **General Manager (L6) requires T1 Maintenance**, so nobody is certified as a General Manager until they hold T1.
 - T2 requires T1, and T3 requires T2.
+- S2 requires S1. No Site Support level requires a Safety level yet.
 
 "Complete" means every lesson, the scenarios, a passed assessment, every hands-on skill and the sign-off. The database enforces this when someone signs (`academy_sign`). If a required level is reopened later, the level that needed it shows as waiting again.
 
-**Hands-on skills:** a level can list practical skills that a quiz can't test, like changing a hose or resetting a VFD. A leader watches the person do each one and checks it off. Nobody checks off their own. T2 has 9 and T3 has 5. A leader training someone on their device checks skills off on the level's Hands-on skills page. For anyone else, such as an RM checking off a GM, it's done from the person's record under Team progress.
+**Hands-on skills:** a level can list practical skills that a quiz can't test, like changing a hose or resetting a VFD. A leader watches the person do each one and checks it off. Nobody checks off their own. T2 has 9, T3 has 5, and S1 and S2 have 4 each. A leader training someone on their device checks skills off on the level's Hands-on skills page. For anyone else, such as an RM checking off a GM, it's done from the person's record under Team progress.
 
 ## What people see
 
@@ -70,12 +72,14 @@ The old address `/training/mighty-wash-academy.html` redirects to `/app/training
 - **Content seeds:** both go through `academy__import` (service role only; it refuses a track that already has levels).
   - `supabase/seed/academy_mighty_wash.sql` loads Site Support from the old page and removes the old library item.
   - `supabase/seed/academy_maintenance.sql` loads the Maintenance track and makes L6 require T1.
+  - `supabase/seed/academy_safety.sql` loads the Safety track (S1, S2). Loaded 2026-12-16.
 - **Frontend:** `src/features/people/training/academy/` and `src/lib/queries/academy.ts`. `TrainingPage` routes `training/academy/*` to `AcademyRoutes`. `AcademyProvider` loads the program, the signed-in learner, any trainee, and their progress. Lesson styles are in `academy.css`, using the app's theme tokens.
-- **Tests:** `supabase/tests/academy.sql` (51 checks) covers hidden answer keys, grading, hidden answers on a failed assessment, sign-off and verify rules, trainees, site scoping, the office screen, editing and the import. It needs the seed loaded, rolls back, and ends by raising `ALL PASS`. `supabase/tests/academy_maintenance.sql` (21 checks) covers tracks, GM needing T1, tiers needing the tier below, and hands-on skill rules. It needs both seeds.
+- **Tests:** `supabase/tests/academy.sql` (51 checks) covers hidden answer keys, grading, hidden answers on a failed assessment, sign-off and verify rules, trainees, site scoping, the office screen, editing and the import. It needs the seed loaded, rolls back, and ends by raising `ALL PASS`. `supabase/tests/academy_maintenance.sql` (21 checks) covers tracks, GM needing T1, tiers needing the tier below, and hands-on skill rules. It needs both seeds. `supabase/tests/academy_safety.sql` (15 checks) covers the Safety track: hidden answer keys, every lesson grading, S2 needing S1, and skills on the team view.
 
 ## Not built
 
 - Fire drill crew duties. The source document leaves the red shirt and blue shirt duties blank, so the drills cover the manager's duties only.
+- Safety: the employee injury report and the vehicle incident report forms, and Debra's phone and email, aren't in Operator. The lessons say to call or email Debra and send the report in, as the source document does.
 
 - Assigning a level with a due date. The Training tab's assignments are separate, and none exist on Mighty Wash today.
 - Badges for finished levels.
