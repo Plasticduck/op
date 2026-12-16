@@ -1,0 +1,690 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  ChevronRight,
+  Clock,
+  Download,
+  Eye,
+  FolderInput,
+  FolderPlus,
+  FolderUp,
+  Folders,
+  History,
+  Home,
+  LayoutGrid,
+  List as ListIcon,
+  Loader2,
+  Pencil,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/lib/auth'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { development, type DevFile, type DevFolder } from '@/lib/queries/development'
+import { buildTree, ROOT_LABEL } from './tree'
+import { ItemList } from './ItemList'
+import { itemKey, itemName, sortItems, type Item, type MenuAction, type Sort } from './items'
+import { ConflictDialog, MoveDialog, NameDialog, type ConflictChoice } from './dialogs'
+import { FileViewer } from './FileViewer'
+import { TrashView } from './TrashView'
+import { UploadPanel, type UploadRow } from './UploadPanel'
+import { fromDrop, fromInput, type Picked } from './picked'
+import { freeName } from './fileTypes'
+import { downloadStored } from './download'
+
+type View = 'files' | 'recent' | 'trash'
+const LAYOUT_KEY = 'operator.development.layout'
+const PARALLEL_UPLOADS = 3
+
+export default function DevelopmentPage() {
+  const { profile } = useAuth()
+  if (!profile) return null
+  return <Development accountId={profile.account_id} userId={profile.id} />
+}
+
+function Development({ accountId, userId }: { accountId: string; userId: string }) {
+  const [params, setParams] = useSearchParams()
+  const view: View = params.get('view') === 'recent' ? 'recent' : params.get('view') === 'trash' ? 'trash' : 'files'
+  const folderParam = params.get('folder')
+  const openParam = params.get('file')
+  const versionsOpen = params.get('versions') === '1'
+  const [query, setQuery] = useState('')
+  const q = query.trim()
+
+  const [folders, setFolders] = useState<DevFolder[] | null>(null)
+  const [listing, setListing] = useState<{ key: string; files: DevFile[] } | null>(null)
+  // Bumped to load everything again: after a change here, or someone else's.
+  const [nonce, setNonce] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  const [layout, setLayout] = useState<'list' | 'grid'>(() => (localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'list'))
+  const [sort, setSort] = useState<Sort>({ key: 'name', dir: 1 })
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [extraFile, setExtraFile] = useState<DevFile | null>(null)
+
+  const [naming, setNaming] = useState<{ mode: 'new' } | { mode: 'rename'; item: Item } | null>(null)
+  const [moving, setMoving] = useState<Item[] | null>(null)
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
+  const [uploads, setUploads] = useState<UploadRow[]>([])
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+
+  const tree = useMemo(() => buildTree(folders ?? []), [folders])
+  const folderId = folderParam && folders && tree.byId.has(folderParam) && !tree.hidden(folderParam) ? folderParam : null
+  // Which list is on screen. A folder link waits for the folders, to know the folder is there.
+  const listKey = q ? `search:${q}` : view !== 'files' ? view : folderParam && !folders ? null : `files:${folderId ?? ''}`
+  const files = listing && listing.key === listKey ? listing.files : []
+
+  // ---------------------------------------------------------------- params
+  const setParam = useCallback(
+    (patch: Record<string, string | null>, replace = false) => {
+      setParams(
+        (cur) => {
+          const n = new URLSearchParams(cur)
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === null) n.delete(k)
+            else n.set(k, v)
+          }
+          return n
+        },
+        { replace },
+      )
+    },
+    [setParams],
+  )
+  const goFolder = (id: string | null) => {
+    setQuery('')
+    setSelected(new Set())
+    setParam({ view: null, folder: id, file: null, versions: null })
+  }
+  const goView = (v: View) => {
+    setQuery('')
+    setSelected(new Set())
+    setParam({ view: v === 'files' ? null : v, file: null, versions: null })
+  }
+
+  // ---------------------------------------------------------------- loading
+  const refresh = () => setNonce((n) => n + 1)
+
+  useEffect(() => {
+    let live = true
+    void development.folders().then(({ data, error }) => {
+      if (!live) return
+      setFolders(data)
+      if (error) setError(error)
+    })
+    return () => {
+      live = false
+    }
+  }, [nonce])
+
+  useEffect(() => {
+    if (listKey === null) return
+    let live = true
+    const run = q
+      ? development.search(q)
+      : view === 'recent'
+        ? development.recent()
+        : view === 'trash'
+          ? development.trashedFiles()
+          : development.files(folderId)
+    void run.then((res) => {
+      if (!live) return
+      setListing({ key: listKey, files: res.data })
+      setError(res.error)
+    })
+    return () => {
+      live = false
+    }
+  }, [listKey, q, view, folderId, nonce])
+
+  // Someone else adding, moving or deleting shows up here without a reload.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null
+    const soon = () => {
+      if (t) clearTimeout(t)
+      t = setTimeout(() => setNonce((n) => n + 1), 350)
+    }
+    const ch = supabase
+      .channel('development-page')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dev_folders', filter: `account_id=eq.${accountId}` }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dev_files', filter: `account_id=eq.${accountId}` }, soon)
+      .subscribe()
+    return () => {
+      if (t) clearTimeout(t)
+      void supabase.removeChannel(ch)
+    }
+  }, [accountId])
+
+  // A file opened by link (?file=) that isn't in the list on screen.
+  useEffect(() => {
+    if (!openParam || files.some((f) => f.id === openParam)) return
+    let live = true
+    void development.file(openParam).then(({ data }) => {
+      if (live) setExtraFile(data && !data.trashed_at ? data : null)
+    })
+    return () => {
+      live = false
+    }
+  }, [openParam, files])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 8000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  useEffect(() => {
+    folderInput.current?.setAttribute('webkitdirectory', '')
+  }, [])
+
+  // ---------------------------------------------------------------- what's on screen
+  const loading = folders === null || !listing || listing.key !== listKey
+  const visibleFiles = useMemo(
+    () => (view === 'trash' && !q ? files : files.filter((f) => !tree.hidden(f.folder_id))),
+    [files, tree, view, q],
+  )
+  const items: Item[] = useMemo(() => {
+    if (view === 'trash' && !q) return []
+    const fileItems: Item[] = visibleFiles.map((file) => ({ type: 'file', file }))
+    if (q) {
+      const needle = q.toLowerCase()
+      const matches = (folders ?? []).filter((f) => !tree.hidden(f.id) && f.name.toLowerCase().includes(needle))
+      return sortItems([...matches.map((folder): Item => ({ type: 'folder', folder })), ...fileItems], sort)
+    }
+    if (view === 'recent') return fileItems
+    return sortItems([...tree.children(folderId).map((folder): Item => ({ type: 'folder', folder })), ...fileItems], sort)
+  }, [view, q, visibleFiles, folders, tree, folderId, sort])
+  const viewerFiles = useMemo(() => items.flatMap((i) => (i.type === 'file' ? [i.file] : [])), [items])
+  const openFile = openParam ? (viewerFiles.find((f) => f.id === openParam) ?? (extraFile?.id === openParam ? extraFile : null)) : null
+  const selectedItems = items.filter((i) => selected.has(itemKey(i)))
+  const mixed = !!q || view === 'recent'
+  const where = (i: Item) => tree.label(i.type === 'folder' ? i.folder.parent_id : i.file.folder_id)
+  // What a move can't go into: the folders being moved and everything under them.
+  const moveExclude = useMemo(() => {
+    const out = new Set<string>()
+    for (const i of moving ?? []) if (i.type === 'folder') for (const id of tree.under(i.folder.id)) out.add(id)
+    return out
+  }, [moving, tree])
+
+  // ---------------------------------------------------------------- actions
+  const openItem = (i: Item) => {
+    if (i.type === 'folder') goFolder(i.folder.id)
+    else setParam({ file: i.file.id, versions: null })
+  }
+
+  const trash = async (list: Item[]) => {
+    const done: Item[] = []
+    for (const i of list) {
+      const err = i.type === 'folder' ? await development.trashFolder(i.folder.id, userId) : await development.trashFile(i.file.id, userId)
+      if (err) {
+        setError(err)
+        break
+      }
+      done.push(i)
+    }
+    setSelected(new Set())
+    refresh()
+    if (done.length)
+      setToast({
+        text: done.length === 1 ? `Moved "${itemName(done[0])}" to the trash.` : `Moved ${done.length} items to the trash.`,
+        undo: async () => {
+          for (const i of done) {
+            if (i.type === 'folder') await development.restoreFolder(i.folder.id)
+            else await development.restoreFile(i.file.id)
+          }
+          setToast(null)
+          refresh()
+        },
+      })
+  }
+
+  const moveTo = async (list: Item[], target: string | null): Promise<string | null> => {
+    for (const i of list) {
+      const err =
+        i.type === 'folder'
+          ? await development.updateFolder(i.folder.id, { parent_id: target }, userId)
+          : await development.updateFile(i.file.id, { folder_id: target }, userId)
+      if (err) {
+        refresh()
+        return `${itemName(i)}: ${err}`
+      }
+    }
+    setSelected(new Set())
+    refresh()
+    setToast({ text: `Moved ${list.length === 1 ? `"${itemName(list[0])}"` : `${list.length} items`} to ${tree.label(target)}.` })
+    return null
+  }
+
+  const downloadFiles = async (list: DevFile[]) => {
+    for (const f of list) {
+      await downloadStored(f.storage_path, f.name)
+      // Browsers drop downloads started too close together.
+      if (list.length > 1) await new Promise((r) => setTimeout(r, 400))
+    }
+  }
+
+  const actionsFor = (i: Item): MenuAction[] => {
+    const out: MenuAction[] = []
+    if (i.type === 'folder') out.push({ label: 'Open', icon: Eye, onClick: () => openItem(i) })
+    else {
+      out.push({ label: 'Open', icon: Eye, onClick: () => openItem(i) })
+      out.push({ label: 'Download', icon: Download, onClick: () => void downloadStored(i.file.storage_path, i.file.name) })
+      out.push({ label: 'Version history', icon: History, onClick: () => setParam({ file: i.file.id, versions: '1' }) })
+    }
+    if (mixed) {
+      const parent = i.type === 'folder' ? i.folder.parent_id : i.file.folder_id
+      out.push({ label: 'Show in folder', icon: Folders, onClick: () => goFolder(parent) })
+    }
+    out.push({ label: 'Rename', icon: Pencil, onClick: () => setNaming({ mode: 'rename', item: i }) })
+    out.push({ label: 'Move to…', icon: FolderInput, onClick: () => setMoving([i]) })
+    out.push({ label: 'Delete', icon: Trash2, onClick: () => void trash([i]), danger: true })
+    return out
+  }
+
+  // ---------------------------------------------------------------- uploads
+  const conflictAsk = useRef<((c: { choice: ConflictChoice; all: boolean }) => void) | null>(null)
+  const [conflict, setConflict] = useState<{ name: string; where: string; more: number } | null>(null)
+  const ask = (name: string, whereLabel: string, more: number) =>
+    new Promise<{ choice: ConflictChoice; all: boolean }>((resolve) => {
+      conflictAsk.current = resolve
+      setConflict({ name, where: whereLabel, more })
+    })
+
+  const upload = async (picked: Picked[]) => {
+    if (picked.length === 0) return
+    const base = folderId
+    const patch = (id: string, p: Partial<UploadRow>) => setUploads((rows) => rows.map((r) => (r.id === id ? { ...r, ...p } : r)))
+
+    // 1. The folders that came with them (a dropped folder), made here or matched by name.
+    let known = (await development.folders()).data
+    const folderFor = new Map<string, string | null>([['', base]])
+    const ensure = async (dirs: string[]): Promise<string | null> => {
+      let parent = base
+      for (let d = 0; d < dirs.length; d++) {
+        const key = dirs.slice(0, d + 1).join('/').toLowerCase()
+        if (folderFor.has(key)) {
+          parent = folderFor.get(key)!
+          continue
+        }
+        const name = dirs[d]
+        const hit = known.find((f) => !f.trashed_at && f.parent_id === parent && f.name.toLowerCase() === name.toLowerCase())
+        if (hit) parent = hit.id
+        else {
+          const { data, error } = await development.createFolder({ accountId, parentId: parent, name, userId })
+          if (!data) throw new Error(error ?? `Couldn't make the folder "${name}".`)
+          known = [...known, data]
+          parent = data.id
+        }
+        folderFor.set(key, parent)
+      }
+      return parent
+    }
+
+    // 2. What each one does: new, replace or keep both. Names already in a folder are asked about.
+    type Plan = { id: string; picked: Picked; folder: string | null; name: string; replace?: DevFile }
+    const plans: Plan[] = []
+    const inFolder = new Map<string | null, DevFile[]>()
+    const takenIn = new Map<string | null, Set<string>>()
+    const rows: UploadRow[] = picked.map((p, n) => ({ id: `${Date.now()}-${n}`, name: [...p.dirs, p.file.name].join('/'), status: 'waiting' }))
+    setUploads((cur) => [...cur.filter((r) => r.status === 'uploading' || r.status === 'waiting'), ...rows])
+    try {
+      for (let n = 0; n < picked.length; n++) {
+        const folder = await ensure(picked[n].dirs)
+        if (!inFolder.has(folder)) {
+          const { data } = await development.files(folder)
+          inFolder.set(folder, data)
+          takenIn.set(folder, new Set(data.map((f) => f.name.toLowerCase())))
+        }
+        plans.push({ id: rows[n].id, picked: picked[n], folder, name: picked[n].file.name })
+      }
+    } catch (e) {
+      for (const r of rows) patch(r.id, { status: 'failed', error: e instanceof Error ? e.message : String(e) })
+      refresh()
+      return
+    }
+    refresh()
+
+    const clashes = plans.filter((p) => takenIn.get(p.folder)!.has(p.name.toLowerCase()))
+    let always: ConflictChoice | null = null
+    for (let c = 0; c < clashes.length; c++) {
+      const p = clashes[c]
+      const choice = always ?? (await (async () => {
+        const res = await ask(p.name, buildTree(known).label(p.folder), clashes.length - c - 1)
+        if (res.all) always = res.choice
+        return res.choice
+      })())
+      if (choice === 'skip') {
+        patch(p.id, { status: 'skipped' })
+        p.name = ''
+      } else if (choice === 'replace') {
+        p.replace = inFolder.get(p.folder)!.find((f) => f.name.toLowerCase() === p.name.toLowerCase())
+      } else {
+        const taken = takenIn.get(p.folder)!
+        p.name = freeName(p.name, taken)
+        taken.add(p.name.toLowerCase())
+      }
+    }
+    // Two picked files with the same name for one folder: the second is kept beside the first.
+    for (const p of plans) {
+      if (!p.name || p.replace || clashes.includes(p)) continue
+      const taken = takenIn.get(p.folder)!
+      if (taken.has(p.name.toLowerCase())) p.name = freeName(p.name, taken)
+      taken.add(p.name.toLowerCase())
+    }
+
+    // 3. The uploads themselves, a few at a time.
+    const queue = plans.filter((p) => p.name)
+    const worker = async () => {
+      for (let p = queue.shift(); p; p = queue.shift()) {
+        patch(p.id, { status: 'uploading' })
+        const err = p.replace
+          ? await development.addVersion(p.replace, p.picked.file, userId)
+          : (await development.upload({ accountId, folderId: p.folder, name: p.name, blob: p.picked.file, userId })).error
+        patch(p.id, err ? { status: 'failed', error: err } : { status: 'done' })
+      }
+    }
+    await Promise.all(Array.from({ length: PARALLEL_UPLOADS }, worker))
+    refresh()
+  }
+
+  const onDrop = async (e: DragEvent) => {
+    e.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    if (view !== 'files' || q) return
+    void upload(await fromDrop(e.dataTransfer))
+  }
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files')
+  const canDrop = view === 'files' && !q
+
+  // ---------------------------------------------------------------- render
+  const crumbs = tree.path(folderId)
+  const empty = !loading && items.length === 0
+
+  return (
+    <div
+      className="relative flex min-h-full flex-col gap-4"
+      onDragEnter={(e) => {
+        if (!canDrop || !hasFiles(e)) return
+        dragDepth.current++
+        setDragging(true)
+      }}
+      onDragOver={(e) => {
+        // Even where nothing can be dropped, so the browser doesn't open the file instead.
+        if (hasFiles(e)) e.preventDefault()
+      }}
+      onDragLeave={() => {
+        if (!canDrop) return
+        dragDepth.current = Math.max(0, dragDepth.current - 1)
+        if (dragDepth.current === 0) setDragging(false)
+      }}
+      onDrop={(e) => void onDrop(e)}
+    >
+      <PageHeader
+        title="Development"
+        subtitle="Shared files for the team. Click any file to see it here, no download needed."
+        actions={
+          view === 'files' && !q ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" onClick={() => setNaming({ mode: 'new' })}>
+                <FolderPlus className="size-4" /> New folder
+              </Button>
+              <Button variant="secondary" onClick={() => folderInput.current?.click()}>
+                <FolderUp className="size-4" /> Upload folder
+              </Button>
+              <Button onClick={() => fileInput.current?.click()}>
+                <Upload className="size-4" /> Upload files
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void upload(fromInput(e.target.files))
+          e.target.value = ''
+        }}
+      />
+      <input
+        ref={folderInput}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          void upload(fromInput(e.target.files))
+          e.target.value = ''
+        }}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded-md border border-border bg-card p-0.5" role="tablist">
+          <Tab icon={Folders} label="Files" on={view === 'files' && !q} onClick={() => goView('files')} />
+          <Tab icon={Clock} label="Recent" on={view === 'recent' && !q} onClick={() => goView('recent')} />
+          <Tab icon={Trash2} label="Trash" on={view === 'trash' && !q} onClick={() => goView('trash')} />
+        </div>
+        <div className="relative min-w-48 flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search every folder" className="pl-9 pr-9" aria-label="Search files" />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink">
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+        {!(view === 'trash' && !q) && (
+          <div className="ml-auto flex rounded-md border border-border bg-card p-0.5">
+            <LayoutButton icon={ListIcon} label="List" on={layout === 'list'} onClick={() => { setLayout('list'); localStorage.setItem(LAYOUT_KEY, 'list') }} />
+            <LayoutButton icon={LayoutGrid} label="Tiles" on={layout === 'grid'} onClick={() => { setLayout('grid'); localStorage.setItem(LAYOUT_KEY, 'grid') }} />
+          </div>
+        )}
+      </div>
+
+      {selectedItems.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
+          <span className="font-medium text-ink">{selectedItems.length} selected</span>
+          <Button size="sm" variant="secondary" onClick={() => setMoving(selectedItems)}>
+            <FolderInput className="size-4" /> Move to…
+          </Button>
+          {selectedItems.some((i) => i.type === 'file') && (
+            <Button size="sm" variant="secondary" onClick={() => void downloadFiles(selectedItems.flatMap((i) => (i.type === 'file' ? [i.file] : [])))}>
+              <Download className="size-4" /> Download
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" className="text-danger" onClick={() => void trash(selectedItems)}>
+            <Trash2 className="size-4" /> Delete
+          </Button>
+          <button type="button" onClick={() => setSelected(new Set())} className="ml-auto rounded px-2 py-1 text-ink-muted hover:text-ink">
+            Clear
+          </button>
+        </div>
+      ) : view === 'files' && !q ? (
+        <nav aria-label="Folder path" className="flex min-h-9 flex-wrap items-center gap-1 text-sm">
+          <Crumb onClick={() => goFolder(null)} current={!folderId}>
+            <Home className="size-4" /> {ROOT_LABEL}
+          </Crumb>
+          {crumbs.map((f, n) => (
+            <span key={f.id} className="flex items-center gap-1">
+              <ChevronRight className="size-4 text-ink-subtle" />
+              <Crumb onClick={() => goFolder(f.id)} current={n === crumbs.length - 1}>
+                {f.name}
+              </Crumb>
+            </span>
+          ))}
+        </nav>
+      ) : (
+        <p className="min-h-9 py-1.5 text-sm text-ink-muted">
+          {q ? `Results for "${q}" in every folder` : view === 'recent' ? 'Files changed most recently, in every folder' : 'Deleted folders and files. Restore them, or delete them for good.'}
+        </p>
+      )}
+
+      {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+
+      {view === 'trash' && !q ? (
+        <TrashView tree={tree} files={files} loading={loading} onChanged={refresh} onError={setError} />
+      ) : loading ? (
+        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
+          <Loader2 className="size-4 animate-spin" /> Loading…
+        </p>
+      ) : empty ? (
+        <EmptyState
+          icon={q ? Search : view === 'recent' ? Clock : Folders}
+          title={q ? 'Nothing matches that' : view === 'recent' ? 'No files yet' : folderId ? 'This folder is empty' : 'No files yet'}
+          description={q ? 'Try part of the name.' : view === 'recent' ? 'Files show here once they are added.' : 'Drag files or folders here, or use Upload.'}
+        />
+      ) : (
+        <ItemList
+          items={items}
+          layout={layout}
+          sort={view === 'recent' && !q ? { key: 'updated', dir: -1 } : sort}
+          onSort={setSort}
+          selected={selected}
+          onSelect={(key, on) =>
+            setSelected((s) => {
+              const n = new Set(s)
+              if (on) n.add(key)
+              else n.delete(key)
+              return n
+            })
+          }
+          onSelectAll={(on) => setSelected(on ? new Set(items.map(itemKey)) : new Set())}
+          onOpen={openItem}
+          actions={actionsFor}
+          where={mixed ? where : undefined}
+        />
+      )}
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-accent/10 backdrop-blur-[1px]">
+          <div className="rounded-lg border-2 border-dashed border-accent bg-card px-8 py-6 text-center shadow-lg">
+            <Upload className="mx-auto size-8 text-accent" />
+            <p className="mt-2 text-sm font-medium text-ink">Drop to upload to {folderId ? tree.byId.get(folderId)?.name : ROOT_LABEL}</p>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-md bg-shell px-4 py-2.5 text-sm text-ink-invert shadow-lg lg:bottom-6">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button type="button" onClick={toast.undo} className="font-semibold text-accent-soft underline-offset-2 hover:underline">
+              Undo
+            </button>
+          )}
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss" className="text-ink-invert/70 hover:text-ink-invert">
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
+
+      <UploadPanel rows={uploads} onClear={() => setUploads((r) => r.filter((x) => x.status === 'uploading' || x.status === 'waiting'))} />
+
+      <NameDialog
+        open={!!naming}
+        title={naming?.mode === 'rename' ? 'Rename' : 'New folder'}
+        initial={naming?.mode === 'rename' ? itemName(naming.item) : 'New folder'}
+        confirmLabel={naming?.mode === 'rename' ? 'Rename' : 'Create'}
+        isFile={naming?.mode === 'rename' && naming.item.type === 'file'}
+        onClose={() => setNaming(null)}
+        onSubmit={async (name) => {
+          if (!naming) return null
+          let err: string | null
+          if (naming.mode === 'new') err = (await development.createFolder({ accountId, parentId: folderId, name, userId })).error
+          else if (naming.item.type === 'folder') err = await development.updateFolder(naming.item.folder.id, { name }, userId)
+          else err = await development.updateFile(naming.item.file.id, { name }, userId)
+          if (!err) refresh()
+          return err
+        }}
+      />
+
+      <MoveDialog
+        open={!!moving}
+        tree={tree}
+        count={moving?.length ?? 0}
+        exclude={moveExclude}
+        startAt={moving?.length ? (moving[0].type === 'folder' ? moving[0].folder.parent_id : moving[0].file.folder_id) : null}
+        onMove={(target) => moveTo(moving ?? [], target)}
+        onClose={() => setMoving(null)}
+      />
+
+      <ConflictDialog
+        name={conflict?.name ?? null}
+        where={conflict?.where ?? ''}
+        more={conflict?.more ?? 0}
+        onChoose={(choice, all) => {
+          setConflict(null)
+          conflictAsk.current?.({ choice, all })
+          conflictAsk.current = null
+        }}
+      />
+
+      {openFile && (
+        <FileViewer
+          file={openFile}
+          siblings={viewerFiles.some((f) => f.id === openFile.id) ? viewerFiles : [openFile]}
+          where={tree.label(openFile.folder_id)}
+          userId={userId}
+          versionsOpen={versionsOpen}
+          onVersionsOpen={(o) => setParam({ versions: o ? '1' : null }, true)}
+          onClose={() => setParam({ file: null, versions: null })}
+          onOpen={(f) => setParam({ file: f.id }, true)}
+          onChanged={refresh}
+        />
+      )}
+    </div>
+  )
+}
+
+function Tab({ icon: Icon, label, on, onClick }: { icon: typeof Home; label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={on}
+      onClick={onClick}
+      className={cn('flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium', on ? 'bg-accent text-white' : 'text-ink-muted hover:bg-content hover:text-ink')}
+    >
+      <Icon className="size-4" /> {label}
+    </button>
+  )
+}
+
+function LayoutButton({ icon: Icon, label, on, onClick }: { icon: typeof Home; label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={on}
+      title={label}
+      className={cn('rounded p-1.5', on ? 'bg-content text-ink' : 'text-ink-muted hover:text-ink')}
+    >
+      <Icon className="size-4" />
+    </button>
+  )
+}
+
+function Crumb({ children, onClick, current }: { children: ReactNode; onClick: () => void; current: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={current ? 'page' : undefined}
+      className={cn('flex items-center gap-1.5 rounded px-1.5 py-1', current ? 'font-semibold text-ink' : 'text-ink-muted hover:bg-content hover:text-ink')}
+    >
+      {children}
+    </button>
+  )
+}

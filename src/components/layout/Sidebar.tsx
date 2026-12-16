@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
+  FolderOpen,
   Landmark,
   Activity,
   FileSignature,
@@ -98,6 +99,7 @@ import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
+import { DEVELOPMENT_EMAILS } from '@/features/development/access'
 
 type NavItem = {
   to: string
@@ -211,6 +213,14 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Operations - Admin',
     roles: ['owner', 'manager', 'regional_manager', 'executive'],
     items: [
+      {
+        // Shared files, like OneDrive (migration 0294). Top of the section, Kevan 2026-12-16.
+        to: '/app/development',
+        label: 'Development',
+        icon: FolderOpen,
+        roles: ['owner', 'manager', 'regional_manager', 'executive'],
+        emails: DEVELOPMENT_EMAILS, // features/development/access.ts; the files load only for dev_reader()
+      },
       {
         to: '/app/market-explorer',
         label: 'Market Explorer',

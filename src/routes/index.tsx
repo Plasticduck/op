@@ -8,6 +8,7 @@ import { RouteStub } from '@/routes/RouteStub'
 import { BillingGate } from '@/features/settings/billing/BillingGate'
 import { IT_INVENTORY_EMAILS } from '@/features/it/inventory/access'
 import { FPA_PAGE_EMAILS } from '@/features/fpa/access'
+import { DEVELOPMENT_EMAILS } from '@/features/development/access'
 import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
@@ -154,6 +155,7 @@ const AccountingProcessesPage = lz(() => import('@/features/accountingprocesses/
 const AccountingProcessPage = lz(() => import('@/features/accountingprocesses/ProcessPage'))
 const QuickBooksPage = lz(() => import('@/features/quickbooks/QuickBooksPage'))
 const FpaPage = lz(() => import('@/features/fpa/FpaPage'))
+const DevelopmentPage = lz(() => import('@/features/development/DevelopmentPage'))
 const EventPayPage = lz(() => import('@/features/opssuite/EventPayPage'))
 const GoalTrackerPage = lz(() => import('@/features/opssuite/GoalTrackerPage'))
 const RechargeTimingPage = lz(() => import('@/features/opssuite/RechargeTimingPage'))
@@ -335,6 +337,8 @@ export const router = createBrowserRouter([
           { path: 'violations', element: mgr(<SiteViolationsPage />) },
           { path: 'signage', element: emp(<SignagePage />) },
           { path: 'site-performance', element: mgr(<SitePerformancePage />) },
+          // Shared files for five named people; the files load only for dev_reader() (0294).
+          { path: 'development', element: <RequireEmails allow={DEVELOPMENT_EMAILS}>{s(<DevelopmentPage />)}</RequireEmails> },
           { path: 'market-explorer', element: mgr(<MarketExplorerPage />) },
           { path: 'corenav-map', element: <RequirePermRole allow={['owner', 'regional_manager', 'executive']}><RequireSitePerformance>{s(<CoreNavMapPage />)}</RequireSitePerformance></RequirePermRole> },
           { path: 'fleet-map', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<FleetMapPage />)}</RequireEmails> },

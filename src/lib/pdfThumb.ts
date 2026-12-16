@@ -3,7 +3,7 @@
 // worker) load on demand as their own chunk the first time a thumbnail renders.
 
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null
-async function loadPdfjs() {
+export async function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = (async () => {
       const pdfjs = await import('pdfjs-dist')
