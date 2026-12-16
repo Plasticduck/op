@@ -21642,6 +21642,14 @@ export type Database = {
       subs_alerts_valid: { Args: { a: Json }; Returns: boolean }
       subs_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
       subs_reader_for: { Args: { p_user: string }; Returns: boolean }
+      subs_sites: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          hq: boolean
+          id: string
+          name: string
+        }[]
+      }
       sync_maintainx_work_orders: { Args: { p_rows: Json }; Returns: number }
       users_for_site: {
         Args: { loc: string }

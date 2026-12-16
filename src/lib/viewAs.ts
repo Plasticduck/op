@@ -106,7 +106,7 @@ export const VIEW_AS_READ_RPCS = new Set([
   'ai_search_conversations', 'biometric_consent_status', 'checklist_site_rms', 'currently_working',
   'esign_verify_pdf', 'get_invitation_info', 'interior_cars_washed', 'it_find_duplicates', 'it_overview',
   'it_resolve_tag', 'it_search', 'mcp_status', 'msa_pitch_dashboard', 'msa_transcript_dashboard',
-  'site_audit_v2_rms', 'site_daily_bounds', 'site_daily_totals', 'site_ttaf_ytd',
+  'site_audit_v2_rms', 'site_daily_bounds', 'site_daily_totals', 'site_ttaf_ytd', 'subs_sites',
 ])
 
 const readOnlyError = () => Object.assign(new Error(VIEW_AS_READ_ONLY_MESSAGE), { name: 'ViewAsReadOnly', code: 'view_as_read_only', details: '', hint: '' })

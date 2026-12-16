@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import type { Category, Service } from '@/lib/queries/subscriptions'
+import type { Category, Service, Site } from '@/lib/queries/subscriptions'
 import { addMonths } from './schedule'
 import { upcomingItems } from './upcoming'
 import { costText, daysUntil, fmtDay, isLive, monthlyCost, monthLabel, usd, whenText } from './logic'
@@ -116,12 +116,12 @@ function BarList({ title, rows, total, note }: { title: string; rows: Row[]; tot
 }
 
 // What the live subscriptions cost a year, by category, vendor and site. A subscription
-// covering several sites is split evenly between them; every-site ones across all sites.
-export function SpendView({ services, categories, siteNames, siteCount }: {
+// covering several sites is split evenly between them; every-site ones across all car wash
+// sites (and HQ when it's picked too).
+export function SpendView({ services, categories, sites }: {
   services: Service[]
   categories: Category[]
-  siteNames: Map<string, string>
-  siteCount: number
+  sites: Site[]
 }) {
   const live = services.filter((s) => isLive(s) && monthlyCost(s) != null)
   const yearly = (s: Service) => (monthlyCost(s) ?? 0) * 12
@@ -142,10 +142,12 @@ export function SpendView({ services, categories, siteNames, siteCount }: {
   }
   const byCategory = group((s) => [s.category_id ?? 'none'], (k) => k === 'none' ? 'No category' : <CategoryChip category={categories.find((c) => c.id === k)} />)
   const byVendor = group((s) => [s.vendor?.trim() || s.name], (k) => k).slice(0, 12)
-  const allSiteIds = [...siteNames.keys()]
+  const siteNames = new Map(sites.map((x) => [x.id, x.name]))
+  const hqId = sites.find((x) => x.hq)?.id
+  const carWashIds = sites.filter((x) => !x.hq).map((x) => x.id)
   const bySite = group(
-    (s) => (s.all_sites ? allSiteIds : s.location_ids.length ? s.location_ids : ['corporate']),
-    (k) => (k === 'corporate' ? 'Corporate' : siteNames.get(k) ?? 'A removed site'),
+    (s) => (s.all_sites ? [...carWashIds, ...(hqId && s.location_ids.includes(hqId) ? [hqId] : [])] : s.location_ids.length ? s.location_ids : ['none']),
+    (k) => (k === 'none' ? 'No site set' : siteNames.get(k) ?? 'A removed site'),
     true,
   )
   const oneTime = services.filter((s) => s.billing_cycle === 'one_time' && s.cost != null && s.status !== 'expired')
@@ -156,7 +158,7 @@ export function SpendView({ services, categories, siteNames, siteCount }: {
       <BarList title="Top vendors, per year" rows={byVendor} total={total} />
       <div className="lg:col-span-2">
         <BarList title="By site, per year" rows={bySite} total={total}
-          note={`Shared costs split evenly; every-site ones across ${siteCount} sites`} />
+          note={`Shared costs split evenly; every-site ones across ${carWashIds.length} sites`} />
       </div>
       {oneTime.length > 0 && (
         <section className="rounded-lg border border-border bg-card p-4 lg:col-span-2">

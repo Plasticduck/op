@@ -4,7 +4,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import type { AccountUser } from '@/lib/queries/account'
-import { subscriptions, type Category, type Service, type ServiceInsert, type SubsSettings } from '@/lib/queries/subscriptions'
+import { subscriptions, type Category, type Service, type ServiceInsert, type Site, type SubsSettings } from '@/lib/queries/subscriptions'
 import { type Alert, alertTimeline, cancelBy, keyDate, localNow, monthsBetween, addDays, type ServiceDates } from './schedule'
 import { type AlertRow, type Form, TEXT, type TextKey } from './form'
 import {
@@ -13,7 +13,6 @@ import {
 import { Field, PeoplePicker, Section } from './parts'
 import { areaCls, inputCls, smallInputCls } from './styles'
 
-type Site = { id: string; name: string }
 
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s))
@@ -118,7 +117,7 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
       login_url: nul(f.login_url), login_username: nul(f.login_username), owner_id: nul(f.owner_id),
       start_date: nul(f.start_date), end_date: nul(f.end_date), term_months: term, renewal_date: nul(f.renewal_date),
       trial_end_date: nul(f.trial_end_date), auto_renew: f.auto_renew, cancel_notice_days: num(f.cancel_notice_days),
-      all_sites: f.all_sites, location_ids: f.all_sites ? [] : f.location_ids,
+      all_sites: f.all_sites, location_ids: f.all_sites ? f.location_ids.filter((id) => id === hq?.id) : f.location_ids,
       support_phone: nul(f.support_phone), support_email: nul(f.support_email), support_url: nul(f.support_url),
       rep_name: nul(f.rep_name), rep_email: nul(f.rep_email), rep_phone: nul(f.rep_phone), notes: nul(f.notes),
       watcher_ids: f.watcher_ids, watcher_emails: f.watcher_emails, alerts_paused: f.alerts_paused,
@@ -150,6 +149,8 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
     onSaved(data.id, note)
   }
 
+  const hq = sites.find((s) => s.hq)
+  const carWashes = sites.filter((s) => !s.hq)
   const toggleSite = (id: string) => set('location_ids', f.location_ids.includes(id) ? f.location_ids.filter((x) => x !== id) : [...f.location_ids, id])
   const liveCats = categories.filter((c) => !c.archived || c.id === f.category_id)
 
@@ -253,15 +254,23 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
         </Section>
 
         <Section title="Sites">
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={f.all_sites} onChange={(e) => set('all_sites', e.target.checked)} className="size-4 accent-accent" />
-            Covers every site
-          </label>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {hq && (
+              <label className="flex items-center gap-2 text-sm font-medium text-ink">
+                <input type="checkbox" checked={f.location_ids.includes(hq.id)} onChange={() => toggleSite(hq.id)} className="size-4 accent-accent" data-testid="subs-site-hq" />
+                HQ
+              </label>
+            )}
+            <label className="flex items-center gap-2 text-sm font-medium text-ink">
+              <input type="checkbox" checked={f.all_sites} onChange={(e) => set('all_sites', e.target.checked)} className="size-4 accent-accent" />
+              Every site
+            </label>
+          </div>
           {!f.all_sites && (
             <>
-              <p className="text-xs text-ink-subtle">Pick the sites it covers. None picked means corporate.</p>
+              <p className="text-xs text-ink-subtle">Or pick the sites it covers.</p>
               <div className="grid max-h-48 grid-cols-2 gap-x-4 gap-y-1.5 overflow-y-auto rounded-md border border-border p-3 sm:grid-cols-3 lg:grid-cols-4">
-                {sites.map((s) => (
+                {carWashes.map((s) => (
                   <label key={s.id} className="flex items-center gap-2 text-sm text-ink">
                     <input type="checkbox" checked={f.location_ids.includes(s.id)} onChange={() => toggleSite(s.id)} className="size-4 accent-accent" />
                     <span className="truncate">{s.name}</span>

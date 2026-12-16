@@ -143,10 +143,12 @@ export function flagsOf(s: Service, today: string): Flag[] {
 
 export const cancelByOf = (s: Service) => cancelBy(s)
 
+// HQ first, then the sites. "Every site" means every car wash; HQ is picked on its own.
 export function sitesText(s: Pick<Service, 'all_sites' | 'location_ids'>, names: Map<string, string>, max = 3): string {
-  if (s.all_sites) return 'Every site'
-  if (!s.location_ids.length) return 'Corporate'
-  const list = s.location_ids.map((id) => names.get(id) ?? 'A removed site').sort()
+  const list = s.location_ids.map((id) => names.get(id) ?? 'A removed site')
+    .sort((a, b) => (a === 'HQ' ? -1 : b === 'HQ' ? 1 : a.localeCompare(b, undefined, { numeric: true })))
+  if (s.all_sites) return list.includes('HQ') ? 'Every site + HQ' : 'Every site'
+  if (!list.length) return 'No site set'
   return list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} +${list.length - max}`
 }
 

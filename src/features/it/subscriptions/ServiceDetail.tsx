@@ -184,7 +184,7 @@ export function ServiceDetail({ serviceId, accountId, users, siteNames, categori
           <Fact label="Per year" value={perMonth != null ? usd(perMonth * 12) : '—'} sub={perMonth != null ? `${usd(perMonth)} a month` : s.billing_cycle === 'one_time' ? 'One-time purchase' : undefined} />
           <Fact label={key ? (key.tooLate ? 'Renews' : KEY_TEXT[key.kind]) : 'Key date'} value={key ? fmtDay(key.date) : 'None'} sub={key ? `${whenText(daysUntil(key.date, today))}${key.tooLate ? ', too late to cancel' : ''}` : 'Nothing to act on'}
             tone={key && daysUntil(key.date, today) <= 7 && daysUntil(key.date, today) >= 0 ? 'danger' : undefined} />
-          <Fact label="Sites" value={s.all_sites ? 'Every site' : s.location_ids.length ? String(s.location_ids.length) : 'Corporate'} sub={!s.all_sites && s.location_ids.length ? sitesText(s, siteNames, 2) : undefined} />
+          <Fact label="Sites" value={s.all_sites || s.location_ids.length <= 1 ? sitesText(s, siteNames) : `${s.location_ids.length} sites`} sub={!s.all_sites && s.location_ids.length > 1 ? sitesText(s, siteNames, 3) : undefined} />
         </div>
 
         {s.description && <p className="text-sm text-ink-muted">{s.description}</p>}

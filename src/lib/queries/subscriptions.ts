@@ -20,6 +20,9 @@ export type SubsSettingsRow = T['subs_settings']['Row']
 export type ScanRun = T['subs_scan_runs']['Row']
 export type FoundRow = T['subs_found']['Row']
 
+// A site a subscription can cover; HQ is the account's hidden Corporate location (0293).
+export type Site = Database['public']['Functions']['subs_sites']['Returns'][number]
+
 export type Service = Omit<ServiceRow, 'alerts' | 'cost'> & { alerts: Alert[]; cost: number | null }
 
 export type DefaultAlert = { anchor: Alert['anchor']; days_before: number }
@@ -85,6 +88,9 @@ export const subscriptions = {
     if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
     return supabase.from('subs_services').delete().eq('id', id)
   },
+
+  // Every active site and HQ, for anyone with the page (managers too, who otherwise see only theirs).
+  sites: () => supabase.rpc('subs_sites'),
 
   categories: () => supabase.from('subs_categories').select('*').order('sort').order('name'),
   addCategory: (row: CategoryInsert) => supabase.from('subs_categories').insert(row).select('*').single(),

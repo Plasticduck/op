@@ -76,13 +76,15 @@ async function loadRows(svc: SupabaseClient, filter: (q: Any) => Any): Promise<R
   if (error) throw new Error(error.message)
   const rows = (data ?? []) as Any[]
   const locIds = [...new Set(rows.flatMap((r) => r.location_ids ?? []))]
-  const { data: locs } = locIds.length ? await svc.from('locations').select('id, name').in('id', locIds) : { data: [] }
-  const locName = new Map(((locs ?? []) as Any[]).map((l) => [l.id, l.name as string]))
+  const { data: locs } = locIds.length ? await svc.from('locations').select('id, name, it_scope').in('id', locIds) : { data: [] }
+  // HQ is the account's hidden Corporate location (migration 0293).
+  const locName = new Map(((locs ?? []) as Any[]).map((l) => [l.id, l.it_scope === 'corporate' ? 'HQ' : l.name as string]))
   return rows.map((r) => ({
     ...r,
     cost: r.cost == null ? null : Number(r.cost),
     category_name: r.category?.name ?? null,
-    site_names: ((r.location_ids ?? []) as string[]).map((id) => locName.get(id)).filter(Boolean).sort() as string[],
+    site_names: ((r.location_ids ?? []) as string[]).map((id) => locName.get(id)).filter((n): n is string => !!n)
+      .sort((a, b) => (a === 'HQ' ? -1 : b === 'HQ' ? 1 : a.localeCompare(b, undefined, { numeric: true }))),
     alerts: Array.isArray(r.alerts) ? r.alerts : [],
     watcher_ids: r.watcher_ids ?? [],
     watcher_emails: r.watcher_emails ?? [],

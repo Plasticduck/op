@@ -144,7 +144,7 @@ export function detailRows(s: Svc): [string, string][] {
     ['Term ends', s.end_date && esc(fmtDay(s.end_date))],
     ['Next renewal', s.renewal_date && esc(fmtDay(s.renewal_date))],
     ['Trial ends', s.trial_end_date && esc(fmtDay(s.trial_end_date))],
-    ['Sites', s.all_sites ? 'Every site' : s.site_names.length ? esc(s.site_names.join(', ')) : false],
+    ['Sites', s.all_sites ? esc(['Every site', ...s.site_names].join(' + ')) : s.site_names.length ? esc(s.site_names.join(', ')) : false],
     ['Account number', s.account_number && esc(s.account_number)],
     ['Contract number', s.contract_number && esc(s.contract_number)],
     ['Paid with', s.payment_method && esc(s.payment_method)],

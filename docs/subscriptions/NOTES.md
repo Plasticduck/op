@@ -13,6 +13,7 @@ Team page; RLS (`subs_reader()`) and the functions (`subs_reader_for`) honor the
 | What | Where |
 | --- | --- |
 | Tables, RLS, triggers, storage bucket, seed categories, cron | `supabase/migrations/0291_subscription_tracker.sql` |
+| The site list with HQ, for everyone with the page | `supabase/migrations/0293_subs_sites.sql` (`subs_sites()`) |
 | Date rules: key date, cancel-by, alert timing, auto-renewal | `supabase/functions/subs-alerts/schedule.ts` (copied to `src/features/it/subscriptions/schedule.ts`; `schedule_test.ts` fails if they differ) |
 | Alert and weekly overview emails | `supabase/functions/subs-alerts/` (`index.ts`, `email.ts`, tests) |
 | Read a receipt / invoice / pasted email | `supabase/functions/subs-extract/` + `_shared/subs_extract.ts` |
@@ -44,6 +45,11 @@ Tests: `deno test --node-modules-dir=none --allow-read supabase/functions/subs-a
 
 ## Decisions
 
+- Sites: HQ (Kevan, 2026-12-16) is the account's hidden Corporate location (`it_scope = 'corporate'`,
+  migration 0204), shown as HQ and kept in `location_ids` like any site. "Every site" means every car
+  wash; HQ is ticked on its own beside it. Nothing ticked reads "No site set". The page gets its sites
+  from `subs_sites()`, not `useLocations()`, because managers only see their own sites (Blake is on
+  31 of 36).
 - Prices, account numbers and sign-in pages are kept; passwords and whole card numbers are not
   (`payment_method` refuses 9+ digits in the database, and the form and the AI keep it to the
   last four).

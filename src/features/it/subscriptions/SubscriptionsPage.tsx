@@ -3,12 +3,11 @@ import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, BellOff, BellRing, Download, FolderTree, Mail, Plus, Receipt } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/lib/auth'
-import { useLocations } from '@/lib/locations'
 import { isSuperAdmin } from '@/lib/pageAccessLogic'
 import { supabase } from '@/lib/supabase'
 import { cn } from '@/lib/utils'
 import { listUsers, type AccountUser } from '@/lib/queries/account'
-import { subscriptions, type Category, type Extracted, type Found, type Service, type SubsSettings } from '@/lib/queries/subscriptions'
+import { subscriptions, type Category, type Extracted, type Found, type Service, type Site, type SubsSettings } from '@/lib/queries/subscriptions'
 import { keyDate, shownDate } from './schedule'
 import {
   costText, csvEscape, CYCLES, daysUntil, flagsOf, fmtDay, isCurrent, isLive, KEY_TEXT, monthlyCost, nextDateOf, sitesText, STATUSES,
@@ -30,12 +29,12 @@ type Editing = { service: Service | null; prefill?: ReturnType<typeof prefillFro
 
 export default function SubscriptionsPage() {
   const { profile } = useAuth()
-  const { locations } = useLocations()
   const [params, setParams] = useSearchParams()
   const [services, setServices] = useState<Service[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [settings, setSettings] = useState<SubsSettings | null>(null)
   const [users, setUsers] = useState<AccountUser[]>([])
+  const [allSites, setAllSites] = useState<Site[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -76,6 +75,7 @@ export default function SubscriptionsPage() {
   useEffect(() => {
     void load()
     void loadSettings()
+    void subscriptions.sites().then(({ data }) => setAllSites(data ?? []))
     void listUsers().then(({ data }) => setUsers(((data as AccountUser[] | null) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name))))
     void subscriptions.found().then(({ data }) => setFoundCount(data.filter((f) => f.status === 'new' && f.is_subscription).length))
     const soon = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => void load(), 400) }
@@ -97,8 +97,10 @@ export default function SubscriptionsPage() {
     setParams(next, { replace: true })
   }, [params, setParams])
 
-  const siteNames = useMemo(() => new Map(locations.map((l) => [l.id, l.name])), [locations])
-  const sites = useMemo(() => locations.map((l) => ({ id: l.id, name: l.name })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), [locations])
+  const siteNames = useMemo(() => new Map(allSites.map((l) => [l.id, l.name])), [allSites])
+  // HQ first, then the sites in number order.
+  const sites = useMemo(() => [...allSites].sort((a, b) => Number(b.hq) - Number(a.hq) || a.name.localeCompare(b.name, undefined, { numeric: true })), [allSites])
+  const hqId = sites.find((s) => s.hq)?.id
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
   const vendors = useMemo(() => [...new Set(services.map((s) => s.vendor?.trim()).filter((v): v is string => !!v))].sort(), [services])
   const usage = useMemo(() => {
@@ -115,7 +117,7 @@ export default function SubscriptionsPage() {
     if (status === 'attention' && !flags.length) return false
     if (status !== 'current' && status !== 'attention' && status !== 'all' && s.status !== status) return false
     if (category === 'none' ? s.category_id : category && s.category_id !== category) return false
-    if (site === 'corporate' ? s.all_sites || s.location_ids.length > 0 : site && !s.all_sites && !s.location_ids.includes(site)) return false
+    if (site === 'none' ? s.all_sites || s.location_ids.length > 0 : site === hqId ? !s.location_ids.includes(site) : site && !s.all_sites && !s.location_ids.includes(site)) return false
     const q = query.trim().toLowerCase()
     if (q && ![s.name, s.vendor, s.plan, s.account_number, s.contract_number, s.description, s.owner_name, s.notes, catById.get(s.category_id ?? '')?.name]
       .some((v) => (v ?? '').toLowerCase().includes(q))) return false
@@ -261,8 +263,8 @@ export default function SubscriptionsPage() {
               <span className="text-xs font-medium uppercase tracking-wide text-ink-muted">Site</span>
               <select value={site} onChange={(e) => setSite(e.target.value)} className={inputCls}>
                 <option value="">All sites</option>
-                <option value="corporate">Corporate</option>
                 {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                <option value="none">No site set</option>
               </select>
             </label>
             <button type="button" onClick={exportCsv} disabled={!filtered.length}
@@ -360,7 +362,7 @@ export default function SubscriptionsPage() {
       )}
 
       {tab === 'upcoming' && <UpcomingView services={services} categories={categories} today={today} onOpen={setOpenId} />}
-      {tab === 'spend' && <SpendView services={services} categories={categories} siteNames={siteNames} siteCount={sites.length} />}
+      {tab === 'spend' && <SpendView services={services} categories={categories} sites={sites} />}
       {tab === 'found' && (
         <GmailPanel categories={categories} isSuperAdmin={isSuperAdmin(profile?.email)} onAdd={onAddFound} onCountChange={setFoundCount} />
       )}
