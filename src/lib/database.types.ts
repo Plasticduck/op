@@ -10540,6 +10540,63 @@ export type Database = {
           },
         ]
       }
+      mf_episodes: {
+        Row: {
+          account_id: string
+          created_at: string
+          description: string | null
+          duration_seconds: number | null
+          hero_path: string | null
+          id: string
+          is_test: boolean
+          number: number
+          poster_path: string | null
+          published_at: string
+          scenes: NonNullable<Json>
+          title: string
+          video_path: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          description?: string | null
+          duration_seconds?: number | null
+          hero_path?: string | null
+          id?: string
+          is_test?: boolean
+          number: number
+          poster_path?: string | null
+          published_at?: string
+          scenes?: NonNullable<Json>
+          title: string
+          video_path: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          description?: string | null
+          duration_seconds?: number | null
+          hero_path?: string | null
+          id?: string
+          is_test?: boolean
+          number?: number
+          poster_path?: string | null
+          published_at?: string
+          scenes?: NonNullable<Json>
+          title?: string
+          video_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mf_episodes_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       mi_alerts: {
         Row: {
           account_id: string
@@ -20219,6 +20276,7 @@ export type Database = {
         Args: { p_provider: string; p_tokens: Json; p_user: string }
         Returns: undefined
       }
+      mf_viewer: { Args: Record<PropertyKey, never>; Returns: boolean }
       mi__account: { Args: Record<PropertyKey, never>; Returns: string }
       mi__actor_name: { Args: { p_user: string }; Returns: string }
       mi__add_interval: {

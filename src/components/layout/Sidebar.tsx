@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
+  Clapperboard,
   FolderOpen,
   Landmark,
   Activity,
@@ -550,6 +551,14 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/app/super-mighty-maxx',
         label: 'Super Mighty Maxx',
         icon: Gamepad2,
+        roles: ['owner', 'manager', 'technician'],
+        flag: 'mighty_wash',
+      },
+      {
+        // The Mighty Wash cartoon's episodes (migration 0298), Kevan 2026-12-16.
+        to: '/app/mighty-friends',
+        label: 'Mighty Friends',
+        icon: Clapperboard,
         roles: ['owner', 'manager', 'technician'],
         flag: 'mighty_wash',
       },

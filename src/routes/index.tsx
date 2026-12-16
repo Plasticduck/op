@@ -169,6 +169,7 @@ const ItFieldChecklistPage = lz(() => import('@/features/it/ItFieldChecklistPage
 const ItInventoryPage = lz(() => import('@/features/it/inventory/ItInventoryPage'))
 const TagLandingPage = lz(() => import('@/features/it/inventory/TagLandingPage'))
 const SuperMightyMaxxPage = lz(() => import('@/features/it/maxx/SuperMightyMaxxPage'))
+const MightyFriendsPage = lz(() => import('@/features/it/mightyfriends/MightyFriendsPage'))
 const SubscriptionsPage = lz(() => import('@/features/it/subscriptions/SubscriptionsPage'))
 const SubscriptionsGmailPage = lz(() => import('@/features/it/subscriptions/GmailCallbackPage'))
 const VehicleScanPage = lz(() => import('@/features/opssuite/VehicleScanPage'))
@@ -270,6 +271,7 @@ export const router = createBrowserRouter([
           { path: 'it-field-checklist', element: tech(<ItFieldChecklistPage />) },
           { path: 'it-field-checklist/:id', element: tech(<ItFieldChecklistPage />) },
           { path: 'super-mighty-maxx', element: tech(<RequireMightyWash><SuperMightyMaxxPage /></RequireMightyWash>) },
+          { path: 'mighty-friends', element: tech(<RequireMightyWash><MightyFriendsPage /></RequireMightyWash>) },
           { path: 'subscriptions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<SubscriptionsPage />)}</RequireEmails> },
           { path: 'subscriptions/gmail', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<SubscriptionsGmailPage />)}</RequireEmails> },
           { path: 'it-inventory', element: <RequireEmails allow={IT_INVENTORY_EMAILS}>{tech(<ItInventoryPage />)}</RequireEmails> },
