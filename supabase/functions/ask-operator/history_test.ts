@@ -59,6 +59,31 @@ Deno.test('continuing a conversation: earlier turns oldest first, starting with 
   assert(log.some((l) => l.table === 'ai_conversations' && l.filters.includes('eq:user_id=u1')))
 })
 
+Deno.test('files: saved with the question, carried by earlier turns, and a question of only files is titled by them', async () => {
+  const id = '11111111-2222-3333-4444-555555555555'
+  const pdf = { path: 'u1/a/invoice.pdf', name: 'invoice.pdf', kind: 'pdf', type: 'application/pdf', size: 900 } as const
+  const { svc } = fakeSvc({
+    convo: { id, title: 'Invoice' },
+    messages: [
+      { role: 'assistant', content: 'It totals $2,400.' },
+      { role: 'user', content: '', attachments: [pdf] } as { role: string; content: string },
+    ],
+  })
+  const c = await openConversation(svc, 'u1', 'acct', id, 'Is that right?')
+  assertEquals(c.prior, [{ role: 'user', content: '', attachments: [pdf] }, { role: 'assistant', content: 'It totals $2,400.' }])
+  const photo = { path: 'u1/b/bay.jpg', name: 'bay 3.jpg', kind: 'image', type: 'image/jpeg', size: 300 } as const
+  const fresh = fakeSvc({})
+  const n = await openConversation(fresh.svc, 'u1', 'acct', undefined, '', [photo])
+  assertEquals(n.title, 'bay 3.jpg')
+  const ins = fresh.log.find((l) => l.op === 'insert' && l.table === 'ai_messages')?.row as { attachments: unknown; content: string }
+  assertEquals(ins.attachments, [photo])
+  assertEquals(ins.content, '')
+  // A question with no files keeps the column empty.
+  const plain = fakeSvc({})
+  await openConversation(plain.svc, 'u1', 'acct', undefined, 'Hi')
+  assertEquals((plain.log.find((l) => l.op === 'insert' && l.table === 'ai_messages')?.row as { attachments: unknown }).attachments, null)
+})
+
 Deno.test("someone else's (or a deleted) conversation id starts a new one", async () => {
   const { svc, log } = fakeSvc({ convo: null })
   const c = await openConversation(svc, 'u1', 'acct', '11111111-2222-3333-4444-555555555555', 'What is open at MW03?')

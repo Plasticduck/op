@@ -8,14 +8,17 @@ import {
   Gauge,
   History,
   Loader2,
+  Paperclip,
   SquarePen,
   TrendingDown,
   TriangleAlert,
   Wrench,
 } from 'lucide-react'
 import {
+  askAttachments,
   askHistory,
   askOperator,
+  type AiAttachment,
   type AiConversation,
   type AiStoredMessage,
   type AskAction,
@@ -33,6 +36,8 @@ import { StarMark } from '@/features/ask/StarMark'
 import { ConnectionsMenu } from '@/features/ask/ConnectionsMenu'
 import { useTypewriter } from '@/features/ask/useTypewriter'
 import { HistoryPanel } from '@/features/ask/HistoryPanel'
+import { DraftChips, SentFiles, type DraftFile } from '@/features/ask/Attachments'
+import { ACCEPT, MAX_ATTACHMENTS, prepareFile } from '@/features/ask/attachFiles'
 import { useOnScreenKeyboard } from '@/lib/useOnScreenKeyboard'
 import { cn } from '@/lib/utils'
 
@@ -43,6 +48,9 @@ type Msg = {
   steps?: AskStep[]
   actions?: AskAction[]
   error?: boolean
+  attachments?: AiAttachment[]
+  // Photos sent from this page, shown from the device by path.
+  previews?: Record<string, string>
 }
 
 const fromStored = (m: AiStoredMessage): Msg => ({
@@ -51,6 +59,7 @@ const fromStored = (m: AiStoredMessage): Msg => ({
   steps: m.steps?.length ? m.steps : undefined,
   actions: m.actions?.length ? m.actions : undefined,
   error: m.error || undefined,
+  attachments: m.attachments?.length ? m.attachments : undefined,
 })
 
 const SUGGESTIONS = [
@@ -94,6 +103,17 @@ export default function AskOperatorPage() {
   // Below lg the BottomNav covers the foot of the page, except while the phone
   // keyboard is up, when it hides and the composer drops down to the keyboard.
   const keyboardOpen = useOnScreenKeyboard()
+
+  // Photos and documents for the next question. Each is got ready and uploaded as
+  // soon as it's picked, so sending doesn't wait on it.
+  const [drafts, setDrafts] = useState<DraftFile[]>([])
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  // Taken off while still being got ready: its upload is removed when it lands.
+  const dropped = useRef(new Set<string>())
+  // One at a time: a phone holding several full-size photos open at once can run
+  // out of memory and reload the page.
+  const queue = useRef<Promise<void>>(Promise.resolve())
 
   // Turn site names in answers into links that switch to that site's dashboard.
   const { locations, setActiveId } = useLocations()
@@ -193,14 +213,66 @@ export default function AskOperatorPage() {
     }
   }, [keyboardOpen])
 
+  const addFiles = (picked: File[]) => {
+    if (!picked.length) return
+    const taking = picked.slice(0, Math.max(0, MAX_ATTACHMENTS - drafts.length))
+    const fresh: DraftFile[] = taking.map((f) => ({ id: crypto.randomUUID(), name: f.name || 'file', status: 'working' }))
+    const extra = picked.length - taking.length
+    if (extra > 0) {
+      fresh.push({
+        id: crypto.randomUUID(), name: `${extra} more file${extra === 1 ? '' : 's'}`, status: 'error',
+        error: `Up to ${MAX_ATTACHMENTS} files at a time`,
+      })
+    }
+    setDrafts((d) => [...d, ...fresh])
+    taking.forEach((file, i) => {
+      const id = fresh[i].id
+      queue.current = queue.current.then(async () => {
+        if (dropped.current.has(id)) return
+        try {
+          const ready = await prepareFile(file)
+          const att = await askAttachments.upload(ready.blob, ready.name, ready.kind, ready.type)
+          if (dropped.current.has(id)) {
+            void askAttachments.remove([att.path]).catch(() => {})
+            return
+          }
+          const preview = ready.kind === 'image' ? URL.createObjectURL(ready.blob) : undefined
+          setDrafts((d) => d.map((x) => (x.id === id ? { ...x, status: 'ready', kind: ready.kind, note: ready.note, preview, att } : x)))
+        } catch (e) {
+          const error = e instanceof Error ? e.message : "This file couldn't be added."
+          setDrafts((d) => d.map((x) => (x.id === id ? { ...x, status: 'error', error } : x)))
+        }
+      })
+    })
+  }
+
+  const removeDraft = (id: string) => {
+    const d = drafts.find((x) => x.id === id)
+    if (!d) return
+    dropped.current.add(id)
+    if (d.att) void askAttachments.remove([d.att.path]).catch(() => {})
+    if (d.preview) URL.revokeObjectURL(d.preview)
+    setDrafts((all) => all.filter((x) => x.id !== id))
+  }
+
+  const filesWorking = drafts.some((d) => d.status === 'working')
+  const filesFailed = drafts.some((d) => d.status === 'error')
+  const filesReady = drafts.filter((d) => d.status === 'ready' && d.att)
+
   const send = async (text: string) => {
     const question = text.trim()
-    if (!question || busy) return
+    if ((!question && !filesReady.length) || busy || filesWorking || filesFailed) return
     setInput('')
+    const attachments = filesReady.map((d) => d.att!)
+    const previews = Object.fromEntries(filesReady.filter((d) => d.preview).map((d) => [d.att!.path, d.preview!]))
+    setDrafts([])
     const history: AskTurn[] = messages
       .filter((m) => !m.error)
-      .map((m) => ({ role: m.role, content: m.content }))
-    setMessages((m) => [...m, { role: 'user', content: question }])
+      .map((m) => ({ role: m.role, content: m.content, ...(m.attachments ? { attachments: m.attachments } : {}) }))
+    setMessages((m) => [...m, {
+      role: 'user', content: question,
+      ...(attachments.length ? { attachments, previews } : {}),
+    }])
     setBusy(true)
     setDraft('')
     setActivities([])
@@ -311,7 +383,7 @@ export default function AskOperatorPage() {
             finish(ev.message ?? 'Something went wrong answering that.', true)
             break
         }
-      }, undefined, conversationId)
+      }, undefined, conversationId, attachments)
       setHistoryKey((k) => k + 1)
       // Stream ended without a terminal event (server restart, dropped
       // connection). Keep whatever text arrived rather than losing it.
@@ -329,10 +401,31 @@ export default function AskOperatorPage() {
   const empty = messages.length === 0 && !busy && !loadingConvo
 
   return (
-    <div className={cn(
-      'mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 lg:px-8',
-      keyboardOpen ? 'pb-2 lg:pb-4' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-4',
-    )}>
+    <div
+      className={cn(
+        'relative mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 lg:px-8',
+        keyboardOpen ? 'pb-2 lg:pb-4' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-4',
+      )}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDragging(false)
+        addFiles([...e.dataTransfer.files])
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-3xl border-2 border-dashed border-accent bg-accent-soft/80 text-[15px] font-medium text-accent">
+          Drop photos or documents to attach them
+        </div>
+      )}
       <header className="flex items-center gap-2.5 py-4">
         <StarMark className="size-5 text-accent" />
         <h1 className="text-lg font-semibold tracking-tight text-ink">Operator AI</h1>
@@ -369,8 +462,8 @@ export default function AskOperatorPage() {
               What can I tell you?
             </h2>
             <p className="mt-2 max-w-md text-[15px] leading-relaxed text-ink-muted">
-              I read your live Operator data. Ask in plain English, and answers stay scoped to the
-              sites you can see.
+              I read your live Operator data, and photos or documents you attach. Ask in plain
+              English, and answers stay scoped to the sites you can see.
             </p>
             <div className="mt-7 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
               {SUGGESTIONS.map((s) => (
@@ -444,32 +537,66 @@ export default function AskOperatorPage() {
       </div>
 
       <form onSubmit={onSubmit} className="mt-auto">
-        <div className="flex items-end gap-2 rounded-[28px] border border-border bg-card py-2 pl-5 pr-2 shadow-sm transition duration-200 focus-within:border-accent/60 focus-within:shadow-md">
-          {/* border-0 + focus:ring-0 + px-0 undo @tailwindcss/forms, which runs
-              in base strategy and otherwise draws a square 1px box with
-              border-radius 0 inside this pill. */}
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+        <div className="rounded-[28px] border border-border bg-card p-2 shadow-sm transition duration-200 focus-within:border-accent/60 focus-within:shadow-md">
+          <DraftChips files={drafts} onRemove={removeDraft} />
+          <div className="flex items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={drafts.length >= MAX_ATTACHMENTS}
+              title="Attach photos or documents"
+              aria-label="Attach photos or documents"
+              className="mb-0.5 grid size-10 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-content hover:text-ink disabled:opacity-40"
+            >
+              <Paperclip className="size-5" />
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept={ACCEPT}
+              className="hidden"
+              onChange={(e) => {
+                // Copied first: clearing the input (so the same file can be picked
+                // again) empties its list.
+                const picked = e.target.files ? [...e.target.files] : []
+                e.target.value = ''
+                addFiles(picked)
+              }}
+            />
+            {/* border-0 + focus:ring-0 + px-0 undo @tailwindcss/forms, which runs
+                in base strategy and otherwise draws a square 1px box with
+                border-radius 0 inside this pill. */}
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  void send(input)
+                }
+              }}
+              onPaste={(e) => {
+                const pasted = [...e.clipboardData.files]
+                if (!pasted.length) return
                 e.preventDefault()
-                void send(input)
-              }
-            }}
-            rows={1}
-            placeholder="Ask about cars washed, work orders, inventory, staff…"
-            className="max-h-40 min-h-11 flex-1 resize-none border-0 bg-transparent px-0 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-ink-subtle focus:ring-0"
-          />
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            className="mb-0.5 grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white transition duration-200 hover:bg-accent-hover active:scale-95 disabled:opacity-40"
-            aria-label={busy ? 'Working' : 'Send'}
-          >
-            {busy ? <StarMark active className="size-5" /> : <ArrowUp className="size-5" />}
-          </button>
+                addFiles(pasted)
+              }}
+              rows={1}
+              placeholder="Ask about cars washed, work orders, inventory, staff…"
+              className="max-h-40 min-h-11 flex-1 resize-none border-0 bg-transparent px-0 py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-ink-subtle focus:ring-0"
+            />
+            <button
+              type="submit"
+              disabled={busy || (!input.trim() && !filesReady.length) || filesWorking || filesFailed}
+              title={filesFailed ? "Remove the files that couldn't be added" : filesWorking ? 'Getting your files ready' : undefined}
+              className="mb-0.5 grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white transition duration-200 hover:bg-accent-hover active:scale-95 disabled:opacity-40"
+              aria-label={busy ? 'Working' : 'Send'}
+            >
+              {busy ? <StarMark active className="size-5" /> : <ArrowUp className="size-5" />}
+            </button>
+          </div>
         </div>
         <p className={cn('mt-2 px-1 text-center text-[11px] text-ink-subtle', keyboardOpen && 'hidden lg:block')}>
           Answers are AI-generated from your data and can occasionally be off. Double-check anything
@@ -515,10 +642,13 @@ function Turn({
 }) {
   if (msg.role === 'user') {
     return (
-      <div className="ai-rise flex justify-end">
-        <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-white">
-          {msg.content}
-        </div>
+      <div className="ai-rise flex flex-col items-end gap-2">
+        {msg.attachments && <SentFiles files={msg.attachments} previews={msg.previews} />}
+        {msg.content && (
+          <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-white">
+            {msg.content}
+          </div>
+        )}
       </div>
     )
   }

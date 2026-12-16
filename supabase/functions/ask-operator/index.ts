@@ -49,6 +49,7 @@ import { HOUSE_ACCOUNTS_NOTE, HOUSE_ACCOUNTS_TOOL, houseAccounts } from './house
 import { MEMBERSHIPS_NOTE, MEMBERSHIPS_TOOL, activeMemberships } from './memberships.ts'
 import { appendUserNote, recoverCutOff } from './cutoff.ts'
 import { RECALL_TOOL, openConversation, recall, recentNote, saveAnswer, type Convo } from './history.ts'
+import { ATTACHMENTS_NOTE, cleanAttachments, fitBudget, storageLoader, turnContent } from './attachments.ts'
 
 const MODEL = Deno.env.get('ANTHROPIC_MODEL') ?? 'claude-sonnet-4-6'
 // Safety cap on tool-use rounds per question. A real diagnosis ("why were cars
@@ -581,9 +582,10 @@ Deno.serve(async (req) => {
 
   let body: {
     question?: string
-    history?: { role: 'user' | 'assistant'; content: string }[]
+    history?: { role: 'user' | 'assistant'; content: string; attachments?: unknown }[]
     stream?: boolean
     conversation_id?: string
+    attachments?: unknown
   } = {}
   try {
     body = await req.json()
@@ -591,7 +593,27 @@ Deno.serve(async (req) => {
     body = {}
   }
   const question = (body.question ?? '').trim()
-  if (!question) return json({ error: 'bad_request', message: 'Ask a question.' }, 400, origin)
+  // Files sent with the question: checked to be theirs and read now, so a file that
+  // can't be opened is said straight away rather than half way into an answer.
+  const attachments = cleanAttachments(body.attachments, uid, true)
+  if ('error' in attachments) {
+    await closeSessions()
+    return json({ error: 'bad_request', message: attachments.error }, 400, origin)
+  }
+  if (!question && !attachments.length) {
+    await closeSessions()
+    return json({ error: 'bad_request', message: 'Ask a question.' }, 400, origin)
+  }
+  const loadFile = storageLoader(userClient)
+  let questionContent: Anthropic.ContentBlockParam[] | null = null
+  if (attachments.length) {
+    try {
+      questionContent = await turnContent(question, attachments, loadFile, { strict: true })
+    } catch (e) {
+      await closeSessions()
+      return json({ error: 'bad_request', message: e instanceof Error ? e.message : String(e) }, 400, origin)
+    }
+  }
 
   const today = new Date().toISOString().slice(0, 10)
   const anthropic = new Anthropic({ apiKey })
@@ -648,7 +670,7 @@ Deno.serve(async (req) => {
   // storage failure never blocks the answer.
   let convo: Convo | null = null
   try {
-    convo = await openConversation(svc, uid, profile.account_id, body.conversation_id, question)
+    convo = await openConversation(svc, uid, profile.account_id, body.conversation_id, question, attachments)
   } catch (e) {
     console.error('conversation history:', e instanceof Error ? e.message : e)
   }
@@ -670,13 +692,29 @@ Deno.serve(async (req) => {
       .catch((e) => console.error('conversation save:', e instanceof Error ? e.message : e))
   }
 
-  const messages: Anthropic.MessageParam[] = []
-  for (const h of convo && !convo.created ? convo.prior : (body.history ?? []).slice(-8)) {
-    if (h?.content && (h.role === 'user' || h.role === 'assistant')) {
-      messages.push({ role: h.role, content: h.content })
-    }
+  const prior = (convo && !convo.created ? convo.prior : (body.history ?? []).slice(-8))
+    .filter((h) => h?.role === 'user' || h?.role === 'assistant')
+    .map((h) => ({
+      role: h.role,
+      content: typeof h.content === 'string' ? h.content : '',
+      files: h.role === 'user' ? cleanAttachments(h.attachments, uid) : [],
+    }))
+    .filter((h) => h.content || h.files.length)
+  // Earlier files ride along while they fit, the newest first; the rest are named.
+  const include = fitBudget(prior.map((h) => h.files), attachments.reduce((n, a) => n + a.size, 0))
+  const messages: Anthropic.MessageParam[] = await Promise.all(prior.map(async (h): Promise<Anthropic.MessageParam> => ({
+    role: h.role,
+    content: h.files.length ? await turnContent(h.content, h.files, loadFile, { include }) : h.content,
+  })))
+  const hasFiles = !!questionContent || prior.some((h) => h.files.length)
+  // With files in play the conversation is big, and every tool round sends it all
+  // again: mark the end of the question so later rounds read it from the cache.
+  const asked: Anthropic.ContentBlockParam[] = questionContent ?? [{ type: 'text', text: question }]
+  if (hasFiles) {
+    const last = asked[asked.length - 1]
+    if (last.type === 'text') asked[asked.length - 1] = { ...last, cache_control: { type: 'ephemeral' } }
   }
-  messages.push({ role: 'user', content: question })
+  messages.push({ role: 'user', content: hasFiles ? asked : question })
 
   const steps: Step[] = []
   // deno-lint-ignore no-explicit-any
@@ -732,6 +770,7 @@ Deno.serve(async (req) => {
               (membershipsAvailable ? ` ${MEMBERSHIPS_NOTE}` : '') +
               (staffingAvailable ? ` ${STAFFING_NOTE}` : '') +
               (fpaNote ? `\n\n${fpaNote}\n` : '') +
+              (hasFiles ? ATTACHMENTS_NOTE : '') +
               (connectNotes.length ? ` ${connectNotes.join(' ')}` : '') +
               historyNote +
               (finalRound

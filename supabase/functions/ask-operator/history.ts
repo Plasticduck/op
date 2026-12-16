@@ -6,6 +6,7 @@
 
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import type { Attachment } from './attachments.ts'
 
 export const RECALL_TOOL: Anthropic.Tool = {
   name: 'recall_conversations',
@@ -20,7 +21,7 @@ export const RECALL_TOOL: Anthropic.Tool = {
   },
 }
 
-export type Turn = { role: 'user' | 'assistant'; content: string }
+export type Turn = { role: 'user' | 'assistant'; content: string; attachments?: Attachment[] | null }
 export type Convo = { id: string; title: string; created: boolean; prior: Turn[] }
 
 const PRIOR_TURNS = 16 // earlier turns of this conversation given to the model
@@ -36,20 +37,26 @@ export function titleFrom(question: string): string {
 }
 
 // The conversation this question belongs to (a new one when none is given or the
-// given one isn't theirs), its earlier turns, and the question saved into it.
+// given one isn't theirs), its earlier turns, and the question saved into it with
+// the files it carried.
 export async function openConversation(
   svc: SupabaseClient, uid: string, accountId: string, requestedId: unknown, question: string,
+  attachments: Attachment[] = [],
 ): Promise<Convo> {
   let convo: Convo | null = null
   if (isUuid(requestedId)) {
     const { data } = await svc.from('ai_conversations').select('id, title').eq('id', requestedId).eq('user_id', uid).maybeSingle()
     if (data) {
-      const { data: msgs } = await svc.from('ai_messages').select('role, content')
+      const { data: msgs } = await svc.from('ai_messages').select('role, content, attachments')
         .eq('conversation_id', data.id).eq('error', false)
         .order('created_at', { ascending: false }).limit(PRIOR_TURNS)
       const prior = ((msgs ?? []) as Turn[]).reverse()
-        .filter((m) => m.content)
-        .map((m) => ({ role: m.role, content: m.content.length > PRIOR_CHARS ? `${m.content.slice(0, PRIOR_CHARS)}…` : m.content }))
+        .filter((m) => m.content || m.attachments?.length)
+        .map((m) => ({
+          role: m.role,
+          content: m.content.length > PRIOR_CHARS ? `${m.content.slice(0, PRIOR_CHARS)}…` : m.content,
+          ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+        }))
       // The model's history must start with the user.
       while (prior.length && prior[0].role !== 'user') prior.shift()
       convo = { id: data.id as string, title: data.title as string, created: false, prior }
@@ -57,12 +64,16 @@ export async function openConversation(
   }
   if (!convo) {
     const { data, error } = await svc.from('ai_conversations')
-      .insert({ account_id: accountId, user_id: uid, title: titleFrom(question) }).select('id, title').single()
+      .insert({ account_id: accountId, user_id: uid, title: titleFrom(question || attachments.map((a) => a.name).join(', ')) })
+      .select('id, title').single()
     if (error || !data) throw new Error(error?.message ?? 'could not start a conversation')
     convo = { id: data.id as string, title: data.title as string, created: true, prior: [] }
   }
   const now = new Date().toISOString()
-  const { error } = await svc.from('ai_messages').insert({ conversation_id: convo.id, user_id: uid, role: 'user', content: question, created_at: now })
+  const { error } = await svc.from('ai_messages').insert({
+    conversation_id: convo.id, user_id: uid, role: 'user', content: question,
+    attachments: attachments.length ? attachments : null, created_at: now,
+  })
   if (error) throw new Error(error.message)
   await svc.from('ai_conversations').update({ last_message_at: now }).eq('id', convo.id)
   return convo
@@ -101,7 +112,7 @@ export async function recall(
     if (input.conversation_id === currentId) return JSON.stringify({ note: 'That is the current conversation; its turns are already in context.' })
     const [{ data: c }, { data: msgs, error }] = await Promise.all([
       userClient.from('ai_conversations').select('id, title, created_at, last_message_at').eq('id', input.conversation_id).maybeSingle(),
-      userClient.from('ai_messages').select('role, content, created_at, error').eq('conversation_id', input.conversation_id)
+      userClient.from('ai_messages').select('role, content, attachments, created_at, error').eq('conversation_id', input.conversation_id)
         .order('created_at', { ascending: true }).limit(40),
     ])
     if (error) throw new Error(error.message)
@@ -111,6 +122,9 @@ export async function recall(
       messages: (msgs ?? []).filter((m) => !m.error).map((m) => ({
         role: m.role, at: String(m.created_at).slice(0, 16).replace('T', ' '),
         content: String(m.content).length > 2500 ? `${String(m.content).slice(0, 2500)}…` : m.content,
+        ...(Array.isArray(m.attachments) && m.attachments.length
+          ? { attached: (m.attachments as Attachment[]).map((a) => a.name) }
+          : {}),
       })),
     })
   }

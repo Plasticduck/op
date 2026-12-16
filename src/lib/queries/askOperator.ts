@@ -3,7 +3,15 @@ import { readViewAs, VIEW_AS_READ_ONLY_MESSAGE } from '@/lib/viewAs'
 
 // "Ask Operator" data assistant. Everything runs in the ask-operator edge
 // function, which queries the database read-only under the caller's own RLS.
-export type AskTurn = { role: 'user' | 'assistant'; content: string }
+export type AskTurn = { role: 'user' | 'assistant'; content: string; attachments?: AiAttachment[] }
+
+// A photo or document sent with a question (migration 0290), stored in the private
+// ai-attachments bucket under the person's own folder. `kind` is what the model gets:
+// a JPEG photo, a PDF, or the text of a spreadsheet, Word file or text file. `name`
+// is the file as the person picked it.
+export type AiAttachmentKind = 'image' | 'pdf' | 'text'
+export type AiAttachment = { path: string; name: string; kind: AiAttachmentKind; type: string; size: number }
+const ATTACH_BUCKET = 'ai-attachments'
 export type AskStep = { tool?: string; sql?: string; rowCount?: number; error?: string }
 export type AskResult = { answer?: string; steps?: AskStep[]; error?: string; message?: string }
 
@@ -62,6 +70,8 @@ export const askOperator = {
     signal?: AbortSignal,
     // The saved conversation this question continues (null starts a new one).
     conversationId?: string | null,
+    // Files already uploaded with askAttachments.upload, sent with this question.
+    attachments: AiAttachment[] = [],
   ): Promise<void> => {
     // Goes around the client's view-as guard, and a question is saved to the
     // person's history, so it's refused while viewing as them.
@@ -78,7 +88,11 @@ export const askOperator = {
         apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ question, history, stream: true, ...(conversationId ? { conversation_id: conversationId } : {}) }),
+      body: JSON.stringify({
+        question, history, stream: true,
+        ...(conversationId ? { conversation_id: conversationId } : {}),
+        ...(attachments.length ? { attachments } : {}),
+      }),
     })
 
     const isStream = (res.headers.get('content-type') ?? '').includes('text/event-stream')
@@ -123,6 +137,34 @@ export const askOperator = {
   },
 }
 
+// Files for Operator AI, each in its own folder under the person's: <user id>/<random id>/<name>.
+export const askAttachments = {
+  upload: async (blob: Blob, name: string, kind: AiAttachmentKind, type: string): Promise<AiAttachment> => {
+    const { data } = await supabase.auth.getSession()
+    const uid = data.session?.user.id
+    if (!uid) throw new Error('Your session expired. Sign in again.')
+    const safe = name.replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(-100) || 'file'
+    const path = `${uid}/${crypto.randomUUID()}/${safe}`
+    const { error } = await supabase.storage.from(ATTACH_BUCKET).upload(path, blob, { contentType: type, upsert: false })
+    if (error) throw error
+    return { path, name, kind, type, size: blob.size }
+  },
+  remove: async (paths: string[]) => {
+    if (!paths.length) return
+    const { error } = await supabase.storage.from(ATTACH_BUCKET).remove(paths)
+    if (error) throw error
+  },
+  // Links to open them by, good for an hour.
+  links: async (paths: string[]): Promise<Record<string, string>> => {
+    if (!paths.length) return {}
+    const { data, error } = await supabase.storage.from(ATTACH_BUCKET).createSignedUrls(paths, 3600)
+    if (error) throw error
+    const out: Record<string, string> = {}
+    for (const d of data ?? []) if (d.path && d.signedUrl) out[d.path] = d.signedUrl
+    return out
+  },
+}
+
 // Saved conversations (ai_conversations / ai_messages). Each person sees only
 // their own; ask-operator writes the turns, the app lists, reads, renames and
 // deletes them.
@@ -133,6 +175,7 @@ export type AiStoredMessage = {
   content: string
   steps: AskStep[] | null
   actions: AskAction[] | null
+  attachments: AiAttachment[] | null
   error: boolean
   created_at: string
 }
@@ -153,7 +196,7 @@ export const askHistory = {
       supabase.from('ai_conversations').select('id, title, created_at, last_message_at').eq('id', id).maybeSingle(),
       supabase
         .from('ai_messages')
-        .select('id, role, content, steps, actions, error, created_at')
+        .select('id, role, content, steps, actions, attachments, error, created_at')
         .eq('conversation_id', id)
         .order('created_at', { ascending: true })
         .limit(500),
@@ -172,7 +215,14 @@ export const askHistory = {
     const { error } = await supabase.from('ai_conversations').update({ title }).eq('id', id)
     if (error) throw error
   },
+  // The conversation's files go first: once its messages are gone nothing lists them.
   remove: async (id: string) => {
+    const { data: rows, error: readError } = await supabase.from('ai_messages').select('attachments')
+      .eq('conversation_id', id).not('attachments', 'is', null)
+    if (readError) throw readError
+    const paths = ((rows ?? []) as unknown as { attachments: AiAttachment[] | null }[])
+      .flatMap((r) => r.attachments ?? []).map((a) => a.path)
+    await askAttachments.remove(paths)
     const { error } = await supabase.from('ai_conversations').delete().eq('id', id)
     if (error) throw error
   },

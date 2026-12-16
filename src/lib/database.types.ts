@@ -1271,6 +1271,7 @@ export type Database = {
       ai_messages: {
         Row: {
           actions: Json | null
+          attachments: Json | null
           content: string
           conversation_id: string
           created_at: string
@@ -1284,6 +1285,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           actions?: Json | null
+          attachments?: Json | null
           content?: string
           conversation_id: string
           created_at?: string
@@ -1296,6 +1298,7 @@ export type Database = {
         }
         Update: {
           actions?: Json | null
+          attachments?: Json | null
           content?: string
           conversation_id?: string
           created_at?: string
