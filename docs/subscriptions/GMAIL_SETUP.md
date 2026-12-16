@@ -40,6 +40,11 @@ connection's app (`GOOGLE_CLIENT_ID`) is a separate app and stays as it is.
 
 ## What a scan does, and what it keeps
 
+The full account, for IT and management, is [SECURITY.md](SECURITY.md). In short:
+
+- Mail that looks personal or sensitive (banks and cards, pay and HR, health and insurance,
+  taxes and government, sign-in codes) is left out by sender and subject, never opened.
+- Card numbers, SSNs, bank numbers, passwords and codes are removed before the AI reads anything.
 - The person signs in to Google themselves and approves read-only Gmail access. The sign-in
   uses PKCE and asks for no refresh token (`access_type=online`).
 - `subs-gmail-scan` swaps the one-time code for an access token on the server, reads up to

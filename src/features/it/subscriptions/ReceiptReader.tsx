@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { subscriptions, type Extracted } from '@/lib/queries/subscriptions'
 import { AttachError, prepareFile } from '@/features/ask/attachFiles'
 import { areaCls } from './styles'
+import { ReceiptPrivacy } from './PrivacyNotes'
 
 const toBase64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const r = new FileReader()
@@ -77,7 +78,7 @@ export function ReceiptReader({ onClose, onRead }: { onClose: () => void; onRead
         </div>
         <textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} className={areaCls}
           placeholder="Or paste the email here: the whole thing, including the amount and dates." />
-        <p className="text-xs text-ink-subtle">The file and text are read by Claude to fill in the form, then the file is attached to the subscription when you save. Nothing else is kept.</p>
+        <ReceiptPrivacy />
         {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>

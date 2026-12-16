@@ -1,12 +1,15 @@
 // Pure helpers for subs-gmail-scan: the search, who sent what, grouping senders, reading a
 // message's text and finding its PDF. No network here, so it's all tested in gmail_test.ts.
 
+import { redactSensitive } from '../_shared/redact.ts'
+
 // Receipts, invoices and renewal notices from about the last 13 months. Chats, social and
-// promotions are left out: vendors' marketing isn't a bill.
+// promotions are left out: vendors' marketing isn't a bill. "Statement" is left out of the
+// subjects on purpose: it's mostly bank, card and pay statements.
 export const SEARCH_QUERY = 'newer_than:400d -in:chats -category:social -category:promotions ' +
   '{subject:receipt subject:invoice subject:renewal subject:renew subject:renews subject:subscription subject:billing ' +
   'subject:payment subject:"your order" subject:"order confirmation" subject:charged subject:expire subject:expires ' +
-  'subject:expiring subject:"auto-renew" subject:statement subject:license subject:plan subject:trial}'
+  'subject:expiring subject:"auto-renew" subject:license subject:plan subject:trial}'
 
 export const MAX_MESSAGES = 400
 export const MAX_GROUPS = 40
@@ -104,6 +107,49 @@ export function skipSender(address: string, own: Set<string>, known: Set<string>
   if (own.has(reg) || PERSONAL_DOMAINS.has(reg)) return true
   if (PLATFORM_DOMAINS.has(reg)) return false
   return known.has(domain) || known.has(reg)
+}
+
+// ------------------------------------------------------------------ never opened
+// Sensitive personal mail is left out by its sender and subject alone, before any message is
+// opened, so its contents never reach the AI or the database: banks and card issuers, pay and
+// HR, health and insurance, taxes and government, and sign-in or security codes. None of it
+// is a vendor's bill for IT.
+export const SENSITIVE_DOMAINS = new Set([
+  // banks, cards, investments
+  'chase.com', 'jpmorgan.com', 'bankofamerica.com', 'bofa.com', 'wellsfargo.com', 'capitalone.com', 'citi.com', 'citibank.com',
+  'americanexpress.com', 'aexp.com', 'discover.com', 'usbank.com', 'pnc.com', 'truist.com', 'ally.com', 'schwab.com',
+  'fidelity.com', 'vanguard.com', 'synchrony.com', 'synchronybank.com', 'barclaycardus.com', 'barclays.com', 'navyfederal.org',
+  'usaa.com', 'tdbank.com', 'regions.com', 'frostbank.com', 'firstfinancial.com', 'americannational.com', 'prosperitybankusa.com',
+  'robinhood.com', 'coinbase.com', 'etrade.com', 'morganstanley.com', 'edwardjones.com', 'venmo.com', 'zellepay.com', 'cash.app',
+  'experian.com', 'equifax.com', 'transunion.com', 'creditkarma.com',
+  // pay and HR
+  'isolved.com', 'isolvedhcm.com', 'myisolved.com', 'adp.com', 'paychex.com', 'gusto.com', 'paylocity.com', 'paycom.com',
+  'paycor.com', 'rippling.com', 'workday.com', 'myworkday.com', 'trinet.com', 'justworks.com', 'ultipro.com', 'ukg.com',
+  'principal.com', 'empower.com', 'empower-retirement.com', 'guideline.com',
+  // health and insurance
+  'bcbs.com', 'bcbstx.com', 'bcbsok.com', 'bcbsnm.com', 'hcsc.com', 'uhc.com', 'unitedhealthcare.com', 'optum.com', 'aetna.com',
+  'cigna.com', 'humana.com', 'anthem.com', 'kp.org', 'cvs.com', 'cvshealth.com', 'walgreens.com', 'goodrx.com', 'mychart.com',
+  'mychart.org', 'labcorp.com', 'questdiagnostics.com', 'healthequity.com', 'hsabank.com', 'deltadental.com', 'vsp.com',
+  'metlife.com', 'aflac.com', 'guardianlife.com', 'lincolnfinancial.com',
+  // taxes
+  'turbotax.com', 'hrblock.com', 'taxact.com',
+])
+
+const SENSITIVE_SUBJECT = new RegExp('\\b(' + [
+  'pay ?stubs?', 'pay ?statements?', 'pay ?checks?', 'earnings statement', 'direct deposit', 'w-?2', 'w-?4', '1099s?',
+  'tax (?:return|form|document|refund)s?', 'irs', 'medical', 'prescriptions?', 'pharmacy', 'patients?', 'diagnos\\w*',
+  'lab results?', 'health (?:plan|insurance|savings|benefits?)', 'dental', 'vision plan', 'benefits? enrollment',
+  'open enrollment', '401 ?\\(?k\\)?', 'bank statement', 'account statement', '(?:credit )?card statement', 'loans?',
+  'mortgage', 'credit score', 'credit report', 'passwords?', 'passcode', 'verification code', 'security code',
+  'one-time code', 'sign-?in (?:code|attempt|alert)', 'security alert', 'verify your (?:identity|email|account)',
+  'ssn', 'social security',
+].join('|') + ')\\b', 'i')
+
+export function looksSensitive(m: { from: From; subject: string }): boolean {
+  const domain = domainOfAddress(m.from.address)
+  if (/\.(gov|mil)$/.test(domain)) return true
+  if (SENSITIVE_DOMAINS.has(registrableDomain(domain))) return true
+  return SENSITIVE_SUBJECT.test(m.subject ?? '')
 }
 
 // ------------------------------------------------------------------ grouping
@@ -226,11 +272,12 @@ export const header = (headers: { name: string; value: string }[] | undefined, n
 // ------------------------------------------------------------------ what goes to the model
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\s+/g, ' ').slice(0, 300)
 
+// Card numbers, SSNs, bank numbers and codes are taken out before the AI reads it.
 export function emailBlock(m: { from: From; subject: string; date: string }, body: string): string {
   const from = m.from.name ? `${m.from.name} <${m.from.address}>` : m.from.address
   // The body can't close the wrapper early.
-  const safe = body.replace(/<\/?email\b[^>]*>/gi, ' ')
-  return `<email from="${attr(from)}" date="${attr(m.date)}" subject="${attr(m.subject)}">\n${safe}\n</email>`
+  const safe = redactSensitive(body).replace(/<\/?email\b[^>]*>/gi, ' ')
+  return `<email from="${attr(from)}" date="${attr(m.date)}" subject="${attr(redactSensitive(m.subject))}">\n${safe}\n</email>`
 }
 
 export function dateIn(ms: number, timeZone: string): string {

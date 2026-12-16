@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, ExternalLink, Loader2, Mail, ShieldCheck, Undo2, X } from 'lucide-react'
+import { CheckCircle2, ExternalLink, Loader2, Mail, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -7,6 +7,7 @@ import { subscriptions, type Category, type Found, type ScanRun } from '@/lib/qu
 import { fmtDay, perText, usd } from './logic'
 import { CategoryChip } from './parts'
 import { signInWithGoogle } from './gmailSignIn'
+import { GmailPrivacy } from './PrivacyNotes'
 
 
 const gmailLink = (f: Found) => (f.gmail_ids[0]
@@ -93,14 +94,7 @@ export function GmailPanel({ categories, isSuperAdmin, onAdd, onCountChange }: {
             </Button>
           )}
         </div>
-        <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-xs text-ink-muted sm:grid-cols-2">
-          {[
-            'You sign in with Google and allow read-only access. Operator can never send, change or delete mail.',
-            'The access is used for this one scan and then revoked. Operator keeps no way back into your mailbox.',
-            'Only what was worked out is kept: the vendor, cost, dates and which email it came from. No emails are stored.',
-            'What it finds is visible to you alone, and nothing is added until you add it.',
-          ].map((t) => <li key={t} className="flex items-start gap-1.5"><ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" /> {t}</li>)}
-        </ul>
+        <GmailPrivacy />
         {config && !config.configured && (
           <p className="rounded-md bg-content px-3 py-2 text-sm text-ink">
             {isSuperAdmin

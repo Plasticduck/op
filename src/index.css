@@ -144,6 +144,40 @@
     }
   }
 
+  /* Mighty Max's jump on Display Mode's progress bar (PresentationMode Runner): a
+     crouch, an arc up about his own height, and a squash on landing. The page adds
+     the class every few seconds and takes it off when the jump ends. */
+  @keyframes max-jump {
+    0% {
+      transform: translateY(0) scale(1, 1);
+      animation-timing-function: ease-out;
+    }
+    10% {
+      transform: translateY(0) scale(1.08, 0.9);
+      animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
+    }
+    50% {
+      transform: translateY(-90%) scale(0.96, 1.05);
+      animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+    }
+    88% {
+      transform: translateY(0) scale(1.1, 0.88);
+      animation-timing-function: ease-out;
+    }
+    100% {
+      transform: translateY(0) scale(1, 1);
+    }
+  }
+  .max-jump {
+    transform-origin: 50% 100%;
+    animation: max-jump 760ms both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .max-jump {
+      animation: none;
+    }
+  }
+
   /* Operator AI motion. The star breathes and turns while the model works, the
      activity labels sweep, and answers rise into place as they land. */
   @keyframes ai-spin {

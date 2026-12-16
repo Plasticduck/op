@@ -1,8 +1,5 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
-import {
-  b64urlToB64, bodyText, buildGroups, chooseGroups, dateIn, decodeB64Url, emailBlock, firstPdf, groupKey, htmlToText,
-  type Meta, normalizeName, ownDomains, parseFrom, type Part, registrableDomain, SEARCH_QUERY, sellerFromSubject, skipSender,
-} from './gmail.ts'
+import { b64urlToB64, bodyText, buildGroups, chooseGroups, dateIn, decodeB64Url, emailBlock, firstPdf, groupKey, htmlToText, looksSensitive, normalizeName, ownDomains, parseFrom, registrableDomain, SEARCH_QUERY, sellerFromSubject, skipSender, type Meta, type Part } from './gmail.ts'
 
 const b64url = (s: string) => {
   const bytes = new TextEncoder().encode(s)
@@ -176,4 +173,38 @@ Deno.test('what goes to the model is wrapped and quoted', () => {
 Deno.test('dates in the account time zone', () => {
   assertEquals(dateIn(Date.parse('2026-12-16T03:00:00Z'), 'America/Chicago'), '2026-12-15')
   assertEquals(dateIn(Date.parse('2026-12-16T15:00:00Z'), 'America/Chicago'), '2026-12-16')
+})
+
+Deno.test('sensitive personal mail is left out on sender and subject alone', () => {
+  const m = (from: string, subject: string) => ({ from: parseFrom(from), subject })
+  // Banks, pay, health, taxes, government, codes: never opened.
+  assert(looksSensitive(m('Chase <no.reply.alerts@chase.com>', 'Your payment is scheduled')))
+  assert(looksSensitive(m('American Express <AmericanExpress@welcome.aexp.com>', 'Your card payment was received')))
+  assert(looksSensitive(m('iSolved <noreply@isolvedhcm.com>', 'Your pay statement is ready')))
+  assert(looksSensitive(m('Blue Cross <benefits@bcbstx.com>', 'Your plan renewal')))
+  assert(looksSensitive(m('IRS <noreply@irs.gov>', 'Notice')))
+  assert(looksSensitive(m('Acme HR <hr@acme-staffing.com>', 'Your W-2 for 2026 is ready')))
+  assert(looksSensitive(m('Some Clinic <billing@clinic.example>', 'Patient statement and payment due')))
+  assert(looksSensitive(m('Microsoft <account-security-noreply@accountprotection.microsoft.com>', 'Microsoft account security code')))
+  assert(looksSensitive(m('Spot AI <billing@spot.ai>', 'Your verification code')))
+  // Vendors' bills for IT: read.
+  assert(!looksSensitive(m('Spot AI <billing@spot.ai>', 'Your invoice for December')))
+  assert(!looksSensitive(m('Spectrum Business <billing@spectrum.com>', 'Your payment was received')))
+  assert(!looksSensitive(m('Acme Fiber via Stripe <invoice+statements+acct_1ABC@stripe.com>', 'Your receipt from Acme Fiber #1042')))
+  assert(!looksSensitive(m('GoDaddy <renewals@godaddy.com>', 'Your domain renews soon')))
+})
+
+Deno.test('card numbers, SSNs and codes are out of what the AI reads', () => {
+  const block = emailBlock(
+    { from: parseFrom('Acme <billing@acme.com>'), subject: 'Receipt for 4242 4242 4242 4242', date: '2026-12-01' },
+    'Charged card 4111 1111 1111 1111. Your temporary password is Xk9#pq2!. Account SPT-88412.',
+  )
+  assert(!block.includes('4242 4242'), 'subject card number')
+  assert(!block.includes('4111'), 'body card number')
+  assert(!block.includes('Xk9#pq2!'), 'password')
+  assert(block.includes('SPT-88412'), 'the vendor account number IT needs stays')
+})
+
+Deno.test('the search leaves out statements', () => {
+  assert(!SEARCH_QUERY.includes('subject:statement'))
 })

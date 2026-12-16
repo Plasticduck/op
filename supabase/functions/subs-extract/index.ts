@@ -9,6 +9,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { extract, ExtractError } from '../_shared/subs_extract.ts'
+import { redactSensitive } from '../_shared/redact.ts'
 
 const FILE_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
 const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -70,7 +71,8 @@ Deno.serve(async (req) => {
       ? { type: 'document', source: { type: 'base64', media_type: mediaType, data: file } }
       : { type: 'image', source: { type: 'base64', media_type: mediaType, data: file } })
   }
-  if (text) docs.push({ type: 'text', text: `<pasted_document>\n${text}\n</pasted_document>` })
+  // Card numbers, SSNs, bank numbers and codes come out before the AI reads it.
+  if (text) docs.push({ type: 'text', text: `<pasted_document>\n${redactSensitive(text)}\n</pasted_document>` })
 
   try {
     const fields = await extract(apiKey, docs, categories, today, 'Work out the subscription this document is about.')

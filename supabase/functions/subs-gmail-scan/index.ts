@@ -9,11 +9,15 @@
 //   -> { run_id } at once; the scan carries on in the background and updates
 //      subs_scan_runs as it goes, which the page watches.
 //
-// What keeps it safe:
+// What keeps it safe (the full account is docs/subscriptions/SECURITY.md):
 // - Read-only Gmail scope, signed in with Google by the person themselves (PKCE), in an
 //   OAuth app internal to the company's Google Workspace.
 // - access_type=online: there's no refresh token. The access token lives only in this
 //   function's memory for the scan and is revoked when it ends, whatever happens.
+// - Mail that looks personal or sensitive (banking, pay, health, taxes, sign-in codes) is
+//   left out by sender and subject before any message is opened (gmail.ts looksSensitive),
+//   and card numbers, SSNs, bank numbers and codes are taken out of what the AI reads
+//   (_shared/redact.ts).
 // - Only what was worked out is kept (vendor, cost, dates, the sender and subject, Gmail
 //   message ids), for the person who scanned alone (RLS). No email bodies are stored or
 //   logged; they go to Claude only through _shared/subs_extract.ts, as data.
@@ -24,8 +28,9 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { type Block, extract } from '../_shared/subs_extract.ts'
+import { redactSensitive } from '../_shared/redact.ts'
 import {
-  b64urlToB64, bodyText, buildGroups, chooseGroups, dateIn, emailBlock, firstPdf, type Group, header, MAX_MESSAGES,
+  b64urlToB64, bodyText, buildGroups, chooseGroups, dateIn, emailBlock, firstPdf, type Group, header, looksSensitive, MAX_MESSAGES,
   MAX_PDF_BYTES, MESSAGES_PER_GROUP, type Meta, ownDomains, parseFrom, type Part, SEARCH_QUERY,
 } from './gmail.ts'
 
@@ -259,7 +264,10 @@ async function scan(o: {
     const before = new Map((existing ?? []).map((r: Any) => [String(r.group_key), r]))
 
     // Senders already added or dismissed come back only when they've sent something newer.
-    const groups = buildGroups(metas, ownDomains(googleEmail), knownDomains).filter((g) => {
+    // Sensitive personal mail is set aside here, on sender and subject alone: never opened.
+    const sensitive = metas.filter(looksSensitive).length
+    const safe = metas.filter((m) => !looksSensitive(m))
+    const groups = buildGroups(safe, ownDomains(googleEmail), knownDomains).filter((g) => {
       const prev = before.get(g.key)
       if (!prev || prev.status === 'new') return true
       return !prev.last_seen || dateIn(g.messages[0].date, tz) > String(prev.last_seen)
@@ -282,7 +290,7 @@ async function scan(o: {
           group_key: g.key,
           sender: g.address,
           sender_name: g.name || null,
-          subject: g.messages[0].subject.slice(0, 300) || null,
+          subject: redactSensitive(g.messages[0].subject).slice(0, 300) || null,
           last_seen: dateIn(g.messages[0].date, tz),
           message_count: g.messages.length,
           gmail_ids: g.messages.slice(0, 10).map((m) => m.id),
@@ -301,6 +309,7 @@ async function scan(o: {
     })
 
     const notes = [
+      sensitive ? `Left out ${sensitive} email${sensitive === 1 ? '' : 's'} that looked personal or sensitive (banking, pay, health, taxes, sign-in codes) without opening them.` : '',
       left ? `Stopped early: ${left} sender${left === 1 ? '' : 's'} left, run it again to continue.` : '',
       unread ? `${unread} sender${unread === 1 ? "'s" : "s'"} email couldn't be read.` : '',
     ].filter(Boolean)

@@ -18,6 +18,7 @@ Team page; RLS (`subs_reader()`) and the functions (`subs_reader_for`) honor the
 | Alert and weekly overview emails | `supabase/functions/subs-alerts/` (`index.ts`, `email.ts`, tests) |
 | Read a receipt / invoice / pasted email | `supabase/functions/subs-extract/` + `_shared/subs_extract.ts` |
 | Find in Gmail | `supabase/functions/subs-gmail-scan/`, setup in `GMAIL_SETUP.md` |
+| Privacy: what's never opened, what's removed before the AI | `subs-gmail-scan/gmail.ts` (`looksSensitive`), `_shared/redact.ts`; the account for reviewers is `SECURITY.md`, the in-app wording `PrivacyNotes.tsx` (keep all three in step) |
 | The page | `src/features/it/subscriptions/`, data in `src/lib/queries/subscriptions.ts` |
 
 Tests: `deno test --node-modules-dir=none --allow-read supabase/functions/subs-alerts/ supabase/functions/subs-gmail-scan/`

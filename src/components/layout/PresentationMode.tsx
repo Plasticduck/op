@@ -98,6 +98,45 @@ function combine(feed: SitePerformanceFeed | null, locs: LocationRow[]): SiteMet
   }
 }
 
+// Seconds between Mighty Max's jumps, picked at random in this range each time so they
+// don't land like clockwork: two to four jumps across a 15-second view.
+const JUMP_EVERY_MS: [number, number] = [3000, 6000]
+
+// Mighty Max at the progress bar's leading edge: he runs along it as the view counts
+// down and jumps now and then (.max-jump in index.css). Its own state, so a jump
+// doesn't re-render the page.
+function Runner({ progress }: { progress: number }) {
+  const [jumping, setJumping] = useState(false)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let timer = 0
+    const next = () => {
+      const [lo, hi] = JUMP_EVERY_MS
+      timer = window.setTimeout(() => {
+        setJumping(true)
+        next()
+      }, lo + Math.random() * (hi - lo))
+    }
+    next()
+    return () => window.clearTimeout(timer)
+  }, [])
+  return (
+    <div
+      className={cn('pointer-events-none absolute bottom-[3px] -translate-x-1/2', progress > 0 && 'transition-[left] duration-[120ms] ease-linear')}
+      style={{ left: `${Math.max(0, Math.min(100, progress * 100))}%` }}
+    >
+      <img
+        src="/mighty-max-running.gif"
+        alt=""
+        aria-hidden="true"
+        data-testid="presentation-runner"
+        className={cn('block h-11 w-auto select-none sm:h-16 xl:h-20', jumping && 'max-jump')}
+        onAnimationEnd={() => setJumping(false)}
+      />
+    </div>
+  )
+}
+
 export default function PresentationMode() {
   const { active, exit } = usePresentationMode()
   const { resolved, setTheme } = useTheme()
@@ -507,15 +546,7 @@ export default function PresentationMode() {
           className={cn('h-full bg-ink-subtle', progress > 0 && 'transition-[width] duration-[120ms] ease-linear')}
           style={{ width: `${Math.max(0, Math.min(100, progress * 100))}%` }}
         />
-        <img
-          src="/mighty-max-running.gif"
-          alt=""
-          aria-hidden="true"
-          data-testid="presentation-runner"
-          className={cn('pointer-events-none absolute bottom-[3px] h-11 w-auto -translate-x-1/2 select-none sm:h-16 xl:h-20',
-            progress > 0 && 'transition-[left] duration-[120ms] ease-linear')}
-          style={{ left: `${Math.max(0, Math.min(100, progress * 100))}%` }}
-        />
+        <Runner progress={progress} />
       </div>
     </div>
   )
