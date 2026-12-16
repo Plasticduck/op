@@ -215,6 +215,10 @@ src/
                             keyboard, Mighty Wash only (nav flag mighty_wash, RequireMightyWash), with a company leaderboard
                             (table maxx_scores, migration 0260; 0261 is written but NOT yet applied), a top 5 card on the Dashboard). Read docs/super-mighty-maxx/NOTES.md first; its tools and tests are in
                             scripts/maxx (node scripts/maxx/test.mjs, node scripts/maxx/check.mjs --serve <port>)
+                            it/subscriptions: IT > Subscriptions (/app/subscriptions, super admin until granted): every service IT pays
+                            for on a schedule, with categories, sites, files, activity log and per-subscription timed alert emails
+                            (subs-alerts, cron every 15 min; date rules in its schedule.ts, copied to the page), Add from a receipt
+                            (subs-extract) and Find in Gmail (subs-gmail-scan, no stored token). Migration 0291; read docs/subscriptions/NOTES.md
     maintenance/            Chemicals, Maintenance Orders, inventory/ (Maintenance Inventory) and log/ (Maintenance Log), see docs/maintenance-inventory
                             (its Tunnel tab's 3D view, plain three.js: docs/maintenance-inventory/TUNNEL.md)
                             tunnelconfig/: Tunnel Configuration (/app/tunnel-configuration), each site's tunnel laid out on the
@@ -292,7 +296,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0290.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0291.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

@@ -530,6 +530,13 @@ export const NAV_GROUPS: NavGroup[] = [
         emails: IT_INVENTORY_EMAILS, // rollout list in features/it/inventory/access.ts
       },
       {
+        to: '/app/subscriptions',
+        label: 'Subscriptions',
+        icon: CalendarClock,
+        roles: ['owner', 'manager', 'technician'],
+        emails: ['kevan@washlyfe.com'], // Kevan only for now; RLS lets in whoever he grants it to (0291)
+      },
+      {
         to: '/app/super-mighty-maxx',
         label: 'Super Mighty Maxx',
         icon: Gamepad2,

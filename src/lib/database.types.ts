@@ -3261,6 +3261,80 @@ export type Database = {
           },
         ]
       }
+      employee_cards: {
+        Row: {
+          account_id: string
+          also_positions: string[]
+          availability: NonNullable<Json>
+          can_close: boolean | null
+          can_open: boolean | null
+          employee_id: string
+          employment: string | null
+          max_days: number | null
+          max_week_hours: number | null
+          min_week_hours: number | null
+          notes: string
+          preferred_shift: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          also_positions?: string[]
+          availability?: NonNullable<Json>
+          can_close?: boolean | null
+          can_open?: boolean | null
+          employee_id: string
+          employment?: string | null
+          max_days?: number | null
+          max_week_hours?: number | null
+          min_week_hours?: number | null
+          notes?: string
+          preferred_shift?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          also_positions?: string[]
+          availability?: NonNullable<Json>
+          can_close?: boolean | null
+          can_open?: boolean | null
+          employee_id?: string
+          employment?: string | null
+          max_days?: number | null
+          max_week_hours?: number | null
+          min_week_hours?: number | null
+          notes?: string
+          preferred_shift?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employee_cards_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employee_cards_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: true
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employee_cards_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       employee_onboarding: {
         Row: {
           account_id: string
@@ -16208,6 +16282,619 @@ export type Database = {
           },
         ]
       }
+      subs_alert_sends: {
+        Row: {
+          account_id: string
+          alert_key: string | null
+          anchor_date: string | null
+          error: string | null
+          id: string
+          kind: string
+          ok: boolean
+          recipient: string
+          sent_at: string
+          service_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          alert_key?: string | null
+          anchor_date?: string | null
+          error?: string | null
+          id?: string
+          kind?: string
+          ok?: boolean
+          recipient: string
+          sent_at?: string
+          service_id?: string | null
+        }
+        Update: {
+          account_id?: string
+          alert_key?: string | null
+          anchor_date?: string | null
+          error?: string | null
+          id?: string
+          kind?: string
+          ok?: boolean
+          recipient?: string
+          sent_at?: string
+          service_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_alert_sends_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_alert_sends_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "subs_services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_categories: {
+        Row: {
+          account_id: string
+          archived: boolean
+          color: string
+          created_at: string
+          icon: string
+          id: string
+          name: string
+          sort: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          archived?: boolean
+          color?: string
+          created_at?: string
+          icon?: string
+          id?: string
+          name: string
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          archived?: boolean
+          color?: string
+          created_at?: string
+          icon?: string
+          id?: string
+          name?: string
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_categories_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_events: {
+        Row: {
+          account_id: string
+          actor_id: string | null
+          actor_name: string | null
+          at: string
+          data: NonNullable<Json>
+          id: string
+          kind: string
+          service_id: string
+          text: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          actor_id?: string | null
+          actor_name?: string | null
+          at?: string
+          data?: NonNullable<Json>
+          id?: string
+          kind: string
+          service_id: string
+          text?: string | null
+        }
+        Update: {
+          account_id?: string
+          actor_id?: string | null
+          actor_name?: string | null
+          at?: string
+          data?: NonNullable<Json>
+          id?: string
+          kind?: string
+          service_id?: string
+          text?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_events_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_events_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "subs_services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_files: {
+        Row: {
+          account_id: string
+          created_at: string
+          id: string
+          kind: string
+          mime: string | null
+          name: string
+          path: string
+          service_id: string
+          size: number | null
+          uploaded_by: string | null
+          uploaded_by_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          id?: string
+          kind?: string
+          mime?: string | null
+          name: string
+          path: string
+          service_id: string
+          size?: number | null
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          mime?: string | null
+          name?: string
+          path?: string
+          service_id?: string
+          size?: number | null
+          uploaded_by?: string | null
+          uploaded_by_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_files_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_files_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "subs_services"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_files_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_found: {
+        Row: {
+          account_id: string
+          confidence: string | null
+          created_at: string
+          data: NonNullable<Json>
+          found_by: string
+          gmail_ids: string[]
+          google_email: string | null
+          group_key: string
+          id: string
+          is_subscription: boolean
+          last_seen: string | null
+          message_count: number
+          run_id: string | null
+          sender: string | null
+          sender_name: string | null
+          service_id: string | null
+          status: string
+          subject: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          confidence?: string | null
+          created_at?: string
+          data?: NonNullable<Json>
+          found_by: string
+          gmail_ids?: string[]
+          google_email?: string | null
+          group_key: string
+          id?: string
+          is_subscription?: boolean
+          last_seen?: string | null
+          message_count?: number
+          run_id?: string | null
+          sender?: string | null
+          sender_name?: string | null
+          service_id?: string | null
+          status?: string
+          subject?: string | null
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          confidence?: string | null
+          created_at?: string
+          data?: NonNullable<Json>
+          found_by?: string
+          gmail_ids?: string[]
+          google_email?: string | null
+          group_key?: string
+          id?: string
+          is_subscription?: boolean
+          last_seen?: string | null
+          message_count?: number
+          run_id?: string | null
+          sender?: string | null
+          sender_name?: string | null
+          service_id?: string | null
+          status?: string
+          subject?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_found_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_found_found_by_fkey"
+            columns: ["found_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_found_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "subs_scan_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_found_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "subs_services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_scan_runs: {
+        Row: {
+          account_id: string
+          finished_at: string | null
+          found: number
+          google_email: string | null
+          id: string
+          messages: number
+          note: string | null
+          senders: number
+          started_at: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          finished_at?: string | null
+          found?: number
+          google_email?: string | null
+          id?: string
+          messages?: number
+          note?: string | null
+          senders?: number
+          started_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          finished_at?: string | null
+          found?: number
+          google_email?: string | null
+          id?: string
+          messages?: number
+          note?: string | null
+          senders?: number
+          started_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_scan_runs_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_scan_runs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_services: {
+        Row: {
+          account_id: string
+          account_number: string | null
+          alerts: NonNullable<Json>
+          alerts_paused: boolean
+          all_sites: boolean
+          auto_renew: boolean
+          billing_cycle: string
+          cancel_notice_days: number | null
+          cancelled_on: string | null
+          category_id: string | null
+          contract_number: string | null
+          cost: number | null
+          created_at: string
+          created_by: string | null
+          cycle_months: number | null
+          description: string | null
+          end_date: string | null
+          gl_code: string | null
+          id: string
+          location_ids: string[]
+          login_url: string | null
+          login_username: string | null
+          name: string
+          notes: string | null
+          owner_id: string | null
+          owner_name: string | null
+          payment_method: string | null
+          plan: string | null
+          quantity: number | null
+          renewal_date: string | null
+          rep_email: string | null
+          rep_name: string | null
+          rep_phone: string | null
+          source: string
+          start_date: string | null
+          status: string
+          support_email: string | null
+          support_phone: string | null
+          support_url: string | null
+          term_months: number | null
+          trial_end_date: string | null
+          unit_label: string | null
+          updated_at: string
+          vendor: string | null
+          vendor_domain: string | null
+          vendor_website: string | null
+          watcher_emails: string[]
+          watcher_ids: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          account_number?: string | null
+          alerts?: NonNullable<Json>
+          alerts_paused?: boolean
+          all_sites?: boolean
+          auto_renew?: boolean
+          billing_cycle?: string
+          cancel_notice_days?: number | null
+          cancelled_on?: string | null
+          category_id?: string | null
+          contract_number?: string | null
+          cost?: number | null
+          created_at?: string
+          created_by?: string | null
+          cycle_months?: number | null
+          description?: string | null
+          end_date?: string | null
+          gl_code?: string | null
+          id?: string
+          location_ids?: string[]
+          login_url?: string | null
+          login_username?: string | null
+          name: string
+          notes?: string | null
+          owner_id?: string | null
+          owner_name?: string | null
+          payment_method?: string | null
+          plan?: string | null
+          quantity?: number | null
+          renewal_date?: string | null
+          rep_email?: string | null
+          rep_name?: string | null
+          rep_phone?: string | null
+          source?: string
+          start_date?: string | null
+          status?: string
+          support_email?: string | null
+          support_phone?: string | null
+          support_url?: string | null
+          term_months?: number | null
+          trial_end_date?: string | null
+          unit_label?: string | null
+          updated_at?: string
+          vendor?: string | null
+          vendor_domain?: string | null
+          vendor_website?: string | null
+          watcher_emails?: string[]
+          watcher_ids?: string[]
+        }
+        Update: {
+          account_id?: string
+          account_number?: string | null
+          alerts?: NonNullable<Json>
+          alerts_paused?: boolean
+          all_sites?: boolean
+          auto_renew?: boolean
+          billing_cycle?: string
+          cancel_notice_days?: number | null
+          cancelled_on?: string | null
+          category_id?: string | null
+          contract_number?: string | null
+          cost?: number | null
+          created_at?: string
+          created_by?: string | null
+          cycle_months?: number | null
+          description?: string | null
+          end_date?: string | null
+          gl_code?: string | null
+          id?: string
+          location_ids?: string[]
+          login_url?: string | null
+          login_username?: string | null
+          name?: string
+          notes?: string | null
+          owner_id?: string | null
+          owner_name?: string | null
+          payment_method?: string | null
+          plan?: string | null
+          quantity?: number | null
+          renewal_date?: string | null
+          rep_email?: string | null
+          rep_name?: string | null
+          rep_phone?: string | null
+          source?: string
+          start_date?: string | null
+          status?: string
+          support_email?: string | null
+          support_phone?: string | null
+          support_url?: string | null
+          term_months?: number | null
+          trial_end_date?: string | null
+          unit_label?: string | null
+          updated_at?: string
+          vendor?: string | null
+          vendor_domain?: string | null
+          vendor_website?: string | null
+          watcher_emails?: string[]
+          watcher_ids?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_services_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_services_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "subs_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_services_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_services_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subs_settings: {
+        Row: {
+          account_id: string
+          alerts_enabled: boolean
+          default_alerts: NonNullable<Json>
+          default_send_time: string
+          digest_user_ids: string[]
+          digest_weekday: number
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          alerts_enabled?: boolean
+          default_alerts?: NonNullable<Json>
+          default_send_time?: string
+          digest_user_ids?: string[]
+          digest_weekday?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          alerts_enabled?: boolean
+          default_alerts?: NonNullable<Json>
+          default_send_time?: string
+          digest_user_ids?: string[]
+          digest_weekday?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subs_settings_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subs_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       supplies_requests: {
         Row: {
           category: string | null
@@ -18835,6 +19522,7 @@ export type Database = {
         Returns: undefined
       }
       currently_working: { Args: { p_location_id: string }; Returns: Json }
+      employee_card_availability_ok: { Args: { a: Json }; Returns: boolean }
       employee_has_pin: { Args: { p_employee_id: string }; Returns: boolean }
       ensure_checklist_instance: {
         Args: { p_checklist_id: string; p_location_id: string }
@@ -20944,6 +21632,16 @@ export type Database = {
         }[]
       }
       start_break: { Args: { p_break_id: string }; Returns: undefined }
+      subs_actor: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          name: string
+        }[]
+      }
+      subs_alerts_valid: { Args: { a: Json }; Returns: boolean }
+      subs_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
+      subs_reader_for: { Args: { p_user: string }; Returns: boolean }
       sync_maintainx_work_orders: { Args: { p_rows: Json }; Returns: number }
       users_for_site: {
         Args: { loc: string }
