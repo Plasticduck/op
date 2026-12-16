@@ -233,6 +233,16 @@ function Development({ accountId, userId }: { accountId: string; userId: string 
     }
     setSelected(new Set())
     refresh()
+    // One alert for what was deleted; sent after the Undo below has had its chance.
+    if (done.length)
+      void development
+        .announceDeleted(
+          done.flatMap((i) => (i.type === 'file' ? [i.file.id] : [])),
+          done.flatMap((i) => (i.type === 'folder' ? [i.folder.id] : [])),
+        )
+        .then(({ error }) => {
+          if (error) console.warn('Development delete alert failed', error)
+        })
     if (done.length)
       setToast({
         text: done.length === 1 ? `Moved "${itemName(done[0])}" to the trash.` : `Moved ${done.length} items to the trash.`,

@@ -3043,6 +3043,7 @@ export type Database = {
           name: string
           size: number
           storage_path: string
+          trash_alerted_for: string | null
           trashed_at: string | null
           trashed_by: string | null
           updated_at: string
@@ -3061,6 +3062,7 @@ export type Database = {
           name: string
           size?: number
           storage_path: string
+          trash_alerted_for?: string | null
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
@@ -3078,6 +3080,7 @@ export type Database = {
           name?: string
           size?: number
           storage_path?: string
+          trash_alerted_for?: string | null
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
@@ -3130,6 +3133,7 @@ export type Database = {
           id: string
           name: string
           parent_id: string | null
+          trash_alerted_for: string | null
           trashed_at: string | null
           trashed_by: string | null
           updated_at: string
@@ -3143,6 +3147,7 @@ export type Database = {
           id?: string
           name: string
           parent_id?: string | null
+          trash_alerted_for?: string | null
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
@@ -3155,6 +3160,7 @@ export type Database = {
           id?: string
           name?: string
           parent_id?: string | null
+          trash_alerted_for?: string | null
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
@@ -19751,6 +19757,13 @@ export type Database = {
         Returns: undefined
       }
       currently_working: { Args: { p_location_id: string }; Returns: Json }
+      dev_claim_trash_alerts: {
+        Args: { p_account: string; p_files: string[]; p_folders: string[] }
+        Returns: {
+          id: string
+          kind: string
+        }[]
+      }
       dev_folder_objects: { Args: { p_folder: string }; Returns: string[] }
       dev_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
       employee_card_availability_ok: { Args: { a: Json }; Returns: boolean }

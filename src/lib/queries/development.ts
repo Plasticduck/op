@@ -295,6 +295,11 @@ export const development = {
   // One call per upload, so a dropped folder is one alert.
   announce: (fileIds: string[]) => supabase.functions.invoke('dev-upload-alert', { body: { file_ids: fileIds } }),
 
+  // The same for things moved to the trash. The function waits out the page's Undo and
+  // only announces what is still deleted then.
+  announceDeleted: (fileIds: string[], folderIds: string[]) =>
+    supabase.functions.invoke('dev-upload-alert', { body: { event: 'deleted', file_ids: fileIds, folder_ids: folderIds } }),
+
   // ---------------------------------------------------------------- bytes
   // A short-lived link to the stored copy. `download` makes the browser save it under that
   // name instead of showing it.
