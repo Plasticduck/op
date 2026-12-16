@@ -2,7 +2,9 @@ import { format } from 'date-fns'
 import { loadPdfLogo, placePdfLogo } from '@/lib/pdfLogo'
 import type { ReportSpec } from '@/lib/queries/askOperator'
 
-// Renders an Operator AI report spec to a branded PDF and triggers a download.
+// Renders an Operator AI report spec to a branded PDF. It returns the file rather
+// than saving it, so the card can hand it over with a link the person clicks
+// themselves when the browser blocks an automatic download.
 // jspdf + jspdf-autotable are heavy, so they load on demand only here.
 
 const ACCENT: [number, number, number] = [37, 99, 235] // brand blue (#2563eb)
@@ -11,16 +13,20 @@ const MARGIN = 14
 
 type Doc = import('jspdf').jsPDF & { lastAutoTable?: { finalY: number } }
 
-const fileSafe = (s: string) =>
-  s.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'report'
+// The model writes the spec, and now and then a figure arrives as a number or
+// null; jsPDF throws on anything but text.
+const str = (v: unknown) => (v == null ? '' : String(v))
 
-export async function downloadReportPdf(
+const fileSafe = (s: string) =>
+  str(s).replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'report'
+
+export async function buildReportPdf(
   spec: ReportSpec,
   opts?: { brandLogoUrl?: string | null; accountName?: string },
-): Promise<void> {
+): Promise<{ blob: Blob; filename: string }> {
   const { jsPDF } = await import('jspdf')
   const autoTable = (await import('jspdf-autotable')).default
-  const logo = await loadPdfLogo(opts?.brandLogoUrl)
+  const logo = await loadPdfLogo(opts?.brandLogoUrl, { maxPx: 400 })
 
   const doc = new jsPDF() as Doc
   const pageW = doc.internal.pageSize.getWidth()
@@ -31,12 +37,12 @@ export async function downloadReportPdf(
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(17)
   doc.setTextColor(20)
-  doc.text(spec.title, MARGIN, 18)
+  doc.text(str(spec.title), MARGIN, 18)
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10)
   doc.setTextColor(MUTED)
-  const meta = [spec.subtitle, opts?.accountName, `Generated ${format(new Date(), 'PP')}`]
+  const meta = [str(spec.subtitle), opts?.accountName, `Generated ${format(new Date(), 'PP')}`]
     .filter(Boolean)
     .join('  ·  ')
   doc.text(meta, MARGIN, 25)
@@ -68,7 +74,7 @@ export async function downloadReportPdf(
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(12)
       doc.setTextColor(20)
-      doc.text(section.heading, MARGIN, y)
+      doc.text(str(section.heading), MARGIN, y)
       y += 6
     }
 
@@ -76,7 +82,7 @@ export async function downloadReportPdf(
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(10)
       doc.setTextColor(60)
-      const lines = doc.splitTextToSize(section.body, pageW - MARGIN * 2) as string[]
+      const lines = doc.splitTextToSize(str(section.body), pageW - MARGIN * 2) as string[]
       ensure(lines.length * 5 + 4)
       doc.text(lines, MARGIN, y)
       y += lines.length * 5 + 6
@@ -85,8 +91,8 @@ export async function downloadReportPdf(
       autoTable(doc, {
         ...common,
         startY: y,
-        head: [section.columns],
-        body: (section.rows ?? []).map((r) => section.columns!.map((_, i) => r[i] ?? '')),
+        head: [section.columns.map(str)],
+        body: (section.rows ?? []).map((r) => section.columns!.map((_, i) => str(r?.[i]))),
       })
       y = afterTable()
     } else if (section.type === 'stats' && section.items?.length) {
@@ -96,7 +102,7 @@ export async function downloadReportPdf(
         ...common,
         startY: y,
         head: [['Metric', 'Value']],
-        body: section.items.map((it) => [it.label, it.value]),
+        body: section.items.map((it) => [str(it?.label), str(it?.value)]),
         columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
       })
       y = afterTable()
@@ -114,5 +120,8 @@ export async function downloadReportPdf(
     doc.text(`Page ${p} of ${pages}`, pageW - MARGIN, pageH - 8, { align: 'right' })
   }
 
-  doc.save(`${fileSafe(spec.title)}-${format(new Date(), 'yyyy-MM-dd')}.pdf`)
+  return {
+    blob: doc.output('blob'),
+    filename: `${fileSafe(spec.title)}-${format(new Date(), 'yyyy-MM-dd')}.pdf`,
+  }
 }
