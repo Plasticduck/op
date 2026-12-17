@@ -23,7 +23,10 @@ export type FoundRow = T['subs_found']['Row']
 // A site a subscription can cover; HQ is the account's hidden Corporate location (0293).
 export type Site = Database['public']['Functions']['subs_sites']['Returns'][number]
 
-export type Service = Omit<ServiceRow, 'alerts' | 'cost'> & { alerts: Alert[]; cost: number | null }
+// A plan line beyond the first (the first is plan / quantity / unit_label), migration 0299.
+export type PlanLine = { plan: string; quantity: number | null; unit_label: string }
+
+export type Service = Omit<ServiceRow, 'alerts' | 'cost' | 'extra_lines'> & { alerts: Alert[]; cost: number | null; extra_lines: PlanLine[] }
 
 export type DefaultAlert = { anchor: Alert['anchor']; days_before: number }
 export type SubsSettings = Omit<SubsSettingsRow, 'default_alerts'> & { default_alerts: DefaultAlert[] }
@@ -68,6 +71,7 @@ const asService = (r: ServiceRow): Service => ({
   ...r,
   cost: r.cost == null ? null : Number(r.cost),
   alerts: Array.isArray(r.alerts) ? (r.alerts as unknown as Alert[]) : [],
+  extra_lines: Array.isArray(r.extra_lines) ? (r.extra_lines as unknown as PlanLine[]) : [],
 })
 
 export const subscriptions = {

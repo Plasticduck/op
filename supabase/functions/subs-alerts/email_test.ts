@@ -64,3 +64,11 @@ Deno.test('the weekly overview', () => {
   assertStringIncludes(mail.html, 'Renews Jan 14')
   assertStringIncludes(mail.html, 'Needs attention')
 })
+
+Deno.test('several plan lines show as one Plans row', () => {
+  const rows = detailRows(svc({ extra_lines: [{ plan: 'LPR add-on', quantity: 12, unit_label: 'cameras' }] }))
+  const plans = rows.find(([k]) => k === 'Plans')
+  assert(plans, 'has Plans')
+  assertEquals(plans![1], 'Enterprise · 312 cameras<br>LPR add-on · 12 cameras')
+  assert(!rows.some(([k]) => k === 'Plan' || k === 'Quantity'))
+})

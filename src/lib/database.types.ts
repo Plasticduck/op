@@ -16971,6 +16971,7 @@ export type Database = {
           cycle_months: number | null
           description: string | null
           end_date: string | null
+          extra_lines: NonNullable<Json>
           gl_code: string | null
           id: string
           location_ids: string[]
@@ -17022,6 +17023,7 @@ export type Database = {
           cycle_months?: number | null
           description?: string | null
           end_date?: string | null
+          extra_lines?: NonNullable<Json>
           gl_code?: string | null
           id?: string
           location_ids?: string[]
@@ -17072,6 +17074,7 @@ export type Database = {
           cycle_months?: number | null
           description?: string | null
           end_date?: string | null
+          extra_lines?: NonNullable<Json>
           gl_code?: string | null
           id?: string
           location_ids?: string[]
@@ -21942,6 +21945,7 @@ export type Database = {
         }[]
       }
       subs_alerts_valid: { Args: { a: Json }; Returns: boolean }
+      subs_lines_valid: { Args: { a: Json }; Returns: boolean }
       subs_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
       subs_reader_for: { Args: { p_user: string }; Returns: boolean }
       subs_sites: {

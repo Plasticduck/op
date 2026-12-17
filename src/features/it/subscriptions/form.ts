@@ -4,6 +4,9 @@ import { localNow } from './schedule'
 
 // The Add / Edit form's values, and how a receipt or a Gmail find fills them in.
 
+// A plan line in the form; key only keeps React's rows straight.
+export type LineRow = { key: string; plan: string; quantity: string; unit_label: string }
+
 export type AlertRow = { id: string; anchor: Alert['anchor']; days_before: string; send_on: string; time: string; note: string; enabled: boolean }
 
 export const TEXT = [
@@ -21,6 +24,7 @@ export type Form = Record<TextKey, string> & {
   watcher_emails: string[]
   alerts: AlertRow[]
   alerts_paused: boolean
+  extra_lines: LineRow[]
 }
 
 // What a receipt or email gave us, as form values.

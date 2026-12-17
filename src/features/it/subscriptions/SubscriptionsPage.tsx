@@ -10,7 +10,7 @@ import { listUsers, type AccountUser } from '@/lib/queries/account'
 import { subscriptions, type Category, type Extracted, type Found, type Service, type Site, type SubsSettings } from '@/lib/queries/subscriptions'
 import { keyDate, shownDate } from './schedule'
 import {
-  costText, csvEscape, CYCLES, daysUntil, flagsOf, fmtDay, isCurrent, isLive, KEY_TEXT, monthlyCost, nextDateOf, sitesText, STATUSES,
+  costText, csvEscape, CYCLES, daysUntil, flagsOf, fmtDay, isCurrent, isLive, KEY_TEXT, monthlyCost, nextDateOf, planLines, sitesText, STATUSES,
   todayIn, usd, whenText,
 } from './logic'
 import { CategoryChip, StatCard, StatusPill } from './parts'
@@ -119,7 +119,7 @@ export default function SubscriptionsPage() {
     if (category === 'none' ? s.category_id : category && s.category_id !== category) return false
     if (site === 'none' ? s.all_sites || s.location_ids.length > 0 : site === hqId ? !s.location_ids.includes(site) : site && !s.all_sites && !s.location_ids.includes(site)) return false
     const q = query.trim().toLowerCase()
-    if (q && ![s.name, s.vendor, s.plan, s.account_number, s.contract_number, s.description, s.owner_name, s.notes, catById.get(s.category_id ?? '')?.name]
+    if (q && ![s.name, s.vendor, s.plan, ...s.extra_lines.map((l) => l.plan), s.account_number, s.contract_number, s.description, s.owner_name, s.notes, catById.get(s.category_id ?? '')?.name]
       .some((v) => (v ?? '').toLowerCase().includes(q))) return false
     return true
   }).sort((a, b) => {
@@ -137,14 +137,14 @@ export default function SubscriptionsPage() {
   }, [services, today])
 
   const exportCsv = () => {
-    const head = ['Name', 'Vendor', 'Category', 'Status', 'Plan', 'Quantity', 'Unit', 'Cost', 'Billing', 'Per month', 'Per year', 'Started', 'Term ends',
+    const head = ['Name', 'Vendor', 'Category', 'Status', 'Plans', 'Quantity (first line)', 'Unit (first line)', 'Cost', 'Billing', 'Per month', 'Per year', 'Started', 'Term ends',
       'Next renewal', 'Renews by itself', 'Notice to cancel (days)', 'Key date', 'Key date is', 'Sites', 'Account number', 'Contract number', 'Paid with',
       'GL code', 'Owner', 'Support phone', 'Support email', 'Sign-in page', 'Alerts go to']
     const userName = (id: string) => users.find((u) => u.id === id)?.name ?? ''
     const lines = filtered.map(({ s }) => {
       const k = keyDate(s, today)
       const m = monthlyCost(s)
-      return [s.name, s.vendor, catById.get(s.category_id ?? '')?.name, STATUSES.find((x) => x.key === s.status)?.label, s.plan, s.quantity, s.unit_label,
+      return [s.name, s.vendor, catById.get(s.category_id ?? '')?.name, STATUSES.find((x) => x.key === s.status)?.label, planLines(s).join('; '), s.quantity, s.unit_label,
         s.cost?.toFixed(2), CYCLES.find((c) => c.key === s.billing_cycle)?.label, m?.toFixed(2), m != null ? (m * 12).toFixed(2) : '', s.start_date, s.end_date,
         s.renewal_date, s.auto_renew ? 'Yes' : 'No', s.cancel_notice_days, k?.date, k ? KEY_TEXT[k.kind] : '', sitesText(s, siteNames, 999), s.account_number,
         s.contract_number, s.payment_method, s.gl_code, s.owner_name, s.support_phone, s.support_email, s.login_url,
@@ -334,7 +334,7 @@ export default function SubscriptionsPage() {
                         <tr key={s.id} onClick={() => setOpenId(s.id)} className="cursor-pointer border-t border-border align-top hover:bg-content">
                           <td className="px-4 py-3">
                             <div className="font-medium text-ink">{s.name}</div>
-                            <div className="text-xs text-ink-muted">{[s.vendor, s.plan].filter(Boolean).join(' · ')}</div>
+                            <div className="text-xs text-ink-muted">{[s.vendor, s.plan].filter(Boolean).join(' · ')}{s.extra_lines.length ? ` +${s.extra_lines.length} more` : ''}</div>
                             {flags.length > 0 && (
                               <div className={cn('mt-1 flex items-center gap-1 text-xs font-medium', flags.some((f) => f.level === 'danger') ? 'text-danger' : 'text-warn')}>
                                 <AlertTriangle className="size-3.5 shrink-0" /> {flags[0].text}{flags.length > 1 ? ` (+${flags.length - 1} more)` : ''}

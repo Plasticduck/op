@@ -11,7 +11,7 @@ import type { AccountUser } from '@/lib/queries/account'
 import { subscriptions, type Category, type Service, type SubsEvent, type SubsFile, type SubsSend, type SubsSettings } from '@/lib/queries/subscriptions'
 import { addDays, addMonths, alertTimeline, cancelBy, cycleMonths, localNow, shownDate } from './schedule'
 import {
-  anchorLabel, costText, CYCLES, FILE_KINDS, flagsOf, fmtDay, fmtLongDay, fmtTime, KEY_TEXT, monthlyCost, sitesText, STATUSES,
+  anchorLabel, costText, CYCLES, FILE_KINDS, flagsOf, planLines, fmtDay, fmtLongDay, fmtTime, KEY_TEXT, monthlyCost, sitesText, STATUSES,
   usd, whenText, daysUntil,
 } from './logic'
 import { CategoryChip, Field, Section, StatusPill } from './parts'
@@ -19,7 +19,7 @@ import { areaCls, inputCls } from './styles'
 
 const FIELD_LABELS: Record<string, string> = {
   name: 'name', vendor: 'vendor', vendor_website: 'vendor website', vendor_domain: 'vendor email domain', category_id: 'category',
-  status: 'status', description: 'description', plan: 'plan', quantity: 'quantity', unit_label: 'unit', cost: 'cost',
+  status: 'status', description: 'description', plan: 'plan', quantity: 'quantity', unit_label: 'unit', extra_lines: 'plan lines', cost: 'cost',
   billing_cycle: 'billing cycle', cycle_months: 'months per cycle', payment_method: 'payment method', gl_code: 'GL code',
   account_number: 'account number', contract_number: 'contract number', login_url: 'sign-in page', login_username: 'sign-in name',
   owner_name: 'owner', start_date: 'start date', end_date: 'term end', term_months: 'contract term', renewal_date: 'next renewal',
@@ -192,8 +192,9 @@ export function ServiceDetail({ serviceId, accountId, users, siteNames, categori
         <Section title="Details">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
             {kv('Vendor', s.vendor && (s.vendor_website ? ext(s.vendor_website, s.vendor) : s.vendor))}
-            {kv('Plan', s.plan)}
-            {kv('Quantity', s.quantity != null ? `${s.quantity}${s.unit_label ? ` ${s.unit_label}` : ''}${s.cost != null && s.quantity > 1 ? ` (${usd(s.cost / s.quantity)} each)` : ''}` : null)}
+            {s.extra_lines.length > 0 && kv('Plans', <span className="flex flex-col">{planLines(s).map((l) => <span key={l}>{l}</span>)}</span>)}
+            {!s.extra_lines.length && kv('Plan', s.plan)}
+            {!s.extra_lines.length && kv('Quantity', s.quantity != null ? `${s.quantity}${s.unit_label ? ` ${s.unit_label}` : ''}${s.cost != null && s.quantity > 1 ? ` (${usd(s.cost / s.quantity)} each)` : ''}` : null)}
             {kv('Cost', costText(s))}
             {kv('Paid with', s.payment_method)}
             {kv('GL code', s.gl_code)}

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { BellOff, Plus, Trash2 } from 'lucide-react'
+import { BellOff, Plus, Trash2, X } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import type { AccountUser } from '@/lib/queries/account'
 import { subscriptions, type Category, type Service, type ServiceInsert, type Site, type SubsSettings } from '@/lib/queries/subscriptions'
 import { type Alert, alertTimeline, cancelBy, keyDate, localNow, monthsBetween, addDays, type ServiceDates } from './schedule'
-import { type AlertRow, type Form, TEXT, type TextKey } from './form'
+import { type AlertRow, type Form, type LineRow, TEXT, type TextKey } from './form'
 import {
   ANCHORS, CYCLES, fmtLongDay, fmtTime, KEY_TEXT, monthlyCost, newAlertId, STATUSES, usd, whenText, daysUntil,
 } from './logic'
@@ -50,6 +50,7 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
         ...base,
         auto_renew: service.auto_renew, all_sites: service.all_sites, location_ids: service.location_ids,
         watcher_ids: service.watcher_ids, watcher_emails: service.watcher_emails, alerts_paused: service.alerts_paused,
+        extra_lines: service.extra_lines.map((l) => ({ key: newAlertId(), plan: l.plan ?? '', quantity: l.quantity != null ? String(l.quantity) : '', unit_label: l.unit_label ?? '' })),
         alerts: service.alerts.map((a) => ({
           id: a.id, anchor: a.anchor, days_before: String(a.days_before ?? 0), send_on: a.send_on ?? '', time: a.time, note: a.note ?? '', enabled: a.enabled !== false,
         })),
@@ -58,7 +59,7 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
     const defaults = settings?.default_alerts?.length ? settings.default_alerts : [30, 14, 7, 1].map((d) => ({ anchor: 'key' as const, days_before: d }))
     return {
       ...base, status: 'active', billing_cycle: 'monthly', owner_id: meId,
-      auto_renew: true, all_sites: false, location_ids: [], watcher_ids: [meId], watcher_emails: [], alerts_paused: false,
+      auto_renew: true, all_sites: false, location_ids: [], watcher_ids: [meId], watcher_emails: [], alerts_paused: false, extra_lines: [],
       alerts: defaults.map((d) => ({ id: newAlertId(), anchor: d.anchor, days_before: String(d.days_before), send_on: '', time: defaultTime, note: '', enabled: true })),
       ...prefill,
     }
@@ -83,6 +84,9 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
   }))
   const timeline = new Map(alertTimeline(dates, asAlerts, now).map((p) => [p.alert.id, p]))
 
+  const setLine = (key: string, patch: Partial<LineRow>) => set('extra_lines', f.extra_lines.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const addLine = () => set('extra_lines', [...f.extra_lines, { key: newAlertId(), plan: '', quantity: '', unit_label: '' }])
+
   const setAlert = (id: string, patch: Partial<AlertRow>) => set('alerts', f.alerts.map((a) => (a.id === id ? { ...a, ...patch } : a)))
   const addAlert = (anchor: Alert['anchor'] = 'key', days = '7') =>
     set('alerts', [...f.alerts, { id: newAlertId(), anchor, days_before: days, send_on: anchor === 'date' ? now.date : '', time: defaultTime, note: '', enabled: true }])
@@ -92,7 +96,7 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
     if (!f.name.trim()) return setError('Give the subscription a name.')
     const bad = (s: string, int = false, max = 10_000_000) => s.trim() !== '' && (!Number.isFinite(Number(s)) || Number(s) < 0 || Number(s) > max || (int && !Number.isInteger(Number(s))))
     if (bad(f.cost)) return setError('The cost must be a number, zero or more.')
-    if (bad(f.quantity, true, 1_000_000) || f.quantity.trim() === '0') return setError('The quantity must be a whole number above zero.')
+    if ([f.quantity, ...f.extra_lines.map((l) => l.quantity)].some((q) => bad(q, true, 1_000_000) || q.trim() === '0')) return setError('Each quantity must be a whole number above zero.')
     if (f.billing_cycle === 'custom' && !(Number(f.cycle_months) >= 1 && Number(f.cycle_months) <= 120)) return setError('Say how many months one billing cycle is (1 to 120).')
     if (bad(f.cancel_notice_days, true, 730)) return setError('Notice to cancel must be a whole number of days, 730 or less.')
     if (f.term_months && (bad(f.term_months, true, 120) || f.term_months.trim() === '0')) return setError('The contract term must be 1 to 120 months.')
@@ -121,6 +125,9 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
       support_phone: nul(f.support_phone), support_email: nul(f.support_email), support_url: nul(f.support_url),
       rep_name: nul(f.rep_name), rep_email: nul(f.rep_email), rep_phone: nul(f.rep_phone), notes: nul(f.notes),
       watcher_ids: f.watcher_ids, watcher_emails: f.watcher_emails, alerts_paused: f.alerts_paused,
+      extra_lines: f.extra_lines
+        .filter((l) => l.plan.trim() || l.quantity.trim() || l.unit_label.trim())
+        .map((l) => ({ plan: l.plan.trim().slice(0, 160), quantity: num(l.quantity), unit_label: l.unit_label.trim().slice(0, 60) })),
       alerts: asAlerts.map((a) => ({
         id: a.id, anchor: a.anchor, time: a.time, enabled: a.enabled !== false,
         ...(a.anchor === 'date' ? { send_on: a.send_on } : { days_before: a.days_before }),
@@ -187,10 +194,32 @@ export function ServiceEditor({ service, prefill, accountId, meId, users, sites,
             <Field label="What it's for" className="sm:col-span-2">
               <input value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="One line, for someone who's never heard of it" className={inputCls} />
             </Field>
-            <Field label="Plan or tier"><input value={f.plan} onChange={(e) => set('plan', e.target.value)} className={inputCls} /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Quantity"><input inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value)} className={inputCls} /></Field>
-              <Field label="Of"><input value={f.unit_label} onChange={(e) => set('unit_label', e.target.value)} placeholder="seats, cameras…" className={inputCls} /></Field>
+            {/* Plan lines: the first is plan / quantity / unit_label, the rest extra_lines. */}
+            <div className="flex flex-col gap-2 sm:col-span-2" data-testid="subs-lines">
+              <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.5fr)_2.25rem] gap-3 sm:grid">
+                {['Plan or tier', 'Quantity', 'Of'].map((h) => <span key={h} className="text-xs font-medium uppercase tracking-wide text-ink-muted">{h}</span>)}
+              </div>
+              {[{ key: 'first', plan: f.plan, quantity: f.quantity, unit_label: f.unit_label }, ...f.extra_lines].map((l, i) => {
+                const change = (patch: Partial<LineRow>) => {
+                  if (i > 0) return setLine(l.key, patch)
+                  setF((p) => ({ ...p, ...(patch.plan !== undefined ? { plan: patch.plan } : {}), ...(patch.quantity !== undefined ? { quantity: patch.quantity } : {}), ...(patch.unit_label !== undefined ? { unit_label: patch.unit_label } : {}) }))
+                }
+                return (
+                  <div key={l.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.5fr)_2.25rem]">
+                    <input aria-label={`Plan or tier, line ${i + 1}`} value={l.plan} onChange={(e) => change({ plan: e.target.value })} placeholder="Plan or tier" className={`${inputCls} col-span-3 sm:col-span-1`} data-testid={`subs-line-plan-${i}`} />
+                    <input aria-label={`Quantity, line ${i + 1}`} inputMode="numeric" value={l.quantity} onChange={(e) => change({ quantity: e.target.value })} placeholder="Quantity" className={inputCls} data-testid={`subs-line-qty-${i}`} />
+                    <input aria-label={`Of, line ${i + 1}`} value={l.unit_label} onChange={(e) => change({ unit_label: e.target.value })} placeholder="seats, cameras…" className={inputCls} data-testid={`subs-line-of-${i}`} />
+                    {i > 0 ? (
+                      <button type="button" onClick={() => set('extra_lines', f.extra_lines.filter((x) => x.key !== l.key))} aria-label={`Remove line ${i + 1}`}
+                        className="flex h-10 items-center justify-center rounded-md text-ink-muted hover:bg-content hover:text-danger"><X className="size-4" /></button>
+                    ) : <span />}
+                  </div>
+                )
+              })}
+              {f.extra_lines.length < 19 && (
+                <button type="button" onClick={addLine} data-testid="subs-add-line"
+                  className="inline-flex items-center gap-1 self-start text-sm font-medium text-accent hover:underline"><Plus className="size-4" /> Add line</button>
+              )}
             </div>
           </div>
         </Section>

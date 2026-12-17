@@ -16,6 +16,7 @@ export type Svc = ServiceDates & {
   plan: string | null
   quantity: number | null
   unit_label: string | null
+  extra_lines?: { plan: string; quantity: number | null; unit_label: string }[]
   cost: number | null
   payment_method: string | null
   gl_code: string | null
@@ -134,8 +135,11 @@ export function detailRows(s: Svc): [string, string][] {
   const rows: [string, string | null | false][] = [
     ['Vendor', s.vendor && (s.vendor_website ? link(s.vendor_website, s.vendor) : esc(s.vendor))],
     ['Category', s.category_name && esc(s.category_name)],
-    ['Plan', s.plan && esc(s.plan)],
-    ['Quantity', s.quantity != null && esc(`${s.quantity}${s.unit_label ? ` ${s.unit_label}` : ''}`)],
+    ...(s.extra_lines?.length
+      ? [['Plans', [{ plan: s.plan ?? '', quantity: s.quantity, unit_label: s.unit_label ?? '' }, ...s.extra_lines]
+        .map((l) => [l.plan, l.quantity != null ? `${l.quantity}${l.unit_label ? ` ${l.unit_label}` : ''}` : l.unit_label].filter(Boolean).join(' · '))
+        .filter(Boolean).map(esc).join('<br>')] as [string, string]]
+      : [['Plan', s.plan && esc(s.plan)], ['Quantity', s.quantity != null && esc(`${s.quantity}${s.unit_label ? ` ${s.unit_label}` : ''}`)]] as [string, string | null | false][]),
     ['Cost', esc(costText(s))],
     ['Per month', monthly(s) != null && s.billing_cycle !== 'monthly' && esc(usd(monthly(s)!))],
     ['Renews by itself', s.auto_renew ? 'Yes' : 'No'],
