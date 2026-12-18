@@ -696,14 +696,6 @@ button.mk-p:active {
   font-size: 1.5em;
   line-height: 1;
 }
-.mk-card .note {
-  font-family: var(--mc-text);
-  font-weight: 600;
-  letter-spacing: 0;
-  font-size: 0.8em;
-  line-height: 1.25;
-  color: #eaf3ff;
-}
 .mk-card .art {
   display: grid;
   place-items: center;
@@ -741,10 +733,6 @@ button.mk-p:active {
 }
 .mk-pick .mk-card .txt {
   flex: none;
-}
-/* Room for two lines on every card, so the names line up whatever each has to say. */
-.mk-pick .mk-card .note {
-  min-height: 2.5em;
 }
 .mk-trophies {
   display: flex;
@@ -1115,19 +1103,9 @@ button.mk-p:active {
   display: block;
   transform: skewX(10deg);
 }
-.mk-show .blurb {
-  font-family: var(--mc-text);
-  font-weight: 600;
-  letter-spacing: 0;
-  font-size: 0.8em;
-  line-height: 1.2;
-  text-align: center;
-  color: #eaf3ff;
-  min-height: 2.4em;
-  display: flex;
-  align-items: center;
-}
 .mk-stats {
+  /* Clear of the name plate, which leans. */
+  margin-top: 0.5em;
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.24em 0.6em;
@@ -2825,9 +2803,6 @@ button.mk-p:active {
   flex: 1 1 0;
   min-width: 0;
 }
-.mc-stage[data-shape='tall'] .mk-pick .mk-card .note {
-  min-height: 0;
-}
 .mc-stage[data-shape='tall'] .mk-pick .mk-card[data-on='1'] {
   transform: translateX(0.4em) scale(1.04);
 }
@@ -2882,10 +2857,6 @@ button.mk-p:active {
 .mc-stage[data-shape='tall'] .mk-nameplate {
   font-size: 1.22em;
   margin-top: 0;
-}
-.mc-stage[data-shape='tall'] .mk-show .blurb {
-  font-size: 0.74em;
-  min-height: 2.3em;
 }
 .mc-stage[data-shape='tall'] .mk-call {
   right: auto;

@@ -116,10 +116,10 @@ function Castmate({ art, c, h, flip, pull, z, i }: { art: ArtSet; c: CharId; h: 
 
 function Title({ app, ui, art }: P) {
   const tall = useContext(TallCtx)
-  const options: [string, string, () => void][] = [['PLAY', 'Grand Prix, Battle, or race your coworkers.', () => app.act({ t: 'start' })]]
-  if (ui.hasBoard) options.push(['LEADERBOARD', 'The fastest in the company, track by track.', () => app.act({ t: 'open', screen: 'boards' })])
-  options.push(['HOW TO PLAY', 'The controls, the drift, the rocket start and every item.', () => app.act({ t: 'open', screen: 'howto' })], ['OPTIONS', 'Music, sound and the rest.', () => app.act({ t: 'open', screen: 'options' })])
-  const [index, hover] = useNav(app, options.length, { onPick: (i) => options[i][2]() })
+  const options: [string, () => void][] = [['PLAY', () => app.act({ t: 'start' })]]
+  if (ui.hasBoard) options.push(['LEADERBOARD', () => app.act({ t: 'open', screen: 'boards' })])
+  options.push(['HOW TO PLAY', () => app.act({ t: 'open', screen: 'howto' })], ['OPTIONS', () => app.act({ t: 'open', screen: 'options' })])
+  const [index, hover] = useNav(app, options.length, { onPick: (i) => options[i][1]() })
   // Three racers a side need about 19 em each side of the menu: in a squarer window they stand
   // smaller, all six still in view. On a short phone the logo and the cast give up height the
   // same way, so the last button is never under the prompt bar.
@@ -150,7 +150,7 @@ function Title({ app, ui, art }: P) {
   )
   const menu = (
     <div className="mk-menu">
-      {options.map(([label, , pick], i) => (
+      {options.map(([label, pick], i) => (
         <Btn key={label} i={i} on={i === index} tone={i === 0 ? 'red' : undefined} onPick={pick} onHover={() => hover(i)}>
           {label}
         </Btn>
@@ -178,7 +178,7 @@ function Title({ app, ui, art }: P) {
           {right}
         </div>
       )}
-      <Prompts app={app} ui={ui} hint={options[index][1]} back={null} />
+      <Prompts app={app} ui={ui} back={null} />
     </div>
   )
 }
@@ -229,15 +229,15 @@ function BalloonsArt() {
 
 function ModePick({ app, ui, art }: P) {
   const tall = useContext(TallCtx)
-  const modes: { mode: GameMode; note: string; tone: [string, string] }[] = [
-    { mode: 'gp', note: 'Four races for a cup, against five CPU racers.', tone: ['#f2403c', '#9c0f18'] },
-    { mode: 'battle', note: 'No laps. Pop their balloons before they pop yours.', tone: ['#f7a11c', '#b65400'] },
-    { mode: 'net', note: 'Race your coworkers.', tone: ['#27a9ee', '#1259b4'] },
+  const modes: { mode: GameMode; tone: [string, string] }[] = [
+    { mode: 'gp', tone: ['#f2403c', '#9c0f18'] },
+    { mode: 'battle', tone: ['#f7a11c', '#b65400'] },
+    { mode: 'net', tone: ['#27a9ee', '#1259b4'] },
   ]
   // Coming back to this screen, the game last chosen is still the one highlighted.
   const [index, hover] = useNav(app, modes.length, { line: true, initial: modes.findIndex((m) => m.mode === ui.mode), onPick: (i) => app.act({ t: 'mode', mode: modes[i].mode }), onBack: () => app.act({ t: 'back' }) })
   return (
-    <Frame app={app} ui={ui} title="CHOOSE A GAME" hint={modes[index].note}>
+    <Frame app={app} ui={ui} title="CHOOSE A GAME">
       <div className="mk-row mk-pick">
         {modes.map((m, i) => (
           <button key={m.mode} type="button" tabIndex={-1} className="mk-card" data-on={i === index ? 1 : 0} style={tone(m.tone[0], m.tone[1], i)} onClick={() => app.act({ t: 'mode', mode: m.mode })} onPointerMove={(e) => pointerMoved(e) && hover(i)}>
@@ -265,7 +265,6 @@ function ModePick({ app, ui, art }: P) {
             </span>
             <span className="txt">
               <span className="name mc-out">{MODE_NAME[m.mode]}</span>
-              <span className="note">{m.note}</span>
             </span>
           </button>
         ))}
@@ -292,7 +291,6 @@ function SpeedoArt({ level }: { level: number }) {
 }
 
 function ClassPick({ app, ui, art }: P) {
-  const notes = ['Easygoing. A good place to learn the tracks.', 'Quicker karts and sharper rivals.', 'Flat out. The CPU racers do not wait for you.']
   const tones: [string, string][] = [
     ['#27a9ee', '#1259b4'],
     ['#7b62ee', '#35239c'],
@@ -300,7 +298,7 @@ function ClassPick({ app, ui, art }: P) {
   ]
   const [index, hover] = useNav(app, 3, { line: true, initial: ui.speedClass, onPick: (i) => app.act({ t: 'class', c: i as SpeedClass }), onBack: () => app.act({ t: 'back' }) })
   return (
-    <Frame app={app} ui={ui} title="CHOOSE A WASH" crumbs={<Crumbs ui={ui} art={art} />} hint={`${notes[index]} The bigger the wash, the faster the race.`}>
+    <Frame app={app} ui={ui} title="CHOOSE A WASH" crumbs={<Crumbs ui={ui} art={art} />}>
       <div className="mk-row mk-pick">
         {CLASS_NAMES.map((name, i) => (
           <button key={name} type="button" tabIndex={-1} className="mk-card" data-on={i === index ? 1 : 0} style={tone(tones[i][0], tones[i][1], i)} onClick={() => app.act({ t: 'class', c: i as SpeedClass })} onPointerMove={(e) => pointerMoved(e) && hover(i)}>
@@ -314,7 +312,6 @@ function ClassPick({ app, ui, art }: P) {
                   <i key={k} className={k <= i ? 'on' : ''} />
                 ))}
               </span>
-              <span className="note">{notes[i]}</span>
               <span className="mk-trophies">
                 {CUPS.map((c) => (
                   <span key={c.id}>
@@ -347,7 +344,7 @@ function CharPick({ app, ui, art }: P) {
   const a = art[sel]
   const touch = ui.device === 'touch'
   return (
-    <Frame app={app} ui={ui} title="CHOOSE YOUR RACER" crumbs={<Crumbs ui={ui} art={art} cls />} hint={touch ? `${info.blurb} Tap ${SHORT_NAME[sel]} again, or OK, to race.` : info.blurb} tap>
+    <Frame app={app} ui={ui} title="CHOOSE YOUR RACER" crumbs={<Crumbs ui={ui} art={art} cls />} hint={touch ? `Tap ${SHORT_NAME[sel]} again, or OK, to race.` : undefined} tap>
       <div className="mk-chars">
         <div className="mk-chargrid">
           {CHAR_IDS.map((c, i) => (
@@ -384,7 +381,6 @@ function CharPick({ app, ui, art }: P) {
             <div className="mk-nameplate mc-out" key={sel}>
               <span>{info.name}</span>
             </div>
-            <div className="blurb">{info.blurb}</div>
             <div className="mk-stats">
               <span>SPEED</span>
               <Pips n={info.speed} />
@@ -446,7 +442,7 @@ function CupPick({ app, ui, art }: P) {
       ui={ui}
       title="CHOOSE A CUP"
       crumbs={<Crumbs ui={ui} art={art} cls racer />}
-      hint={ui.device === 'touch' ? `${cup.name}: four races, ${CLASS_NAMES[ui.speedClass]}. Tap it again, or START, to race.` : `${cup.name}: four races, ${CLASS_NAMES[ui.speedClass]}. The most points takes the trophy.`}
+      hint={ui.device === 'touch' ? 'Tap it again, or START, to race.' : undefined}
       ok="START"
       tap
       over={going && <Launch title={cup.name} sub={first ? `RACE 1: ${first.site} ${where(cup.tracks[0])}` : undefined} />}
@@ -509,7 +505,7 @@ function ArenaPick({ app, ui, art }: P) {
   }
   const [index, hover] = useNav(app, ids.length, { line: true, locked: going, onPick: pick, onBack: () => app.act({ t: 'back' }) })
   return (
-    <Frame app={app} ui={ui} title="CHOOSE AN ARENA" crumbs={<Crumbs ui={ui} art={art} racer />} hint="Three balloons each. Last kart floating wins." over={going && <Launch title={ARENAS[ids[index]]!.title} sub="BATTLE" />}>
+    <Frame app={app} ui={ui} title="CHOOSE AN ARENA" crumbs={<Crumbs ui={ui} art={art} racer />} over={going && <Launch title={ARENAS[ids[index]]!.title} sub="BATTLE" />}>
       <div className="mk-row mk-pick">
         {ids.map((id, i) => (
           <button
@@ -530,7 +526,6 @@ function ArenaPick({ app, ui, art }: P) {
             </span>
             <span className="txt">
               <span className="name mc-out">{ARENAS[id]!.title}</span>
-              <span className="note">{ARENAS[id]!.blurb}</span>
             </span>
           </button>
         ))}
@@ -932,7 +927,7 @@ function Entry({ app, ui }: P) {
     </button>
   )
   return (
-    <Frame app={app} ui={ui} title="ENTER YOUR NAME" kick="LEADERBOARD" hint="Your name for the company board. Type it, or pick the letters. Up to 12." move="CHOOSE" ok="PICK" back={ui.device === 'touch' ? null : 'ERASE'}>
+    <Frame app={app} ui={ui} title="ENTER YOUR NAME" kick="LEADERBOARD" hint="Type it, or pick the letters. Up to 12." move="CHOOSE" ok="PICK" back={ui.device === 'touch' ? null : 'ERASE'}>
       <input
         ref={box}
         className="mk-name"
@@ -1029,7 +1024,7 @@ function Boards({ app, ui, art }: P) {
     }
   }, [app, b.kind, b.course])
   return (
-    <Frame app={app} ui={ui} title="LEADERBOARD" hint="The ten best in the company. Finish a Grand Prix to post your own." move={null} side="TRACK" ok={null}>
+    <Frame app={app} ui={ui} title="LEADERBOARD" move={null} side="TRACK" ok={null}>
       <div className="mk-pager">
         <button type="button" tabIndex={-1} className="mk-arrow l" aria-label="Previous board" onClick={() => turn(-1)} />
         <div className="what" key={b.course}>
@@ -1093,7 +1088,6 @@ function Meter({ v }: { v: number }) {
 }
 
 function Options({ app, ui }: P) {
-  const hints = ['How loud the music is.', 'How loud the horns, hops and splats are.', 'On a touch screen, holds the gas down for you.', 'Fill the whole screen. The F key does it too.']
   const [index, setIndex] = useState(0)
   const live = useRef({ index, ui })
   useEffect(() => {
@@ -1132,7 +1126,7 @@ function Options({ app, ui }: P) {
   const s = ui.save
   const onOff = (on: boolean) => <span className={`mk-switch ${on ? 'on' : ''}`}>{on ? 'ON' : 'OFF'}</span>
   return (
-    <Frame app={app} ui={ui} title="OPTIONS" hint={hints[index]} side="CHANGE" ok={null}>
+    <Frame app={app} ui={ui} title="OPTIONS" side="CHANGE" ok={null}>
       <div className="mk-opts">
         <OptRow i={0} on={index === 0} label="MUSIC" value={<Meter v={s.music} />} onLeft={() => change(0, -1)} onRight={() => change(0, 1)} onPick={() => move(0)} onHover={() => move(0)} />
         <OptRow i={1} on={index === 1} label="SOUND" value={<Meter v={s.sfx} />} onLeft={() => change(1, -1)} onRight={() => change(1, 1)} onPick={() => move(1)} onHover={() => move(1)} />
@@ -1393,7 +1387,7 @@ function HowTo({ app, ui }: P) {
   )
   const d = ui.device
   return (
-    <Frame app={app} ui={ui} title="HOW TO PLAY" hint={['Three laps. First over the line wins.', 'Four ways to go faster than the kart beside you.', 'Drive through an item box and the wheel spins. The further back you are, the better it lands.'][tab]} move={null} side="PAGE" ok={null} top>
+    <Frame app={app} ui={ui} title="HOW TO PLAY" move={null} side="PAGE" ok={null} top>
       <div className="mk-tabs">
         {HOW_TABS.map((t, i) => (
           <button key={t} type="button" tabIndex={-1} className="mk-tab" data-on={i === tab ? 1 : 0} onClick={() => turn(i)}>
@@ -1527,10 +1521,10 @@ function HowTo({ app, ui }: P) {
 }
 
 export function PauseMenu({ app, ui, net }: { app: CartApp; ui: UiState; net: boolean }) {
-  const options: [string, string, () => void][] = [['RESUME', 'Back to the race.', () => app.act({ t: 'resume' })]]
-  if (!net) options.push(['RESTART', 'Start this race again from the grid.', () => app.act({ t: 'restart' })])
-  options.push(['QUIT', net ? 'Leave the race and the room.' : 'Give up the race and go back to the title.', () => app.act({ t: 'quit' })])
-  const [index, hover] = useNav(app, options.length, { onPick: (i) => options[i][2](), onBack: () => app.act({ t: 'resume' }) })
+  const options: [string, () => void][] = [['RESUME', () => app.act({ t: 'resume' })]]
+  if (!net) options.push(['RESTART', () => app.act({ t: 'restart' })])
+  options.push(['QUIT', () => app.act({ t: 'quit' })])
+  const [index, hover] = useNav(app, options.length, { onPick: (i) => options[i][1](), onBack: () => app.act({ t: 'resume' }) })
   const d = ui.device
   return (
     <div className="mk-screen dim mk-pause">
@@ -1541,7 +1535,7 @@ export function PauseMenu({ app, ui, net }: { app: CartApp; ui: UiState; net: bo
             <h2>{net ? 'MENU' : 'PAUSED'}</h2>
           </div>
           <div className="mk-menu">
-            {options.map(([label, , pick], i) => (
+            {options.map(([label, pick], i) => (
               <Btn key={label} on={i === index} tone={i === 0 ? 'red' : undefined} onPick={pick} onHover={() => hover(i)}>
                 {label}
               </Btn>
@@ -1587,7 +1581,7 @@ export function PauseMenu({ app, ui, net }: { app: CartApp; ui: UiState; net: bo
           )}
         </div>
       </div>
-      <Prompts app={app} ui={ui} hint={options[index][1]} back="RESUME" />
+      <Prompts app={app} ui={ui} back="RESUME" />
     </div>
   )
 }

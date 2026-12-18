@@ -59,26 +59,26 @@ function Room({ app, ui, art, session }: { app: CartApp; ui: UiState; art: ArtSe
   const host = s.role === 'host'
 
   // The rows on screen, top to bottom: what each is, and what left, right and confirm do to it.
-  type Row = { key: string; label: string; value?: ReactNode; hint: string; change?: (dir: number) => void; pick?: () => void; tone?: 'red' | 'ghost' }
+  type Row = { key: string; label: string; value?: ReactNode; hint?: string; change?: (dir: number) => void; pick?: () => void; tone?: 'red' | 'ghost' }
   const rows: Row[] = []
   if (!inRoom) {
-    rows.push({ key: 'host', label: 'OPEN A ROOM', hint: 'You get a four-letter code to tell the others.', pick: () => void session.host(), tone: 'red' })
-    for (const r of s.rooms.filter((x) => !x.racing && x.players < MAX_PLAYERS)) rows.push({ key: `room${r.code}`, label: `JOIN ${r.host}`, value: `${r.code}  ${r.players}/${MAX_PLAYERS}`, hint: 'A room open right now.', pick: () => void session.join(r.code) })
+    rows.push({ key: 'host', label: 'OPEN A ROOM', pick: () => void session.host(), tone: 'red' })
+    for (const r of s.rooms.filter((x) => !x.racing && x.players < MAX_PLAYERS)) rows.push({ key: `room${r.code}`, label: `JOIN ${r.host}`, value: `${r.code}  ${r.players}/${MAX_PLAYERS}`, pick: () => void session.join(r.code) })
     // With no code typed yet, JOIN puts the cursor in the box instead of asking for a room with no name.
     rows.push({ key: 'join', label: 'JOIN BY CODE', hint: 'Type the four letters the host can see, then JOIN.', pick: () => (code.length === 4 ? void session.join(code) : setAskCode((n) => n + 1)) })
   } else {
-    rows.push({ key: 'char', label: 'YOUR RACER', value: you ? SHORT_NAME[you.char] : '', hint: you ? ROSTER[you.char].blurb : '', change: (d) => you && session.setChar(cycle(CHAR_IDS, you.char, d)) })
+    rows.push({ key: 'char', label: 'YOUR RACER', value: you ? SHORT_NAME[you.char] : '', change: (d) => you && session.setChar(cycle(CHAR_IDS, you.char, d)) })
     if (host) {
-      rows.push({ key: 'mode', label: 'GAME', value: s.settings.mode === 'race' ? 'RACE' : 'BATTLE', hint: 'A three-lap race, or a balloon battle.', change: () => session.setSettings({ mode: s.settings.mode === 'race' ? 'battle' : 'race' }) })
+      rows.push({ key: 'mode', label: 'GAME', value: s.settings.mode === 'race' ? 'RACE' : 'BATTLE', change: () => session.setSettings({ mode: s.settings.mode === 'race' ? 'battle' : 'race' }) })
       if (s.settings.mode === 'race') rows.push({ key: 'track', label: 'TRACK', value: `${TRACKS[s.settings.track]?.site} ${TRACKS[s.settings.track]?.city.toUpperCase()}`, hint: TRACKS[s.settings.track]?.title ?? '', change: (d) => session.setSettings({ track: cycle(tracks, s.settings.track, d) }) })
-      else rows.push({ key: 'arena', label: 'ARENA', value: ARENAS[s.settings.arena]?.title, hint: ARENAS[s.settings.arena]?.blurb ?? '', change: (d) => session.setSettings({ arena: cycle(arenas, s.settings.arena, d) }) })
-      rows.push({ key: 'class', label: 'WASH', value: CLASS_NAMES[s.settings.speedClass], hint: 'The bigger the wash, the faster the race.', change: (d) => session.setSettings({ speedClass: cycle([0, 1, 2] as SpeedClass[], s.settings.speedClass, d) }) })
-      rows.push({ key: 'go', label: s.status === 'racing' ? 'RACE IN PROGRESS' : 'START', hint: 'Everyone in the room sets off together. CPU racers fill the empty karts.', pick: () => session.start(), tone: 'red' })
+      else rows.push({ key: 'arena', label: 'ARENA', value: ARENAS[s.settings.arena]?.title, change: (d) => session.setSettings({ arena: cycle(arenas, s.settings.arena, d) }) })
+      rows.push({ key: 'class', label: 'WASH', value: CLASS_NAMES[s.settings.speedClass], change: (d) => session.setSettings({ speedClass: cycle([0, 1, 2] as SpeedClass[], s.settings.speedClass, d) }) })
+      rows.push({ key: 'go', label: s.status === 'racing' ? 'RACE IN PROGRESS' : 'START', pick: () => session.start(), tone: 'red' })
     }
     rows.push({
       key: 'leave',
       label: 'LEAVE THE ROOM',
-      hint: host ? 'Closes the room for everyone in it.' : 'Back to the menu. The others carry on.',
+      hint: host ? 'Closes the room for everyone in it.' : undefined,
       pick: () => {
         session.leave()
         app.act({ t: 'back' })
@@ -130,7 +130,7 @@ function Room({ app, ui, art, session }: { app: CartApp; ui: UiState; art: ArtSe
       : s.status === 'racing'
         ? 'A race is on. You are in for the next one.'
         : 'Waiting for the host to start.'
-    : 'Race up to three coworkers. One opens a room, the others join it.'
+    : null
   const playing = s.settings.mode === 'race' ? TRACKS[s.settings.track] : null
 
   return (
@@ -182,9 +182,11 @@ function Room({ app, ui, art, session }: { app: CartApp; ui: UiState; art: ArtSe
               </div>
             </div>
           )}
-          <div className="mk-sub" style={{ maxWidth: '27em' }}>
-            {sub}
-          </div>
+          {sub && (
+            <div className="mk-sub" style={{ maxWidth: '27em' }}>
+              {sub}
+            </div>
+          )}
           <div className="mk-opts">
             {rows.map((r, i) =>
               r.key === 'join' ? (
