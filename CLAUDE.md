@@ -223,6 +223,12 @@ src/
                             keyboard, Mighty Wash only (nav flag mighty_wash, RequireMightyWash), with a company leaderboard
                             (table maxx_scores, migration 0260; 0261 is written but NOT yet applied), a top 5 card on the Dashboard). Read docs/super-mighty-maxx/NOTES.md first; its tools and tests are in
                             scripts/maxx (node scripts/maxx/test.mjs, node scripts/maxx/check.mjs --serve <port>)
+                            it/cart: Mighty Kart (/app/mighty-kart), a kart racer in three.js with the Mighty Friends characters on
+                            eight Mighty Wash sites: Grand Prix and Battle against CPU racers, and PLAY TOGETHER for up to four on one
+                            Wi-Fi (WebRTC player to player, Supabase Realtime only to link up). Mighty Wash only, like Maxx. Company
+                            leaderboard in cart_scores (migration 0300, written but NOT yet applied; without it the game has no board).
+                            Read docs/mighty-kart/NOTES.md first; tests and tools in scripts/cart (node scripts/cart/test.mjs,
+                            track.mjs, battle.mjs, net-check.mjs)
                             it/subscriptions: IT > Subscriptions (/app/subscriptions, super admin until granted): every service IT pays
                             for on a schedule, with categories, sites, files, activity log and per-subscription timed alert emails
                             (subs-alerts, cron every 15 min; date rules in its schedule.ts, copied to the page), Add from a receipt

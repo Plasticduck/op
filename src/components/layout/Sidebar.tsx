@@ -84,6 +84,7 @@ import {
   Gamepad2,
   AudioLines,
   LayoutDashboard,
+  Flag,
 } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { useAuth } from '@/lib/auth'
@@ -559,6 +560,14 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/app/mighty-friends',
         label: 'Mighty Friends',
         icon: Clapperboard,
+        roles: ['owner', 'manager', 'technician'],
+        flag: 'mighty_wash',
+      },
+      {
+        // The kart racer with the cartoon's characters on Mighty Wash sites (Kevan 2026-12-17).
+        to: '/app/mighty-kart',
+        label: 'Mighty Kart',
+        icon: Flag,
         roles: ['owner', 'manager', 'technician'],
         flag: 'mighty_wash',
       },

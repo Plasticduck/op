@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, Clapperboard, Clock, Film, Gamepad2, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react'
+import { CheckCircle2, Clapperboard, Clock, Film, Flag, Gamepad2, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { shortDate } from '@/lib/format'
 import { pageForPath, usePageVisible } from '@/components/layout/Sidebar'
@@ -57,6 +57,8 @@ export default function MightyFriendsPage() {
   const visible = usePageVisible()
   const gamePage = pageForPath('/app/super-mighty-maxx')
   const canPlayGame = !!gamePage && visible(gamePage)
+  const cartPage = pageForPath('/app/mighty-kart')
+  const canPlayCart = !!cartPage && visible(cartPage)
 
   useEffect(() => {
     let live = true
@@ -407,6 +409,22 @@ export default function MightyFriendsPage() {
           </div>
           <Link to="/app/super-mighty-maxx" className="inline-flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-white transition hover:bg-accent-hover">
             <Gamepad2 className="size-4" /> Play the game
+          </Link>
+        </section>
+      )}
+      {canPlayCart && (
+        <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-border bg-gradient-to-r from-danger-soft to-card p-6 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-red-600 text-white shadow">
+              <Flag className="size-6" />
+            </span>
+            <div>
+              <p className="font-bold text-ink">Race the whole gang</p>
+              <p className="text-sm text-ink-muted">Mighty Kart: Maxx, Tilly, Bubbles, Dusty, Sunny and Muddy, racing at eight Mighty Wash sites.</p>
+            </div>
+          </div>
+          <Link to="/app/mighty-kart" className="inline-flex h-10 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-500">
+            <Flag className="size-4" /> Start your engines
           </Link>
         </section>
       )}

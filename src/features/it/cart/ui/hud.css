@@ -1,0 +1,2569 @@
+/* Mighty Kart: the race overlay (ui/Hud.tsx) and the touch buttons (ui/Touch.tsx).
+
+   The HUD sets its own font-size from the stage it lies over (Hud.tsx): 34em tall on anything
+   roomy, and a tighter 22em layout, data-size="s", on a stage too small for that (an upright
+   phone's). A phone held sideways (data-touch="1" in a landscape window) always has the 34em
+   one, moved about to clear the buttons that lie over the picture. Everything is in em from that. Its classes are mh-*, the touch buttons' mt-*:
+   cart.css owns mc-*. The look (navy outlines, a hard navy shadow under things, gold for what
+   matters) is cart.css's, its colours named again here. The two typefaces are cart.css's own
+   --mc-display and --mc-text and nothing else: no font is named in this file. */
+
+.mc-hud,
+.mc-touch {
+  --h-ink: #0b1638;
+  --h-red: #e8262d;
+  --h-red-d: #9c0f18;
+  --h-blue: #1f7ae0;
+  --h-sky: #35c0ff;
+  --h-gold: #ffd21f;
+  --h-gold-d: #e08a00;
+  --h-green: #35dc6c;
+  --h-checker: repeating-conic-gradient(#fff 0 25%, #10131a 0 50%);
+  /* The touch buttons' own em: thumbs are the same size on every phone. */
+  --h-thumb: clamp(13px, 3.7vmin, 22px);
+}
+
+/* ------------------------------------------------------------------ the HUD */
+.mc-hud {
+  --mx: max(1.1em, env(safe-area-inset-left, 0px));
+  --mxr: max(1.1em, env(safe-area-inset-right, 0px));
+  --my: 1em;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--mc-display);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+.mc-hud[data-size='s'] {
+  --mx: 0.8em;
+  --mxr: 0.8em;
+  --my: 0.7em;
+}
+/* Small print gets a size up where the whole picture is small. */
+.mc-hud[data-size='s'] .mh-lapbox {
+  font-size: 1.14em;
+}
+.mc-hud[data-size='s'] .mh-item .name {
+  font-size: 1.2em;
+}
+.mc-hud[data-size='s'] .mh-item .note,
+.mc-hud[data-size='s'] .mh-item .use[data-dev='touch'] {
+  font-size: 1em;
+}
+.mc-hud[data-size='s'] .mh-speed span,
+.mc-hud[data-size='s'] .mh-drift .w {
+  font-size: 1.15em;
+}
+.mc-hud i {
+  display: block;
+  font-style: normal;
+}
+.mc-hud b {
+  font-weight: 400;
+}
+/* Words anyone must read over a moving picture: a navy line all round, and a drop under. */
+.mc-hud .o,
+.mc-touch .o {
+  text-shadow:
+    0.07em 0 0 var(--h-ink),
+    -0.07em 0 0 var(--h-ink),
+    0 0.07em 0 var(--h-ink),
+    0 -0.07em 0 var(--h-ink),
+    0.05em 0.05em 0 var(--h-ink),
+    -0.05em 0.05em 0 var(--h-ink),
+    0.05em -0.05em 0 var(--h-ink),
+    -0.05em -0.05em 0 var(--h-ink),
+    0 0.16em 0 var(--h-ink);
+}
+
+/* The gauges come in from their edges when the grid forms up, and the driver's go when the race is run. */
+.mc-hud .g {
+  transition:
+    opacity 0.3s,
+    translate 0.5s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+.mc-hud[data-phase='intro'] .g {
+  opacity: 0;
+}
+.mc-hud[data-phase='intro'] .g-l {
+  translate: -5em 0;
+}
+.mc-hud[data-phase='intro'] .g-r {
+  translate: 5em 0;
+}
+.mc-hud[data-phase='intro'] .g-t,
+.mc-hud[data-phase='count'] .mh-lapbox {
+  translate: 0 -7em;
+  opacity: 0;
+}
+.mc-hud[data-phase='intro'] .g-b {
+  translate: 0 6em;
+}
+.mc-hud[data-phase='race'] .mh-lapbox {
+  transition-delay: 0.55s;
+}
+.mc-hud[data-phase='done'] .mh-item,
+.mc-hud[data-phase='done'] .mh-chips,
+.mc-hud[data-phase='done'] .mh-speed,
+.mc-hud[data-phase='done'] .mh-drift {
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------------ the item window */
+.mh-item {
+  --box: 7.4em;
+  --rimw: 0.5em;
+  position: absolute;
+  left: var(--mx);
+  top: var(--my);
+  width: var(--box);
+}
+.mc-hud[data-size='s'] .mh-item {
+  --box: 6em;
+  --rimw: 0.4em;
+}
+.mh-item .box {
+  position: relative;
+  width: var(--box);
+  height: var(--box);
+  rotate: -4deg;
+}
+.mh-item .rim {
+  position: absolute;
+  inset: 0;
+  padding: var(--rimw);
+  border-radius: 1.5em;
+  background: linear-gradient(160deg, #fff 18%, #d6e6ff 58%, #9fc0f5);
+  box-shadow:
+    0 0 0 0.17em var(--h-ink),
+    0 0.36em 0 0.17em var(--h-ink),
+    0 0.9em 1em rgba(0, 0, 0, 0.3);
+}
+.mh-item .glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 1.05em;
+  background: radial-gradient(circle at 30% 24%, #6ac6ff 0, #2a72e4 46%, #0f2f8c 100%);
+  box-shadow:
+    inset 0 0 0 0.15em var(--h-ink),
+    inset 0 0.5em 0.8em rgba(4, 10, 50, 0.5);
+}
+.mh-item .reel,
+.mh-item .held {
+  position: absolute;
+  display: none;
+}
+.mh-item .reel {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.mh-item .held,
+.mh-item .ghost {
+  left: 7%;
+  top: 7%;
+  width: 86%;
+  height: 86%;
+}
+.mh-item .gleam {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: 6%;
+  height: 36%;
+  border-radius: 0.8em 0.8em 50% 50% / 0.8em 0.8em 28% 28%;
+  background: linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.03));
+}
+.mh-item .flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+.mh-item .rays {
+  position: absolute;
+  inset: -45%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 233, 120, 0.95) 0 9deg, transparent 9deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, #000 30%, transparent 68%);
+  mask: radial-gradient(circle, #000 30%, transparent 68%);
+  opacity: 0;
+}
+/* The reel's pointers, either side of where it stops. */
+.mh-item .pt {
+  position: absolute;
+  top: 50%;
+  margin-top: -0.5em;
+  border: 0.5em solid transparent;
+  filter: drop-shadow(0 0.12em 0 var(--h-ink));
+  display: none;
+}
+.mh-item .pt.l {
+  left: -0.3em;
+  border-left: 0.7em solid var(--h-red);
+}
+.mh-item .pt.r {
+  right: -0.3em;
+  border-right: 0.7em solid var(--h-red);
+}
+.mh-item .ghost {
+  position: absolute;
+  opacity: 0;
+}
+.mh-item .ghost.go {
+  animation: mh-use 0.55s ease-out both;
+}
+.mh-item .count {
+  position: absolute;
+  right: -0.42em;
+  top: -0.5em;
+  min-width: 1.7em;
+  height: 1.7em;
+  padding: 0.08em 0.3em 0;
+  box-sizing: border-box;
+  border-radius: 1em;
+  display: grid;
+  place-items: center;
+  font-size: 1.3em;
+  background: linear-gradient(180deg, #ff6a5a, var(--h-red) 55%, #b9141f);
+  box-shadow:
+    0 0 0 0.13em #fff,
+    0 0 0 0.26em var(--h-ink),
+    0 0.3em 0 0.2em var(--h-ink);
+  rotate: 4deg;
+}
+.mh-item .count::before {
+  content: 'x';
+  font-size: 0.62em;
+  margin-right: 0.08em;
+  opacity: 0.9;
+}
+.mh-item .count {
+  grid-auto-flow: column;
+}
+.mh-item .count.bump {
+  animation: mh-bump 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+/* What uses it: a key, a controller's button, or the touch button's name. */
+.mh-item .use {
+  position: absolute;
+  right: -1em;
+  bottom: 0.5em;
+  display: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 2em;
+  height: 2em;
+  padding: 0.1em 0.45em 0;
+  font-size: 1.1em;
+  rotate: 4deg;
+  border-radius: 0.42em;
+  color: var(--h-ink);
+  background: linear-gradient(180deg, #fff, #cfdcf2);
+  box-shadow:
+    0 0.18em 0 #6f84b5,
+    0 0 0 0.13em var(--h-ink),
+    0 0.3em 0 0.13em var(--h-ink);
+}
+.mh-item .use[data-dev='gamepad'] {
+  border-radius: 50%;
+  color: #fff;
+  background: radial-gradient(circle at 35% 30%, #58b0ff, var(--h-blue) 60%, #0f3f9c);
+  box-shadow:
+    inset 0 -0.16em 0 rgba(0, 0, 0, 0.25),
+    0 0 0 0.12em #fff,
+    0 0 0 0.25em var(--h-ink);
+}
+.mh-item .use[data-dev='touch'] {
+  font-size: 0.82em;
+  height: 1.8em;
+  padding: 0.1em 0.7em 0;
+  border-radius: 1em;
+  background: linear-gradient(180deg, #fff6b8, var(--h-gold) 55%, #f0a800);
+  box-shadow:
+    0 0 0 0.14em var(--h-ink),
+    0 0.26em 0 0.14em var(--h-ink);
+}
+.mh-item .tag {
+  margin-top: 0.85em;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  white-space: nowrap;
+  rotate: -4deg;
+  transform-origin: 0 0;
+}
+.mh-item .name,
+.mh-item .note {
+  display: inline-block;
+  border-radius: 0.42em;
+  box-shadow:
+    0 0 0 0.11em #fff,
+    0 0 0 0.22em var(--h-ink),
+    0 0.3em 0 0.16em var(--h-ink);
+}
+.mh-item .name {
+  font-size: 1.08em;
+  padding: 0.34em 0.7em 0.26em;
+  color: var(--h-gold);
+  background: linear-gradient(180deg, #1c3f9c, var(--h-ink));
+}
+.mh-item .note {
+  font-size: 0.86em;
+  padding: 0.34em 0.6em 0.26em;
+  color: var(--h-ink);
+  background: linear-gradient(180deg, #a6ffc6, var(--h-green));
+  animation: mh-pulse 0.7s ease-in-out infinite;
+}
+.mh-item .name:empty,
+.mh-item .note:empty {
+  display: none;
+}
+/* On the small picture a message in the middle needs the row the name lies in: the name steps
+   aside while it is up. */
+.mc-hud[data-size='s'] .mh-item .tag {
+  transition: opacity 0.15s;
+}
+.mc-hud[data-size='s']:has(.mh-toast, .mh-final) .mh-item .tag,
+.mc-hud[data-size='s'][data-wrong='1'] .mh-item .tag {
+  opacity: 0;
+}
+
+/* Empty: clear glass you can see the road through, and nothing else. */
+.mh-item[data-state='empty'] .rim {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.9), rgba(190, 214, 250, 0.78));
+}
+.mh-item[data-state='empty'] .glass {
+  background: radial-gradient(circle at 30% 24%, rgba(106, 198, 255, 0.42), rgba(15, 47, 140, 0.5));
+}
+.mh-item[data-state='empty'] .glass::before {
+  content: '';
+  position: absolute;
+  inset: 24%;
+  border-radius: 50%;
+  border: 0.16em dashed rgba(255, 255, 255, 0.34);
+}
+
+/* Rolling: the frame runs gold, the pointers are out. */
+.mh-item[data-state='spin'] .reel,
+.mh-item[data-state='spin'] .pt {
+  display: block;
+}
+.mh-item[data-state='spin'] .rim {
+  background: linear-gradient(160deg, #fffbe0 15%, var(--h-gold) 50%, #f09a00);
+  animation: mh-rim 0.24s steps(2) infinite;
+}
+.mh-item[data-state='spin'] .box {
+  animation: mh-rattle 0.16s linear infinite;
+}
+
+/* Held: there, big, with what uses it. */
+.mh-item[data-state='held'] .held {
+  display: block;
+}
+.mh-item[data-state='held'] .use {
+  display: grid;
+}
+.mh-item[data-state='held'][data-active='1'] .use {
+  display: none;
+}
+.mh-item.land .held {
+  animation:
+    mh-land 0.62s cubic-bezier(0.2, 1.5, 0.4, 1) both,
+    mh-hold 2.4s ease-in-out 0.62s infinite;
+}
+.mh-item.land .flash {
+  animation: mh-flash 0.5s ease-out both;
+}
+.mh-item.land .rays {
+  animation: mh-rays 0.8s ease-out both;
+}
+.mh-item.land .rim {
+  animation: mh-rimland 0.7s ease-out both;
+}
+.mh-item.land .name {
+  animation: mh-name 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 0.08s both;
+}
+.mh-item.land .use {
+  animation: mh-name 0.4s cubic-bezier(0.2, 1.5, 0.4, 1) 0.3s both;
+}
+/* In use: a slick held out behind, suds circling. */
+.mh-item[data-active='1'] .rim,
+.mh-item[data-active='2'] .rim {
+  background: linear-gradient(160deg, #eafff1 15%, #7dffab 50%, #18b653);
+  animation: mh-rim 0.5s steps(2) infinite;
+}
+.mh-item[data-active='1'] .held {
+  animation: mh-wag 0.5s ease-in-out infinite;
+}
+
+/* What is on you: a shield up, hot wax running, mud. A ring runs down round each. */
+/* All three at once must still end above the item's name, which lies under them. */
+.mh-chips {
+  --chip: 2.2em;
+  position: absolute;
+  left: calc(var(--mx) + 8.7em);
+  top: calc(var(--my) - 0.2em);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3em;
+}
+.mh-chips .chip {
+  --c: var(--h-sky);
+  display: none;
+  align-items: center;
+  gap: 0.45em;
+  height: var(--chip);
+  padding-right: 0.85em;
+  border-radius: 1.3em;
+  background: rgba(11, 22, 56, 0.82);
+  box-shadow:
+    0 0 0 0.1em #fff,
+    0 0 0 0.2em var(--h-ink);
+  animation: mh-name 0.4s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.mh-chips .chip[data-on='1'] {
+  display: flex;
+}
+.mh-chips .chip[data-k='wax'] {
+  --c: var(--h-gold);
+}
+.mh-chips .chip[data-k='mud'] {
+  --c: #c98a4e;
+}
+.mh-chips .ic {
+  width: var(--chip);
+  height: var(--chip);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(var(--c) var(--p, 1turn), rgba(255, 255, 255, 0.16) 0);
+}
+.mh-chips .ic img {
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 24%, #2a72e4, #0f2f8c);
+}
+.mh-chips .chip span.t {
+  font-size: 0.82em;
+  padding-top: 0.08em;
+  color: var(--c);
+}
+/* The small layout: rings only, in a column between the window and the lap plate. */
+.mc-hud[data-size='s'] .mh-chips {
+  --chip: 1.8em;
+  left: calc(var(--mx) + 7.3em);
+  top: calc(var(--my) - 0.1em);
+  gap: 0.2em;
+}
+.mc-hud[data-size='s'] .mh-chips .chip {
+  padding-right: 0;
+}
+.mc-hud[data-size='s'] .mh-chips .chip span.t {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the running order */
+.mh-order {
+  --row: 2.3em;
+  position: absolute;
+  left: var(--mx);
+  top: calc(var(--my) + 11.1em);
+  width: 6em;
+  height: calc(var(--row) * var(--n));
+}
+.mh-order .pos {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: calc(var(--row) * var(--i));
+  width: 1.5em;
+  height: var(--row);
+  display: grid;
+  place-items: center;
+}
+.mh-order .pos b {
+  font-size: 1.3em;
+}
+.mh-order .pos[data-p='1'] {
+  color: var(--h-gold);
+}
+.mh-order .pos[data-p='2'] {
+  color: #dfe7f2;
+}
+.mh-order .pos[data-p='3'] {
+  color: #f2a763;
+}
+.mh-order .row {
+  position: absolute;
+  left: 1.8em;
+  top: 0;
+  height: var(--row);
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  transition: transform 0.45s cubic-bezier(0.34, 1.5, 0.5, 1);
+  will-change: transform;
+}
+.mh-order .row[data-you='1'] {
+  z-index: 1;
+}
+.mh-order .row[data-you='1']::before {
+  content: '';
+  position: absolute;
+  left: -2.05em;
+  right: -0.35em;
+  top: 0.06em;
+  bottom: 0.06em;
+  border-radius: 0.5em 1.3em 1.3em 0.5em;
+  background: linear-gradient(90deg, rgba(232, 38, 45, 0.92), rgba(232, 38, 45, 0.55));
+  box-shadow:
+    0 0 0 0.1em #fff,
+    0 0 0 0.2em var(--h-ink);
+}
+.mh-order .face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 0.14em 0 var(--h-ink));
+}
+.mh-order .face.no,
+.mh-order .row[data-out='1'] .face.ok {
+  display: none;
+}
+.mh-order .row[data-out='1'] .face.no {
+  display: grid;
+  opacity: 0.75;
+}
+.mh-order .fin {
+  display: none;
+  position: absolute;
+  left: 1.25em;
+  bottom: 0.1em;
+  width: 1em;
+  height: 0.8em;
+  border-radius: 0.12em;
+  background: var(--h-checker) 0 0 / 0.4em 0.4em;
+  box-shadow: 0 0 0 0.1em var(--h-ink);
+}
+.mh-order .row[data-fin='1'] .fin {
+  display: block;
+}
+/* A battle: each racer's balloons. */
+.mh-order .bl {
+  display: none;
+  gap: 0.14em;
+}
+.mc-hud[data-battle='1'] .mh-order .bl {
+  display: flex;
+}
+.mh-order .bl i {
+  width: 0.82em;
+  height: 1em;
+  border-radius: 50% 50% 50% 50% / 58% 58% 42% 42%;
+  background: radial-gradient(circle at 35% 30%, #ff9a8c, var(--h-red) 60%);
+  box-shadow: 0 0 0 0.1em var(--h-ink);
+  transition:
+    opacity 0.2s,
+    scale 0.2s;
+}
+.mh-order .bl i:nth-child(2) {
+  background: radial-gradient(circle at 35% 30%, #9ad8ff, var(--h-blue) 60%);
+}
+.mh-order .bl i:nth-child(3) {
+  background: radial-gradient(circle at 35% 30%, #fff6b8, var(--h-gold) 60%);
+}
+/* Yours lie on your row's red: a white line keeps them apart from it. */
+.mh-order .row[data-you='1'] .bl i {
+  position: relative;
+  box-shadow:
+    0 0 0 0.1em #fff,
+    0 0 0 0.2em var(--h-ink);
+}
+.mh-order .row[data-b='0'] .bl i,
+.mh-order .row[data-b='1'] .bl i:nth-child(n + 2),
+.mh-order .row[data-b='2'] .bl i:nth-child(n + 3) {
+  opacity: 0.16;
+  scale: 0.7;
+}
+.mh-order .row[data-you='1'][data-b='0'] .bl i,
+.mh-order .row[data-you='1'][data-b='1'] .bl i:nth-child(n + 2),
+.mh-order .row[data-you='1'][data-b='2'] .bl i:nth-child(n + 3) {
+  opacity: 0.4;
+}
+/* The small layout has the order down the right, under the map. */
+.mc-hud[data-size='s'] .mh-order {
+  --row: 2em;
+  left: auto;
+  right: var(--mxr);
+  top: calc(var(--my) + 8.2em);
+  width: 4em;
+}
+.mc-hud[data-size='s'] .mh-order .pos {
+  left: auto;
+  right: 2.3em;
+}
+.mc-hud[data-size='s'] .mh-order .pos b {
+  font-size: 1.15em;
+}
+.mc-hud[data-size='s'] .mh-order .row {
+  left: auto;
+  right: 0;
+  flex-direction: row-reverse;
+}
+.mc-hud[data-size='s'] .mh-order .row[data-you='1']::before {
+  left: -1.9em;
+  right: -0.3em;
+}
+.mc-hud[data-size='s'] .mh-order .fin {
+  left: auto;
+  right: 1.1em;
+}
+/* The balloons go outside the place numbers there. */
+.mc-hud[data-size='s'] .mh-order .bl {
+  margin-right: 1.25em;
+}
+.mc-hud[data-size='s'][data-battle='1'] .mh-order .row[data-you='1']::before {
+  left: -0.3em;
+}
+
+/* ------------------------------------------------------------------ laps and the clock */
+.mh-lapbox {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--my);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.42em;
+}
+.mh-lapbox .lap {
+  display: flex;
+  align-items: baseline;
+  gap: 0.32em;
+  padding: 0.32em 1em 0.2em 0.75em;
+  border-radius: 0.6em;
+  background: linear-gradient(180deg, rgba(28, 63, 156, 0.92), rgba(11, 22, 56, 0.92));
+  box-shadow:
+    0 0 0 0.12em #fff,
+    0 0 0 0.26em var(--h-ink),
+    0 0.34em 0 0.2em var(--h-ink);
+  transform: skewX(-9deg);
+}
+.mh-lapbox .flag {
+  align-self: center;
+  width: 1.55em;
+  height: 1.15em;
+  margin: -0.1em 0.2em 0 0;
+  border-radius: 0.14em;
+  background: var(--h-checker) 0 0 / 0.575em 0.575em;
+  box-shadow: 0 0 0 0.1em var(--h-ink);
+}
+.mh-lapbox .lap .w {
+  font-size: 1em;
+  color: var(--h-gold);
+}
+.mh-lapbox .lap b {
+  display: inline-block;
+  font-size: 2.1em;
+  line-height: 0.86;
+  transform-origin: 50% 80%;
+}
+.mh-lapbox .lap b.bump {
+  animation: mh-bump 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.mh-lapbox .lap .of {
+  font-size: 1.25em;
+  color: #cfe0ff;
+}
+.mh-lapbox .clock {
+  display: flex;
+  align-items: baseline;
+  font-size: 1.55em;
+}
+.mh-lapbox .clock .w {
+  display: none;
+  font-size: 0.6em;
+  margin-right: 0.5em;
+  color: var(--h-gold);
+}
+/* Every digit in a box of its own width, so the clock does not shiver as it runs. */
+.mh-lapbox .dg {
+  display: flex;
+}
+.mh-lapbox .dg b {
+  width: 0.66em;
+  text-align: center;
+}
+.mh-lapbox .dg .sep {
+  width: 0.3em;
+  text-align: center;
+}
+/* The last lap: the plate goes red and beats. */
+.mh-lapbox[data-final='1'] .lap {
+  background: linear-gradient(180deg, #ff5a4d, var(--h-red) 55%, #a50f1a);
+  animation: mh-beat 0.62s ease-in-out infinite;
+}
+.mh-lapbox[data-final='1'] .lap .of {
+  color: #ffe1dc;
+}
+/* A lap's time as it ends, against your best. */
+.mh-lapbox .split {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.3em 0.8em 0.22em;
+  border-radius: 0.5em;
+  background: rgba(11, 22, 56, 0.9);
+  box-shadow:
+    0 0 0 0.1em #fff,
+    0 0 0 0.22em var(--h-ink);
+  animation: mh-split 3.8s ease-out both;
+}
+.mh-lapbox .split .l {
+  font-size: 0.82em;
+  color: #cfe0ff;
+}
+.mh-lapbox .split .t {
+  font-size: 1.15em;
+}
+.mh-lapbox .split .d {
+  font-size: 1.15em;
+  color: #ff8d7e;
+}
+.mh-lapbox .split[data-kind='best'] .d {
+  color: var(--h-green);
+}
+.mh-lapbox .split .b {
+  font-size: 0.78em;
+  padding: 0.24em 0.5em 0.16em;
+  border-radius: 0.3em;
+  color: var(--h-ink);
+  background: var(--h-green);
+}
+/* A battle counts down instead. */
+.mc-hud[data-battle='1'] .mh-lapbox .lap,
+.mc-hud[data-battle='1'] .mh-lapbox .d3,
+.mc-hud[data-battle='1'] .mh-lapbox .d4 {
+  display: none;
+}
+.mc-hud[data-battle='1'] .mh-lapbox .clock {
+  font-size: 2em;
+  padding: 0.22em 0.7em 0.12em;
+  border-radius: 0.4em;
+  background: linear-gradient(180deg, rgba(28, 63, 156, 0.92), rgba(11, 22, 56, 0.92));
+  box-shadow:
+    0 0 0 0.08em #fff,
+    0 0 0 0.17em var(--h-ink),
+    0 0.22em 0 0.13em var(--h-ink);
+  text-shadow: none;
+}
+.mc-hud[data-battle='1'] .mh-lapbox .clock .w {
+  display: inline;
+}
+.mc-hud[data-battle='1'] .mh-lapbox[data-low='1'] .clock {
+  background: linear-gradient(180deg, #ff5a4d, var(--h-red) 55%, #a50f1a);
+  animation: mh-beat 0.62s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------ the map */
+.mh-map {
+  position: absolute;
+  right: calc(var(--mxr) - 0.4em);
+  top: calc(var(--my) - 0.5em);
+  width: 11.5em;
+  height: 11.5em;
+}
+.mc-hud[data-size='s'] .mh-map {
+  width: 7.6em;
+  height: 7.6em;
+  right: calc(var(--mxr) - 0.3em);
+  top: calc(var(--my) - 0.3em);
+}
+
+/* ------------------------------------------------------------------ place */
+.mh-rank {
+  position: absolute;
+  left: calc(var(--mx) - 0.5em);
+  bottom: 0.7em;
+  width: 13.5em;
+  height: 6.48em;
+  transform-origin: 20% 90%;
+}
+.mc-hud[data-size='s'] .mh-rank {
+  width: 10em;
+  height: 4.8em;
+  bottom: 0.45em;
+}
+.mh-rank svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.mh-rank text {
+  font-family: var(--mc-display);
+  letter-spacing: 0;
+}
+.mh-rank .n {
+  font-size: 116px;
+}
+.mh-rank .s {
+  font-size: 50px;
+}
+.mh-rank .ink {
+  fill: var(--h-ink);
+  stroke: var(--h-ink);
+  stroke-width: 22;
+  stroke-linejoin: round;
+}
+.mh-rank .wh {
+  fill: #fff;
+  stroke: #fff;
+  stroke-width: 9;
+  stroke-linejoin: round;
+}
+.mh-rank.bump {
+  animation: mh-rank 0.5s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+/* Up a place or down one: it glows green or red for a moment. */
+.mh-rank.bump[data-dir='up'] svg {
+  animation: mh-glow-up 0.8s ease-out both;
+}
+.mh-rank.bump[data-dir='down'] svg {
+  animation: mh-glow-down 0.8s ease-out both;
+}
+.mc-hud[data-battle='1'] .mh-rank {
+  display: none;
+}
+/* A battle: your balloons, and the hits you have landed. */
+.mh-mine {
+  display: none;
+  position: absolute;
+  left: var(--mx);
+  bottom: 0.9em;
+  flex-direction: column;
+  gap: 0.5em;
+}
+.mc-hud[data-battle='1'] .mh-mine {
+  display: flex;
+}
+.mh-mine .bl {
+  display: flex;
+  gap: 0.5em;
+}
+.mh-mine .bl i {
+  position: relative;
+  width: 2.7em;
+  height: 3.3em;
+  border-radius: 50% 50% 50% 50% / 58% 58% 42% 42%;
+  background: radial-gradient(circle at 34% 28%, #ffb0a4 0, var(--h-red) 52%, #a50f1a);
+  box-shadow:
+    0 0 0 0.16em var(--h-ink),
+    0 0.3em 0 0.16em var(--h-ink);
+  transition:
+    opacity 0.25s,
+    scale 0.25s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.mh-mine .bl i::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  top: 14%;
+  width: 22%;
+  height: 26%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  rotate: 30deg;
+}
+.mh-mine .bl i:nth-child(2) {
+  background: radial-gradient(circle at 34% 28%, #a9deff 0, var(--h-blue) 52%, #0f3f9c);
+}
+.mh-mine .bl i:nth-child(3) {
+  background: radial-gradient(circle at 34% 28%, #fff9c4 0, var(--h-gold) 52%, #e08a00);
+}
+.mh-mine[data-b='0'] .bl i,
+.mh-mine[data-b='1'] .bl i:nth-child(n + 2),
+.mh-mine[data-b='2'] .bl i:nth-child(n + 3) {
+  opacity: 0.22;
+  scale: 0.72;
+  background: none;
+  box-shadow: inset 0 0 0 0.16em #fff;
+}
+.mh-mine .hits {
+  font-size: 1.1em;
+  color: var(--h-gold);
+}
+.mh-mine .hits b {
+  display: inline-block;
+  font-size: 1.5em;
+  color: #fff;
+}
+.mh-mine .hits b.bump {
+  animation: mh-bump 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+/* ------------------------------------------------------------------ speed and the drift */
+.mh-speed {
+  position: absolute;
+  right: var(--mxr);
+  bottom: 0.9em;
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
+  transform: skewX(-9deg);
+}
+.mh-speed b {
+  min-width: 1.7em;
+  text-align: right;
+  font-size: 2.7em;
+}
+.mh-speed span {
+  font-size: 1em;
+  color: var(--h-gold);
+}
+.mc-hud[data-size='s'] .mh-speed {
+  right: calc(var(--mxr) + 5.2em);
+  bottom: 0.6em;
+}
+.mc-hud[data-size='s'] .mh-speed b {
+  font-size: 2.2em;
+}
+/* A battle's rows are wider by their balloons. */
+.mc-hud[data-size='s'][data-battle='1'] .mh-speed {
+  right: calc(var(--mxr) + 8.6em);
+}
+.mh-drift {
+  --c: #dfe9ff;
+  position: absolute;
+  left: 50%;
+  bottom: 1.5em;
+  width: 15em;
+  margin-left: -7.5em;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  opacity: 0;
+  scale: 0.9;
+  transition:
+    opacity 0.15s,
+    scale 0.15s;
+}
+.mc-hud[data-size='s'] .mh-drift {
+  bottom: 0.9em;
+  width: 13em;
+  margin-left: -6.5em;
+}
+/* A battle on the small picture: between your balloons and the speed, with no word. */
+.mc-hud[data-size='s'][data-battle='1'] .mh-drift {
+  left: 10.6em;
+  margin-left: 0;
+  width: 11.4em;
+}
+.mc-hud[data-size='s'][data-battle='1'] .mh-drift .w {
+  display: none;
+}
+.mh-drift[data-on='1'] {
+  opacity: 1;
+  scale: 1;
+}
+.mh-drift[data-l='1'] {
+  --c: var(--h-sky);
+}
+.mh-drift[data-l='2'] {
+  --c: var(--h-gold);
+}
+.mh-drift .w {
+  font-size: 0.95em;
+  color: var(--c);
+}
+.mh-drift .bar {
+  position: relative;
+  flex: 1;
+  height: 1.05em;
+  border-radius: 0.6em;
+  overflow: hidden;
+  background: rgba(11, 22, 56, 0.85);
+  box-shadow:
+    0 0 0 0.12em #fff,
+    0 0 0 0.25em var(--h-ink),
+    0 0.28em 0 0.2em var(--h-ink);
+  transform: skewX(-14deg);
+}
+.mh-drift .fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.08s linear;
+  background: linear-gradient(180deg, #fff, var(--c) 55%);
+}
+.mh-drift[data-l='1'] .bar,
+.mh-drift[data-l='2'] .bar {
+  box-shadow:
+    0 0 0 0.12em #fff,
+    0 0 0 0.25em var(--h-ink),
+    0 0.28em 0 0.2em var(--h-ink),
+    0 0 1em 0.3em var(--c);
+}
+.mh-drift[data-l='2'] {
+  animation: mh-rattle 0.12s linear infinite;
+}
+/* Where blue sparks start. */
+.mh-drift .mark {
+  position: absolute;
+  left: 45%;
+  top: 0;
+  bottom: 0;
+  width: 0.14em;
+  background: rgba(255, 255, 255, 0.85);
+}
+.mh-drift .go {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 1.5em;
+  color: var(--c);
+}
+.mh-drift[data-on='2'] {
+  animation: mh-fire 0.6s ease-out both;
+}
+.mh-drift[data-on='2'] .go {
+  display: block;
+}
+.mh-drift[data-on='2'] .bar,
+.mh-drift[data-on='2'] .w {
+  visibility: hidden;
+}
+
+/* ------------------------------------------------------------------ the middle of the screen */
+.mh-center {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * The start lights: a car wash's own signal board, let down on its rods. Small and right at the
+ * top: the gantry over the line has working lamps of its own and its banner should show under
+ * this one. The call (3, 2, 1, GO) keeps its place lower down, clear of both.
+ */
+.mh-lights {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mh-lights .rig {
+  position: relative;
+  padding-top: 0.9em;
+  animation: mh-rig-in 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+.mh-lights[data-go='1'] .rig {
+  animation: mh-rig-out 0.45s ease-in 0.5s both;
+}
+.mh-lights .rod {
+  position: absolute;
+  top: -1em;
+  width: 0.4em;
+  height: 2.2em;
+  border-radius: 0.2em;
+  background: linear-gradient(90deg, #dfe7f5, #8494b8);
+  box-shadow: 0 0 0 0.13em var(--h-ink);
+}
+.mh-lights .rod.l {
+  left: 22%;
+}
+.mh-lights .rod.r {
+  right: 22%;
+}
+.mh-lights .board {
+  position: relative;
+  padding: 0.4em 0.6em 0.5em;
+  border-radius: 0.9em;
+  background: linear-gradient(180deg, #24459f, var(--h-ink) 70%);
+  box-shadow:
+    0 0 0 0.16em #fff,
+    0 0 0 0.34em var(--h-ink),
+    0 0.42em 0 0.3em var(--h-ink),
+    0 1em 1.2em rgba(0, 0, 0, 0.3);
+}
+.mh-lights .lamps {
+  display: flex;
+  gap: 0.5em;
+}
+.mh-lights .lamp {
+  width: 2.4em;
+  height: 2.4em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #46527e, #1a2248 60%, #0b1030);
+  box-shadow:
+    inset 0 0 0 0.16em var(--h-ink),
+    0 0 0 0.14em #7f8fb8;
+}
+.mh-lights .lamp[data-on='1'] {
+  background: radial-gradient(circle at 35% 30%, #fff0ec 0, #ff6a5a 28%, var(--h-red) 62%, #8c0c14);
+  box-shadow:
+    inset 0 0 0 0.16em var(--h-ink),
+    0 0 0 0.14em #fff,
+    0 0 1.6em 0.5em rgba(255, 70, 60, 0.85);
+  animation: mh-lamp 0.3s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+.mh-lights[data-go='1'] .lamp {
+  background: radial-gradient(circle at 35% 30%, #f2fff6 0, #7dffab 28%, #22c75c 62%, #0a6e30);
+  box-shadow:
+    inset 0 0 0 0.16em var(--h-ink),
+    0 0 0 0.14em #fff,
+    0 0 1.8em 0.6em rgba(80, 255, 140, 0.9);
+  animation: mh-lamp 0.3s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+.mh-lights .call {
+  margin-top: 0.47em;
+  font-size: 8.5em;
+  line-height: 1;
+  color: #fff;
+  animation: mh-call 0.95s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.mh-lights[data-go='1'] .call {
+  font-size: 10em;
+  margin-top: 0.36em;
+  color: #7dffab;
+  animation: mh-go 1s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.mc-hud[data-size='s'] .mh-lights .lamp {
+  width: 2em;
+  height: 2em;
+}
+.mc-hud[data-size='s'] .mh-lights .call {
+  font-size: 7em;
+  margin-top: 0.41em;
+}
+.mc-hud[data-size='s'] .mh-lights[data-go='1'] .call {
+  font-size: 8em;
+  margin-top: 0.28em;
+}
+
+/* FINAL LAP: a band right across the picture. */
+.mh-final {
+  position: absolute;
+  left: -6%;
+  right: -6%;
+  top: 23%;
+  rotate: -4deg;
+}
+.mh-final .band {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2em;
+  height: 5.4em;
+  background: linear-gradient(180deg, #fff6b8, var(--h-gold) 45%, #f09a00);
+  box-shadow:
+    0 0 0 0.22em var(--h-ink),
+    0 0.5em 0 0.22em var(--h-ink),
+    0 1.4em 1.4em rgba(0, 0, 0, 0.3);
+  animation: mh-band 2.5s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+.mh-final .band::before,
+.mh-final .band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0.8em;
+  background: var(--h-checker) 0 0 / 0.8em 0.8em;
+}
+.mh-final .band::before {
+  top: 0;
+}
+.mh-final .band::after {
+  bottom: 0;
+}
+.mh-final span {
+  font-size: 3.5em;
+  padding-top: 0.08em;
+  color: #fff;
+  animation: mh-beat 0.5s ease-in-out infinite;
+}
+.mh-final .chk {
+  width: 3.4em;
+  height: 2.5em;
+  border-radius: 0.24em;
+  background: var(--h-checker) 0 0 / 1.25em 1.25em;
+  box-shadow:
+    0 0 0 0.16em var(--h-ink),
+    0 0.26em 0 0.16em var(--h-ink);
+  rotate: -8deg;
+}
+.mh-final .chk:last-child {
+  rotate: 8deg;
+}
+
+/* FINISH, and where you came. */
+/* It lands big, then draws back up out of the way of the kart's lap of honour. */
+.mh-finish {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 24%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5em;
+  transform-origin: 50% 0;
+  animation: mh-settle 0.5s ease-in-out 1.9s both;
+}
+.mh-finish .t {
+  position: relative;
+  display: flex;
+  padding: 0.5em 2.2em 0.36em;
+  rotate: -3deg;
+}
+.mh-finish .t::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0.6em;
+  background: var(--h-checker) 0 0 / 1.9em 1.9em;
+  opacity: 0.94;
+  box-shadow:
+    0 0 0 0.22em var(--h-ink),
+    0 0.5em 0 0.22em var(--h-ink);
+  animation: mh-wipe 0.45s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+.mh-finish .t span {
+  position: relative;
+  font-size: 5.6em;
+  color: var(--h-gold);
+  animation: mh-letter 0.5s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+  animation-delay: calc(0.12s + var(--i) * 0.055s);
+}
+.mh-finish .p {
+  font-size: 2.5em;
+  padding: 0.26em 0.9em 0.18em;
+  border-radius: 0.4em;
+  background: linear-gradient(180deg, #1c3f9c, var(--h-ink));
+  box-shadow:
+    0 0 0 0.08em #fff,
+    0 0 0 0.17em var(--h-ink),
+    0 0.2em 0 0.14em var(--h-ink);
+  text-shadow: none;
+  animation: mh-name 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 0.7s both;
+}
+.mh-finish .p[data-r='1'] {
+  color: var(--h-gold);
+}
+.mh-finish .p[data-r='2'] {
+  color: #e3eaf5;
+}
+.mh-finish .p[data-r='3'] {
+  color: #f2a763;
+}
+.mc-hud[data-size='s'] .mh-finish {
+  top: 31%;
+  gap: 0.35em;
+}
+.mc-hud[data-size='s'] .mh-finish .t {
+  padding: 0.3em 1.6em 0.2em;
+}
+.mc-hud[data-size='s'] .mh-finish .t span {
+  font-size: 4em;
+}
+.mc-hud[data-size='s'] .mh-finish .p {
+  font-size: 1.8em;
+}
+
+/* Who hit you, whom you hit, who is out. */
+.mh-toast {
+  position: absolute;
+  left: 50%;
+  top: 25%;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.45em 1.3em 0.4em 0.6em;
+  border-radius: 2.2em;
+  white-space: nowrap;
+  translate: -50% 0;
+  background: linear-gradient(180deg, #1c3f9c, var(--h-ink));
+  box-shadow:
+    0 0 0 0.14em #fff,
+    0 0 0 0.3em var(--h-ink),
+    0 0.4em 0 0.26em var(--h-ink);
+  animation: mh-toast 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.mh-toast > :first-child:is(span) {
+  padding-left: 0.7em;
+}
+.mh-toast span.o {
+  font-size: 2em;
+  padding-top: 0.06em;
+  color: var(--h-gold);
+}
+.mh-toast img {
+  width: 2.9em;
+  height: 2.9em;
+  margin: -0.3em -0.1em;
+}
+.mh-toast[data-tone='good'] {
+  background: linear-gradient(180deg, #2fd46a, #0c7a3a);
+}
+.mh-toast[data-tone='good'] span.o {
+  color: #fff;
+}
+.mh-toast[data-tone='bad'] {
+  background: linear-gradient(180deg, #ff5a4d, var(--h-red) 55%, #a50f1a);
+}
+.mh-toast[data-tone='bad'] span.o {
+  color: #fff;
+}
+.mh-toast[data-tone='mud'] {
+  background: linear-gradient(180deg, #9a6a3e, #4a2a12);
+}
+.mc-hud[data-size='s'] .mh-toast {
+  top: 30%;
+}
+.mc-hud[data-size='s'] .mh-toast span.o {
+  font-size: 1.6em;
+}
+.mc-hud[data-size='s'] .mh-wrong {
+  top: 38%;
+}
+
+/* The track's name, while the camera shows it off. */
+.mh-card {
+  position: absolute;
+  left: 0;
+  bottom: 13%;
+  max-width: 92%;
+  padding: 0.9em 3.4em 0.8em calc(var(--mx) + 1em);
+  background: linear-gradient(90deg, rgba(11, 22, 56, 0.94) 55%, rgba(11, 22, 56, 0));
+  border-left: 0.8em solid var(--h-red);
+  animation: mh-card 0.6s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+.mh-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 30%;
+  top: -0.5em;
+  height: 0.5em;
+  background: var(--h-checker) 0 0 / 1em 1em;
+  -webkit-mask: linear-gradient(90deg, #000 60%, transparent);
+  mask: linear-gradient(90deg, #000 60%, transparent);
+}
+.mh-card .where {
+  font-size: 1.15em;
+  letter-spacing: 0.12em;
+  color: var(--h-gold);
+}
+.mh-card .title {
+  margin-top: 0.14em;
+  font-size: 3.5em;
+}
+.mh-card .note {
+  margin-top: 0.5em;
+  font-size: 1.05em;
+  letter-spacing: 0.08em;
+  color: #cfe0ff;
+  white-space: pre;
+}
+.mc-hud[data-size='s'] .mh-card .title {
+  font-size: 2.7em;
+}
+
+/* WRONG WAY, with the way round. */
+.mh-wrong {
+  position: absolute;
+  left: 50%;
+  top: 36.5%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.4em 1.4em 0.3em 0.7em;
+  border-radius: 0.7em;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ff5a4d, var(--h-red) 55%, #a50f1a);
+  box-shadow:
+    0 0 0 0.16em #fff,
+    0 0 0 0.34em var(--h-ink),
+    0 0.42em 0 0.3em var(--h-ink);
+  animation: mh-beat 0.5s ease-in-out infinite;
+}
+.mh-wrong svg {
+  width: 3.4em;
+  height: 3.4em;
+  animation: mh-turn 0.9s ease-in-out infinite;
+}
+.mh-wrong span {
+  font-size: 2.5em;
+  padding-top: 0.06em;
+}
+.mc-hud[data-size='s'] .mh-wrong span {
+  font-size: 2em;
+}
+/* A seeker sponge on your tail. */
+.mh-warn {
+  position: absolute;
+  left: 50%;
+  bottom: 17%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.25em 1.1em 0.2em 0.4em;
+  border-radius: 2em;
+  white-space: nowrap;
+  /* Hazard stripes round a dark plate. */
+  border: 0.4em solid transparent;
+  background:
+    linear-gradient(#141b3c, #141b3c) padding-box,
+    repeating-linear-gradient(-45deg, var(--h-gold) 0 0.7em, #10131a 0.7em 1.4em) border-box;
+  box-shadow:
+    0 0 0 0.14em #fff,
+    0 0 0 0.3em var(--h-ink),
+    0 0.36em 0 0.26em var(--h-ink);
+  animation: mh-alarm 0.36s steps(2) infinite;
+}
+.mh-warn img {
+  width: 2.8em;
+  height: 2.8em;
+  margin: -0.3em 0;
+  animation: mh-wag 0.3s ease-in-out infinite;
+}
+.mh-warn span {
+  font-size: 1.5em;
+  padding-top: 0.06em;
+  color: var(--h-gold);
+}
+
+/* A trick at a ramp: the button while it can be called, the word when it is, its boost when it
+   lands. Beside the kart and tilted like a shout, never over the kart or the item window. */
+.mh-trick {
+  --t: 0.84s;
+  position: absolute;
+  left: 57%;
+  top: 51%;
+  display: none;
+  align-items: center;
+  gap: 0.5em;
+  white-space: nowrap;
+  rotate: -7deg;
+  transform-origin: 10% 50%;
+}
+.mh-trick:not([data-k='0']) {
+  display: flex;
+}
+.mh-trick .key {
+  font-size: 1.05em;
+  padding: 0.34em 0.62em 0.22em;
+  border-radius: 0.45em;
+  color: var(--h-ink);
+  background: linear-gradient(180deg, #fff, #cfe0ff);
+  box-shadow:
+    0 0 0 0.14em var(--h-ink),
+    0 0.26em 0 0.14em var(--h-ink);
+}
+.mh-trick .t {
+  position: relative;
+  font-size: 1.7em;
+  padding-top: 0.06em;
+  color: #fff;
+}
+.mh-trick .burst {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7em;
+  height: 7em;
+  margin: -3.5em 0 0 -3.5em;
+  overflow: visible;
+}
+.mh-trick .burst path {
+  fill: var(--h-blue);
+  stroke: var(--h-ink);
+  stroke-width: 3.4;
+  stroke-linejoin: round;
+}
+.mh-trick .burst path + path {
+  fill: var(--h-sky);
+  stroke: none;
+}
+.mh-trick[data-k='3'] .burst path {
+  fill: var(--h-red);
+}
+.mh-trick[data-k='3'] .burst path + path {
+  fill: #ff7a66;
+}
+.mh-trick[data-k='1'] {
+  animation: mh-beat 0.36s ease-in-out infinite;
+}
+.mh-trick[data-k='2'] .key,
+.mh-trick[data-k='3'] .key {
+  display: none;
+}
+.mh-trick[data-k='2'] .burst,
+.mh-trick[data-k='3'] .burst {
+  display: block;
+  animation: mh-burst var(--t) cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.mh-trick[data-k='2'] .t {
+  font-size: 2.5em;
+  color: #9fe8ff;
+}
+.mh-trick[data-k='3'] {
+  --t: 1.25s;
+}
+.mh-trick[data-k='3'] .t {
+  font-size: 2.3em;
+  color: var(--h-gold);
+}
+.mh-trick.go {
+  animation: mh-trick var(--t) cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+/* The small picture has the running order down its right edge: the long shout takes two lines. */
+.mc-hud[data-size='s'] .mh-trick {
+  left: 55%;
+  top: 49%;
+  font-size: 0.86em;
+}
+.mc-hud[data-size='s'] .mh-trick[data-k='3'] .t {
+  width: min-content;
+  white-space: normal;
+  text-align: center;
+  line-height: 0.92;
+  font-size: 2.1em;
+}
+
+/* ------------------------------------------------------------------ on the windshield */
+/* Speed lines on a boost. */
+.mh-speedfx {
+  position: absolute;
+  inset: -30%;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.mh-speedfx[data-on='1'] {
+  opacity: 1;
+}
+.mh-speedfx i {
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 52%, transparent 0deg 4.6deg, rgba(255, 255, 255, 0.8) 5deg 5.5deg, transparent 5.9deg 10.4deg, rgba(170, 228, 255, 0.7) 10.8deg 11.2deg, transparent 11.6deg 15.6deg, rgba(255, 255, 255, 0.55) 15.9deg 16.2deg, transparent 16.5deg 20deg);
+  -webkit-mask: radial-gradient(ellipse at 50% 52%, transparent 0 27%, #000 52%);
+  mask: radial-gradient(ellipse at 50% 52%, transparent 0 27%, #000 52%);
+  animation: mh-streak 0.14s steps(4) infinite;
+  animation-play-state: paused;
+}
+.mh-speedfx[data-on='1'] i {
+  animation-play-state: running;
+}
+/* Hot Wax: gold round the glass, and a sheen that keeps crossing it. */
+.mh-waxfx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.3s;
+  box-shadow:
+    inset 0 0 7em rgba(255, 210, 31, 0.8),
+    inset 0 0 2.4em rgba(255, 110, 190, 0.7);
+}
+.mh-waxfx[data-on='1'] {
+  opacity: 1;
+}
+.mh-waxfx .sheen {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 24%;
+  background: linear-gradient(100deg, transparent, rgba(255, 240, 170, 0.34) 38%, rgba(255, 255, 255, 0.6) 50%, rgba(255, 180, 226, 0.34) 62%, transparent);
+  animation: mh-sheen 1.15s linear infinite;
+  animation-play-state: paused;
+}
+.mh-waxfx .glint {
+  position: absolute;
+  width: 1em;
+  height: 1em;
+  background: #fff;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  animation: mh-glint 0.9s ease-in-out infinite;
+  animation-play-state: paused;
+}
+.mh-waxfx[data-on='1'] i {
+  animation-play-state: running;
+}
+/* Mud: it lands, it runs, it clears. */
+.mh-mud {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.2s linear;
+}
+.mh-mud .sp {
+  position: absolute;
+  width: 1em;
+  height: 1em;
+}
+/* The splats are sized for the roomy picture: on the small one they are cut to match. */
+.mc-hud[data-size='s'] .mh-mud {
+  font-size: 0.64em;
+}
+.mh-mud .sp svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: var(--turn);
+  filter: drop-shadow(0 0.03em 0.03em rgba(0, 0, 0, 0.35));
+}
+.mh-mud .sp svg {
+  overflow: visible;
+}
+/* A run of mud from under each splat: a wet trail, outlined like the splat, swelling into the
+   drop on its end. The trail is drawn over the drop so the two read as one shape. */
+.mh-mud .drip {
+  --len: 0.42em;
+  position: absolute;
+  /* Its own layer, under the splat it runs from. */
+  z-index: 0;
+  top: 58%;
+  left: 38%;
+  width: 0.15em;
+  height: var(--len);
+}
+.mh-mud .drip.b {
+  --len: 0.3em;
+  left: 56%;
+  width: 0.115em;
+}
+.mh-mud .drip::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 21%;
+  right: 21%;
+  top: 0;
+  height: calc(100% + 0.03em);
+  box-sizing: border-box;
+  border: solid #2c1608;
+  border-width: 0 0.026em;
+  background: linear-gradient(90deg, #7a4a28, #6b4022 45%, #55321a);
+  transform-origin: 50% 0;
+  scale: 1 0;
+}
+.mh-mud .drip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -0.08em;
+  width: 100%;
+  aspect-ratio: 1 / 1.3;
+  box-sizing: border-box;
+  border: 0.026em solid #2c1608;
+  border-radius: 50% 50% 50% 50% / 36% 36% 64% 64%;
+  background: radial-gradient(circle at 36% 40%, #96633a 0 14%, #6b4022 40%, #55321a);
+  translate: 0 0;
+}
+.mh-mud.splat .sp svg {
+  animation: mh-splat 0.32s cubic-bezier(0.2, 1.7, 0.4, 1) var(--d) both;
+}
+.mh-mud.splat .drip::before {
+  animation: mh-drip 3.2s ease-out calc(var(--d) + 0.25s) both;
+}
+.mh-mud.splat .drip::after {
+  animation: mh-bead 3.2s ease-out calc(var(--d) + 0.25s) both;
+}
+
+/* ------------------------------------------------------------------ a phone held sideways */
+/* The buttons lie over the picture's bottom corners (Touch.tsx): place, speed and the order keep clear. */
+@media (orientation: landscape) {
+  /* The running order must end above the steering pad, so it starts higher: the item's name and
+     what is on you move up beside the window. Hud.tsx sets the rows' height from what is left. */
+  .mc-hud[data-touch='1'][data-size='m'] .mh-order {
+    --row: 2.05em;
+    top: calc(var(--my) + 8.5em);
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-item .tag {
+    position: absolute;
+    left: calc(var(--box) + 1.5em);
+    top: 3.7em;
+    margin: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-item .name {
+    font-size: 1.2em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-item .note {
+    font-size: 1em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-chips {
+    --chip: 2.4em;
+    top: calc(var(--my) - 0.1em);
+    flex-direction: row;
+    gap: 0.45em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-chips .chip {
+    padding-right: 0;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-chips .chip span.t {
+    display: none;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-lapbox {
+    font-size: 1.15em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-speed span,
+  .mc-hud[data-touch='1'][data-size='m'] .mh-drift .w {
+    font-size: 1.2em;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-finish {
+    top: 28%;
+  }
+  .mc-hud[data-touch='1'] .mh-rank,
+  .mc-hud[data-touch='1'] .mh-mine {
+    left: calc(var(--h-thumb) * 17.2 + env(safe-area-inset-left, 0px));
+  }
+  .mc-hud[data-touch='1'] .mh-speed {
+    right: calc(var(--h-thumb) * 10.6 + env(safe-area-inset-right, 0px));
+  }
+  /* The drift bar has what is left between place and speed, however little: no word, just the bar. */
+  .mc-hud[data-touch='1'] .mh-drift {
+    left: calc(var(--h-thumb) * 17.2 + env(safe-area-inset-left, 0px) + 10.8em);
+    right: calc(var(--h-thumb) * 10.6 + env(safe-area-inset-right, 0px) + 8.8em);
+    width: auto;
+    max-width: 13em;
+    margin: 0 auto;
+  }
+  .mc-hud[data-touch='1'] .mh-drift .w {
+    display: none;
+  }
+  .mc-hud[data-touch='1'][data-size='m'] .mh-order .pos b {
+    font-size: 1.42em;
+  }
+  .mc-hud[data-touch='1'] .mh-warn {
+    bottom: 26%;
+  }
+  /* The track's name card stands on the steering pad, not under it. */
+  .mc-hud[data-touch='1'] .mh-card {
+    bottom: calc(var(--h-thumb) * 7.5 + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ------------------------------------------------------------------ motion */
+@keyframes mh-rim {
+  50% {
+    filter: brightness(1.25) saturate(1.2);
+  }
+}
+@keyframes mh-rattle {
+  25% {
+    translate: 0.03em -0.04em;
+  }
+  75% {
+    translate: -0.03em 0.04em;
+  }
+}
+@keyframes mh-land {
+  0% {
+    scale: 1.9;
+    rotate: -14deg;
+  }
+  45% {
+    scale: 0.86;
+    rotate: 5deg;
+  }
+  70% {
+    scale: 1.08;
+    rotate: -2deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes mh-hold {
+  50% {
+    translate: 0 -0.2em;
+    rotate: 3deg;
+  }
+}
+@keyframes mh-wag {
+  25% {
+    rotate: -9deg;
+  }
+  75% {
+    rotate: 9deg;
+  }
+}
+@keyframes mh-flash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes mh-rays {
+  0% {
+    opacity: 1;
+    scale: 0.4;
+    rotate: 0deg;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.25;
+    rotate: 50deg;
+  }
+}
+@keyframes mh-rimland {
+  0% {
+    scale: 1.14;
+    filter: brightness(1.6);
+  }
+  40% {
+    scale: 0.96;
+  }
+  100% {
+    scale: 1;
+    filter: none;
+  }
+}
+@keyframes mh-name {
+  0% {
+    scale: 0.3;
+    opacity: 0;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes mh-use {
+  0% {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  100% {
+    opacity: 0;
+    scale: 2.3;
+    translate: 2.6em -0.6em;
+    rotate: 24deg;
+  }
+}
+@keyframes mh-bump {
+  0% {
+    scale: 1.9;
+  }
+  100% {
+    scale: 1;
+  }
+}
+@keyframes mh-pulse {
+  50% {
+    filter: brightness(1.25);
+    scale: 1.05;
+  }
+}
+@keyframes mh-beat {
+  50% {
+    scale: 1.07;
+    filter: brightness(1.15);
+  }
+}
+@keyframes mh-split {
+  0% {
+    opacity: 0;
+    translate: 0 -1em;
+    scale: 0.7;
+  }
+  6% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1.12;
+  }
+  10% {
+    scale: 1;
+  }
+  92% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -0.6em;
+  }
+}
+@keyframes mh-rank {
+  0% {
+    scale: 1.55;
+    rotate: -7deg;
+  }
+  55% {
+    scale: 0.94;
+    rotate: 2deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes mh-glow-up {
+  0%,
+  45% {
+    filter: drop-shadow(0 0 0.5em #5dff8a) drop-shadow(0 0 0.2em #5dff8a);
+  }
+  100% {
+    filter: drop-shadow(0 0 0 rgba(93, 255, 138, 0));
+  }
+}
+@keyframes mh-glow-down {
+  0%,
+  45% {
+    filter: drop-shadow(0 0 0.5em #ff5a4d) drop-shadow(0 0 0.2em #ff5a4d);
+  }
+  100% {
+    filter: drop-shadow(0 0 0 rgba(255, 90, 77, 0));
+  }
+}
+@keyframes mh-fire {
+  0% {
+    opacity: 1;
+    scale: 1;
+  }
+  30% {
+    opacity: 1;
+    scale: 1.35;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+@keyframes mh-rig-in {
+  0% {
+    translate: 0 -120%;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes mh-rig-out {
+  0% {
+    translate: 0 0;
+  }
+  100% {
+    translate: 0 -130%;
+  }
+}
+@keyframes mh-lamp {
+  0% {
+    scale: 1.35;
+    filter: brightness(1.8);
+  }
+  100% {
+    scale: 1;
+    filter: none;
+  }
+}
+@keyframes mh-call {
+  0% {
+    scale: 2.6;
+    opacity: 0;
+  }
+  22% {
+    scale: 0.9;
+    opacity: 1;
+  }
+  34% {
+    scale: 1;
+  }
+  80% {
+    scale: 1;
+    opacity: 1;
+  }
+  100% {
+    scale: 0.7;
+    opacity: 0;
+  }
+}
+@keyframes mh-go {
+  0% {
+    scale: 0.2;
+    rotate: -12deg;
+    opacity: 0;
+  }
+  22% {
+    scale: 1.25;
+    rotate: 4deg;
+    opacity: 1;
+  }
+  36% {
+    scale: 1;
+    rotate: -2deg;
+  }
+  75% {
+    scale: 1.04;
+    opacity: 1;
+  }
+  100% {
+    scale: 1.9;
+    opacity: 0;
+  }
+}
+@keyframes mh-band {
+  0% {
+    translate: 110% 0;
+  }
+  14% {
+    translate: -1.5% 0;
+  }
+  20% {
+    translate: 0 0;
+  }
+  82% {
+    translate: 0 0;
+  }
+  100% {
+    translate: -112% 0;
+  }
+}
+@keyframes mh-wipe {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(-1em -1em -1em -1em);
+  }
+}
+@keyframes mh-letter {
+  0% {
+    scale: 2.6;
+    opacity: 0;
+    translate: 0 -0.3em;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes mh-settle {
+  0% {
+    scale: 1;
+  }
+  100% {
+    scale: 0.66;
+  }
+}
+@keyframes mh-trick {
+  0% {
+    opacity: 0;
+    scale: 0.3;
+    rotate: -24deg;
+  }
+  22% {
+    opacity: 1;
+    scale: 1.22;
+    rotate: -3deg;
+  }
+  36% {
+    scale: 1;
+    rotate: -7deg;
+  }
+  78% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -1.2em;
+  }
+}
+@keyframes mh-burst {
+  0% {
+    scale: 0.2;
+    rotate: -40deg;
+  }
+  30% {
+    scale: 1.1;
+  }
+  100% {
+    scale: 0.92;
+    rotate: 24deg;
+  }
+}
+@keyframes mh-toast {
+  0% {
+    scale: 0.4;
+    opacity: 0;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes mh-card {
+  0% {
+    translate: -100% 0;
+    opacity: 0;
+  }
+  100% {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+@keyframes mh-turn {
+  50% {
+    rotate: -22deg;
+    scale: 1.1;
+  }
+}
+@keyframes mh-alarm {
+  50% {
+    filter: brightness(1.35);
+    scale: 1.04;
+  }
+}
+@keyframes mh-streak {
+  0% {
+    rotate: 0deg;
+  }
+  100% {
+    rotate: 20deg;
+  }
+}
+@keyframes mh-sheen {
+  0% {
+    translate: -120% 0;
+  }
+  100% {
+    translate: 520% 0;
+  }
+}
+@keyframes mh-splat {
+  0% {
+    scale: 0.15;
+    opacity: 0;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes mh-drip {
+  0% {
+    scale: 1 0;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+@keyframes mh-bead {
+  0% {
+    translate: 0 0;
+  }
+  100% {
+    translate: 0 var(--len);
+  }
+}
+@keyframes mh-glint {
+  0%,
+  100% {
+    scale: 0.2;
+    opacity: 0;
+    rotate: 0deg;
+  }
+  50% {
+    scale: 1;
+    opacity: 1;
+    rotate: 45deg;
+  }
+}
+
+/* ------------------------------------------------------------------ touch */
+/* The buttons for a phone. Held sideways they lie over the picture's bottom corners; held
+   upright they have the space under it to themselves (CartGame lays that out). Their em is
+   --h-thumb: the same on every phone, whatever size the picture is. */
+.mc-touch {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-size: var(--h-thumb);
+  font-family: var(--mc-display);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  color: #fff;
+  -webkit-tap-highlight-color: transparent;
+}
+.mt-steer {
+  pointer-events: auto;
+  touch-action: none;
+  position: absolute;
+  left: max(0.9em, env(safe-area-inset-left, 0px));
+  bottom: max(0.9em, env(safe-area-inset-bottom, 0px));
+  width: min(46%, 15.6em);
+  height: 5.8em;
+  border-radius: 2.9em;
+  background: rgba(11, 22, 56, 0.42);
+  box-shadow:
+    inset 0 0 0 0.16em rgba(255, 255, 255, 0.7),
+    0 0 0 0.14em rgba(11, 22, 56, 0.7);
+}
+/* An arrow at each end. */
+.mt-steer::before,
+.mt-steer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  margin-top: -0.7em;
+  border: 0.7em solid transparent;
+  opacity: 0.7;
+}
+.mt-steer::before {
+  left: 0.5em;
+  border-right: 0.9em solid #fff;
+}
+.mt-steer::after {
+  right: 0.5em;
+  border-left: 0.9em solid #fff;
+}
+.mt-steer .knob {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 4.5em;
+  height: 4.5em;
+  margin: -2.25em 0 0 -2.25em;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #cfe0ff 55%, #8fb0ea);
+  box-shadow:
+    0 0 0 0.16em var(--h-ink),
+    0 0.26em 0 0.16em var(--h-ink),
+    inset 0 0 0 0.5em rgba(31, 122, 224, 0.28);
+}
+.mt-pads {
+  position: absolute;
+  right: max(0.9em, env(safe-area-inset-right, 0px));
+  bottom: max(0.9em, env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.55em;
+  align-items: end;
+  justify-items: end;
+}
+.mt-pad {
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  width: 4.9em;
+  height: 4.9em;
+  padding: 0.1em 0 0;
+  border: 0;
+  border-radius: 50%;
+  font: inherit;
+  letter-spacing: inherit;
+  color: #fff;
+  background: radial-gradient(circle at 35% 28%, #6ab6ff, var(--h-blue) 58%, #0f3f9c);
+  box-shadow:
+    0 0 0 0.16em #fff,
+    0 0 0 0.3em var(--h-ink),
+    0 0.3em 0 0.3em var(--h-ink);
+  opacity: 0.92;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mt-pad.item {
+  background: radial-gradient(circle at 35% 28%, #ff8a7a, var(--h-red) 58%, #9c0f18);
+}
+.mt-pad.small {
+  width: 3.3em;
+  height: 3.3em;
+  background: rgba(11, 22, 56, 0.6);
+}
+.mt-pad.small .o {
+  font-size: 0.7em;
+}
+.mt-pad[data-down='1'] {
+  filter: brightness(1.35);
+  translate: 0 0.2em;
+  box-shadow:
+    0 0 0 0.16em #fff,
+    0 0 0 0.3em var(--h-ink),
+    0 0.1em 0 0.3em var(--h-ink);
+}
+/* The ITEM button wears what you hold. */
+.mt-pad.item img {
+  display: none;
+  position: absolute;
+  left: 9%;
+  top: 9%;
+  width: 82%;
+  height: 82%;
+  pointer-events: none;
+}
+.mt-pad.item[data-item='1'] img {
+  display: block;
+  animation: mh-name 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.mt-pad.item[data-item='1'] {
+  background: radial-gradient(circle at 30% 24%, #6ac6ff 0, #2a72e4 46%, #0f2f8c 100%);
+  box-shadow:
+    0 0 0 0.16em var(--h-gold),
+    0 0 0 0.3em var(--h-ink),
+    0 0.3em 0 0.3em var(--h-ink);
+  opacity: 1;
+}
+.mt-pad.item[data-item='1'] .o {
+  position: absolute;
+  left: 50%;
+  bottom: -0.5em;
+  translate: -50% 0;
+  font-size: 0.7em;
+  padding: 0.22em 0.6em 0.14em;
+  border-radius: 1em;
+  color: var(--h-ink);
+  text-shadow: none;
+  background: var(--h-gold);
+  box-shadow: 0 0 0 0.16em var(--h-ink);
+}
+.mt-pad.item[data-item='0'] {
+  opacity: 0.6;
+}
+/* At a ramp the DRIFT button calls a trick, and says so for as long as it would. */
+.mt-pad[data-trick='1'] {
+  background: radial-gradient(circle at 35% 28%, #fff6b8, var(--h-gold) 55%, var(--h-gold-d));
+  box-shadow:
+    0 0 0 0.16em #fff,
+    0 0 0 0.3em var(--h-ink),
+    0 0.3em 0 0.3em var(--h-ink),
+    0 0 1.2em 0.5em rgba(255, 210, 31, 0.7);
+  opacity: 1;
+  animation: mh-beat 0.36s ease-in-out infinite;
+}
+.mt-pad.item[data-item='2'] {
+  animation: mh-rim 0.24s steps(2) infinite;
+}
+/* The card that says what you hold: upright only, where there is room under the picture. */
+.mt-dash {
+  display: none;
+}
+.mt-pause {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: max(0.7em, env(safe-area-inset-bottom, 0px));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  height: 2.5em;
+  padding: 0.08em 1em 0 0.85em;
+  border: 0;
+  border-radius: 1.3em;
+  font: inherit;
+  font-size: 0.8em;
+  letter-spacing: inherit;
+  color: #fff;
+  background: rgba(11, 22, 56, 0.62);
+  box-shadow: inset 0 0 0 0.14em rgba(255, 255, 255, 0.6);
+}
+.mt-pause::before {
+  content: '';
+  width: 0.72em;
+  height: 0.9em;
+  margin-top: -0.08em;
+  border-left: 0.26em solid #fff;
+  border-right: 0.26em solid #fff;
+  box-sizing: border-box;
+}
+/* Sideways, PAUSE goes up beside the map: the bottom of the picture is for place and speed. */
+@media (orientation: landscape) {
+  .mt-pause {
+    left: auto;
+    bottom: auto;
+    translate: none;
+    right: calc(10.2em / 0.8 + env(safe-area-inset-right, 0px));
+    top: max(0.9em, env(safe-area-inset-top, 0px));
+  }
+}
+/* Upright: more room, so bigger buttons, lifted off the bottom edge where a thumb cannot rest. */
+@media (orientation: portrait) {
+  .mt-steer {
+    bottom: max(2.4em, env(safe-area-inset-bottom, 0px));
+    height: 6.4em;
+    border-radius: 3.2em;
+  }
+  .mt-steer .knob {
+    width: 5em;
+    height: 5em;
+    margin: -2.5em 0 0 -2.5em;
+  }
+  .mt-pads {
+    bottom: max(2.4em, env(safe-area-inset-bottom, 0px));
+  }
+  .mt-pad {
+    width: 5.4em;
+    height: 5.4em;
+  }
+  .mt-pad.small {
+    width: 3.6em;
+    height: 3.6em;
+  }
+  .mt-pause {
+    bottom: auto;
+    top: 1.5em;
+  }
+  /* The space under the picture is the kart's dashboard, not a black gap: a painted panel with
+     a checkered trim where it meets the picture. */
+  .mc-touch {
+    background:
+      repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.022) 0 1.1em, transparent 1.1em 2.2em),
+      radial-gradient(120% 70% at 50% 0, #1b3486 0, rgba(27, 52, 134, 0) 70%),
+      linear-gradient(180deg, #0f1e52, #070c22 70%);
+  }
+  .mc-touch::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 0.5em;
+    background: var(--h-checker) 0 0 / 1em 1em;
+    box-shadow: 0 0.14em 0 var(--h-ink);
+  }
+  .mt-dash {
+    position: absolute;
+    left: 50%;
+    top: 4.9em;
+    translate: -50% 0;
+    box-sizing: border-box;
+    width: min(100% - 1.8em, 23em);
+    display: flex;
+    align-items: center;
+    gap: 0.8em;
+    padding: 0.6em 0.9em 0.6em 0.6em;
+    border-radius: 1.1em;
+    background: linear-gradient(180deg, rgba(28, 63, 156, 0.9), rgba(11, 22, 56, 0.92));
+    box-shadow:
+      0 0 0 0.12em #fff,
+      0 0 0 0.26em var(--h-ink),
+      0 0.34em 0 0.22em var(--h-ink);
+    transition: opacity 0.2s;
+  }
+  .mt-dash[data-item='3'] {
+    opacity: 0;
+  }
+  .mt-dash .tile {
+    flex: none;
+    position: relative;
+    width: 4.3em;
+    height: 4.3em;
+    border-radius: 0.9em;
+    background: radial-gradient(circle at 30% 24%, #6ac6ff 0, #2a72e4 46%, #0f2f8c 100%);
+    box-shadow:
+      inset 0 0 0 0.13em var(--h-ink),
+      0 0 0 0.16em #d6e6ff,
+      0 0 0 0.28em var(--h-ink);
+  }
+  .mt-dash .tile img {
+    display: none;
+    position: absolute;
+    left: 6%;
+    top: 6%;
+    width: 88%;
+    height: 88%;
+  }
+  .mt-dash[data-item='1'] .tile img {
+    display: block;
+    animation: mh-land 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  }
+  .mt-dash[data-item='0'] .tile {
+    background: radial-gradient(circle at 30% 24%, rgba(106, 198, 255, 0.35), rgba(15, 47, 140, 0.4));
+  }
+  .mt-dash[data-item='0'] .tile::before {
+    content: '';
+    position: absolute;
+    inset: 24%;
+    border-radius: 50%;
+    border: 0.14em dashed rgba(255, 255, 255, 0.34);
+  }
+  .mt-dash[data-item='2'] .tile {
+    background: linear-gradient(160deg, #fffbe0 15%, var(--h-gold) 50%, #f09a00);
+    animation: mh-rim 0.24s steps(2) infinite;
+  }
+  .mt-dash .txt {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3em;
+  }
+  .mt-dash .k {
+    font-size: 0.68em;
+    letter-spacing: 0.12em;
+    color: #9fc0f5;
+  }
+  .mt-dash b {
+    font-size: 1.35em;
+    font-weight: 400;
+    color: var(--h-gold);
+    white-space: nowrap;
+  }
+  .mt-dash[data-item='0'] b {
+    color: #8fa3cf;
+  }
+  .mt-dash .l {
+    font-family: var(--mc-text);
+    font-weight: 600;
+    font-size: 0.74em;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    color: #e4eeff;
+  }
+}
+/* A short upright screen has no room for the card between PAUSE and the thumbs. */
+@media (orientation: portrait) and (max-height: 590px) {
+  .mt-dash {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mh-speedfx i,
+  .mh-waxfx i,
+  .mh-item[data-state='spin'] .box,
+  .mh-item[data-state='spin'] .rim,
+  .mt-pad.item[data-item='2'],
+  .mt-dash[data-item='2'] .tile,
+  .mh-drift[data-l='2'],
+  .mh-warn,
+  .mh-wrong,
+  .mh-trick[data-k='1'],
+  .mt-pad[data-trick='1'] {
+    animation: none;
+  }
+}
