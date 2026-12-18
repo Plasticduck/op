@@ -200,6 +200,26 @@ function loadFonts(step: () => void): Promise<void> {
   ).then(() => undefined)
 }
 
+/** The loading bar's length, shared out among what it waits for: the files, the 3D view, the first track, its first picture. */
+const LOAD = { files: 0.45, view: 0.15, course: 0.25 }
+/** How long the full bar stays up: the kart's run to the wash (cart.css, .mk-load) and a beat there. */
+const LOAD_ARRIVE_MS = 550
+
+/** Resolves once the browser has drawn what changed, so work that holds the page up does not hide it. */
+function painted(): Promise<void> {
+  return new Promise((done) => {
+    // A tab in the background gets no animation frames: the timer stands in for one.
+    const late = setTimeout(done, 150)
+    requestAnimationFrame(() => {
+      // The frame is drawn after this returns: one task later it is on the screen.
+      setTimeout(() => {
+        clearTimeout(late)
+        done()
+      }, 0)
+    })
+  })
+}
+
 /** The screens with a backdrop of their own (ui/Menus.tsx): the title, the results, the standings and the pause menu leave the race in view. */
 const COVERED: ReadonlySet<Screen> = new Set<Screen>(['mode', 'class', 'char', 'cup', 'arena', 'lobby', 'podium', 'entry', 'boards', 'options', 'howto'])
 
@@ -301,33 +321,54 @@ export class CartApp {
 
   static create(canvas: HTMLCanvasElement, opts: AppOpts): CartApp {
     const app = new CartApp(canvas, opts)
-    // What the loading screen counts: the pictures the 3D view waits for, and the two typefaces.
-    // The title waits for the type as well, or its logo and buttons would stand there blank.
-    const parts = View.PARTS + FONTS.length
-    let got = 0
-    const step = () => {
-      got++
-      if (!app.dead && app.ui.screen === 'loading') app.set({ loaded: Math.min(1, got / parts) })
-    }
-    void Promise.all([View.create(canvas, step), loadFonts(step)])
-      .then(([view]) => {
-        if (app.dead) {
-          view.dispose()
-          return
-        }
-        app.view = view
-        app.resize(canvas.clientWidth, canvas.clientHeight)
-        app.set({ screen: 'title' })
-        app.startAttract()
-        app.playSong('title')
-        app.last = performance.now()
-        app.raf = requestAnimationFrame(app.frame)
-      })
-      .catch((err) => {
-        console.error('[cart] could not start', err)
-        app.set({ screen: 'failed', error: 'This browser could not start the game (it needs WebGL).' })
-      })
+    void app.boot().catch((err) => {
+      console.error('[cart] could not start', err)
+      if (!app.dead) app.set({ screen: 'failed', error: 'This browser could not start the game (it needs WebGL).' })
+    })
     return app
+  }
+
+  /**
+   * Everything between the page opening and the title, in the steps the loading bar counts.
+   * The three after the files each hold the page up for a moment, so the bar is given a frame to
+   * move before each one starts: done in one go, as they once were, it stood at 0 and then the
+   * title was there.
+   */
+  private async boot(): Promise<void> {
+    const canvas = this.canvas
+    const reach = (p: number) => {
+      if (!this.dead && this.ui.screen === 'loading' && p > this.ui.loaded) this.set({ loaded: Math.min(1, p) })
+    }
+    // The title waits for the type as well as the pictures, or its logo and buttons would stand there blank.
+    const count = View.FILES + FONTS.length
+    let got = 0
+    const file = () => reach((++got / count) * LOAD.files)
+    const [files] = await Promise.all([View.fetch(file), loadFonts(file)])
+    await painted()
+    if (this.dead) return
+
+    this.view = View.make(canvas, files)
+    this.resize(canvas.clientWidth, canvas.clientHeight)
+    reach(LOAD.files + LOAD.view)
+    await painted()
+    if (this.dead) return
+
+    this.startAttract()
+    reach(LOAD.files + LOAD.view + LOAD.course)
+    await painted()
+    if (this.dead) return
+
+    // The first picture is the slow one (every shader is built for it): drawn here, behind the
+    // loading screen, the title comes up over a race that is already moving.
+    if (this.race) this.draw(1, 0)
+    reach(1)
+    await new Promise((r) => setTimeout(r, LOAD_ARRIVE_MS))
+    if (this.dead) return
+
+    this.set({ screen: 'title' })
+    this.playSong('title')
+    this.last = performance.now()
+    this.raf = requestAnimationFrame(this.frame)
   }
 
   destroy(): void {

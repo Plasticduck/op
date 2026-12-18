@@ -38,6 +38,12 @@ export type CameraMode =
   /** Dev tools: a camera put somewhere and pointed at something. */
   | { kind: 'free'; kart: number; pos: [number, number, number]; look: [number, number, number] }
 
+/** What `View.fetch` brings in: the drivers' atlases and the logo (null if it could not be had). */
+export interface ViewFiles {
+  tex: Record<CharId, Texture>
+  logo: Texture | null
+}
+
 const pose = { x: 0, y: 0, z: 0, yaw: 0 }
 const out = { x: 0, y: 0, z: 0, yaw: 0 }
 const g = newGroundSample()
@@ -183,13 +189,13 @@ export class View {
     this.entities = new EntityViews(this.scene, this.particles, this.models)
   }
 
-  /** `onPart` is called View.PARTS times as the view comes together, for the loading screen. */
-  static readonly PARTS = ART_PARTS + 2
+  /** How many pictures `fetch` waits for: it calls `onFile` once as each one settles, for the loading screen. */
+  static readonly FILES = ART_PARTS + 1
 
-  static async create(canvas: HTMLCanvasElement, onPart?: () => void): Promise<View> {
-    const art = charArt()
+  /** The pictures the view is made from. Nothing here needs WebGL or holds the page up. */
+  static async fetch(onFile?: () => void): Promise<ViewFiles> {
     const [tex, logo] = await Promise.all([
-      loadArtTextures(onPart),
+      loadArtTextures(onFile),
       new TextureLoader()
         .loadAsync('/mighty-wash-logo.png')
         .then((t) => {
@@ -198,11 +204,18 @@ export class View {
           return t
         })
         .catch(() => null)
-        .finally(onPart),
+        .finally(onFile),
     ])
-    const view = new View(canvas, art, tex, logo)
-    onPart?.()
-    return view
+    return { tex, logo }
+  }
+
+  /** The view itself, from its pictures: the renderer and every model, built in one go. Throws without WebGL. */
+  static make(canvas: HTMLCanvasElement, files: ViewFiles): View {
+    return new View(canvas, charArt(), files.tex, files.logo)
+  }
+
+  static async create(canvas: HTMLCanvasElement): Promise<View> {
+    return View.make(canvas, await View.fetch())
   }
 
   resize(width: number, height: number): void {

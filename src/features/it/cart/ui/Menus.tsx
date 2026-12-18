@@ -1624,9 +1624,11 @@ function LoadBar({ p }: { p: number }) {
       <div className="road">
         <i className="suds" />
       </div>
-      <svg className="kart" viewBox="-18 -17 36 27" aria-hidden>
-        <SideKart x={0} y={0} />
-      </svg>
+      <div className="run">
+        <svg className="kart" viewBox="-18 -17 36 27" aria-hidden>
+          <SideKart x={0} y={0} />
+        </svg>
+      </div>
       <svg className="wash" viewBox="0 0 80 60" aria-hidden>
         <rect x="14" y="16" width="62" height="42" rx="3" fill="#f4f8ff" stroke="#0b1638" strokeWidth="2.4" />
         <rect x="15.2" y="43" width="59.6" height="7" fill="#1f7ae0" />

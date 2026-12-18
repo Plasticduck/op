@@ -2528,9 +2528,9 @@ button.mk-p:active {
 .mk-splash-logo .mk-wordmark {
   animation: mk-logo-in 0.6s cubic-bezier(0.2, 1.4, 0.35, 1) both;
 }
+/* The kart and the suds are moved by transform alone, which the browser carries on with while the
+   page is busy building the game: moved by left and width, they stood still through all of it. */
 .mk-load {
-  /* How far the kart has come: the road's length less the room the wash takes at its end. */
-  --go: calc(var(--p, 0) * (100% - 5.6em));
   position: relative;
   flex: none;
   font-size: 1.3em;
@@ -2559,22 +2559,35 @@ button.mk-p:active {
   left: 0;
   top: 0;
   bottom: 0;
-  width: calc(var(--go) + 1.3em);
+  width: 100%;
+  /* The whole road's length of suds, drawn back until only what is behind the kart shows. */
+  transform: translateX(calc(1.3em - 100% + var(--p, 0) * (100% - 5.6em)));
   border-radius: 0 0.6em 0.6em 0;
   background:
     repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.5) 0 0.45em, transparent 0.45em 1.1em) 0 0 / 2.428em 100%,
     linear-gradient(180deg, #e9f9ff, #7fd8ff 45%, #2a9cf0);
-  transition: width 0.45s ease-out;
+  transition: transform 0.45s ease-out;
+  will-change: transform;
   animation: mk-load-suds 0.9s linear infinite;
+}
+/* As long as the kart's run: the road less the room the wash takes at its end. */
+.mk-load .run {
+  position: absolute;
+  left: 0;
+  right: 5.6em;
+  bottom: 1.3em;
+  height: 2.325em;
+  transform: translateX(calc(var(--p, 0) * 100%));
+  transition: transform 0.45s ease-out;
+  will-change: transform;
 }
 .mk-load .kart {
   position: absolute;
-  left: var(--go);
-  bottom: 1.3em;
+  left: 0;
+  bottom: 0;
   width: 3.1em;
   height: 2.325em;
   overflow: visible;
-  transition: left 0.45s ease-out;
   animation: mk-load-rumble 0.24s ease-in-out infinite;
   filter: drop-shadow(0 0.14em 0.1em rgba(4, 10, 40, 0.45));
 }
