@@ -167,6 +167,13 @@ export const TUNING = {
   bandRange: 170,
   bandSlow: 0.09,
   bandFast: 0.11,
+  /**
+   * Whoever leads a race, person or CPU, loses this much of their top speed once they are
+   * leadRange metres clear of second place, and in proportion below that: level with second
+   * it is nothing, so a close fight is a fair one and a runaway can be caught.
+   */
+  leadSlow: 0.05,
+  leadRange: 50,
 
   countdownT: 60 * 3 + 30,
   introT: 60 * 4,
@@ -188,12 +195,14 @@ export const ITEM_IDS: readonly ItemId[] = ['shine', 'shine3', 'slick', 'suds', 
 
 /**
  * The roulette's odds by place (first to sixth), in the order of ITEM_IDS. The leader draws
- * defence and small stuff; the back of the pack draws the big equalisers.
+ * the least of it: mostly a slick, seldom a boost or a shield, so a lead is not also armoured.
+ * Second place draws the seeker more than anyone, since the seeker goes for the racer ahead.
+ * The back of the pack draws the big equalisers.
  */
 export const ITEM_ODDS: readonly (readonly number[])[] = [
   // shine shine3 slick suds suds3 seeker wax mud bubble
-  [10, 0, 40, 28, 0, 0, 0, 0, 22],
-  [18, 2, 25, 25, 8, 10, 0, 0, 12],
+  [4, 0, 60, 28, 0, 0, 0, 0, 8],
+  [18, 2, 19, 23, 8, 18, 0, 0, 12],
   [20, 8, 15, 18, 12, 17, 2, 0, 8],
   [18, 14, 8, 10, 14, 20, 8, 3, 5],
   [14, 20, 4, 6, 12, 18, 14, 8, 4],

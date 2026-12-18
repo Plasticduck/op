@@ -201,7 +201,7 @@ export interface KartEnv {
   top: number
   /** False until GO: karts hold still. */
   live: boolean
-  /** A multiplier on this kart's top speed (CPU pace and the rubber band); 1 for people. */
+  /** A multiplier on this kart's top speed: a CPU's pace and rubber band, and the pull on whoever leads (people too). */
   pace: number
 }
 

@@ -184,7 +184,8 @@ try {
   // ---------------------------------------------------------------- driving
 
   test('a kart reaches its top speed in a few seconds and holds it', () => {
-    const race = open()
+    // Alone on the road: with others left behind on the grid it would be a leader, and held back.
+    const race = open('flat', { racers: 1 })
     run(race, 60 * 2, follow(race))
     const at2 = race.karts[0].speed
     run(race, 60 * 4, follow(race))
@@ -1286,6 +1287,42 @@ try {
     const behind = pace(160)
     const ahead2 = pace(-160)
     return [behind > ahead2 * 1.06, `chasing ${behind.toFixed(1)} m/s, leading ${ahead2.toFixed(1)} m/s`]
+  })
+
+  test('whoever leads is held back a little, more the further clear they are; second place is not', () => {
+    // The player's own kart at full speed down the road, the rest put `gap` metres behind it
+    // (or, for `chaser`, one of them that far ahead).
+    const pace = (gap, chaser = false) => {
+      const race = open('flat')
+      const k = race.karts[0]
+      const steer = follow(race)
+      let sum = 0
+      let n = 0
+      for (let t = 0; t < 60 * 14; t++) {
+        const place = () => race.karts.forEach((o, i) => i > 0 && (o.progress = k.progress + (chaser && i === 1 ? gap : chaser ? -300 : -gap)))
+        place()
+        Object.assign(k.input, { accel: 1, brake: 0, drift: false, item: false, back: false }, steer(0, k))
+        stepRace(race)
+        place()
+        if (t > 60 * 6 && k.boostT === 0 && k.surface === 'road' && Math.abs(race.course.curv[k.idx]) < 0.002) {
+          sum += k.speed
+          n++
+        }
+      }
+      return sum / Math.max(1, n)
+    }
+    const level = pace(0)
+    const half = pace(TUNING.leadRange / 2)
+    const clear = pace(TUNING.leadRange * 3)
+    const second = pace(TUNING.leadRange * 3, true)
+    const ok = near(clear / level, 1 - TUNING.leadSlow, 0.008) && half < level && half > clear && near(second / level, 1, 0.005)
+    return [ok, `level with second ${level.toFixed(2)} m/s, ${TUNING.leadRange / 2} m clear ${half.toFixed(2)}, well clear ${clear.toFixed(2)}, running second ${second.toFixed(2)}`]
+  })
+
+  test('first place draws the least: mostly a slick, seldom a boost or a shield, and less of both than second', () => {
+    const share = (row, id) => ITEM_ODDS[row][ITEM_IDS.indexOf(id)] / ITEM_ODDS[row].reduce((a, b) => a + b, 0)
+    const ok = share(0, 'slick') >= 0.5 && share(0, 'shine') + share(0, 'bubble') <= 0.15 && share(0, 'shine') < share(1, 'shine') && share(0, 'bubble') < share(1, 'bubble') && share(1, 'seeker') > share(2, 'seeker') - 0.01
+    return [ok, `first: slick ${(share(0, 'slick') * 100).toFixed(0)}%, boost ${(share(0, 'shine') * 100).toFixed(0)}%, shield ${(share(0, 'bubble') * 100).toFixed(0)}%; second: seeker ${(share(1, 'seeker') * 100).toFixed(0)}%`]
   })
 
   // ---------------------------------------------------------------- the track checker

@@ -942,6 +942,15 @@ function band(race: Race, k: Kart, bestHuman: number): number {
   return 1 - TUNING.bandSlow * [1.3, 1, 0.8][cls] * clamp(-gap / TUNING.bandRange, 0, 1)
 }
 
+/**
+ * The pull on whoever leads a race, person or CPU: a little off the top speed, more the further
+ * clear of second place. `first` and `second` are the two furthest along of those still racing.
+ */
+function leadDrag(race: Race, k: Kart, first: number, second: number): number {
+  if (race.setup.mode !== 'race' || second === -Infinity || k.finished || k.out || k.progress < first) return 1
+  return 1 - TUNING.leadSlow * clamp((first - second) / TUNING.leadRange, 0, 1)
+}
+
 const env: KartEnv = { course: null as unknown as Course, top: 0, live: false, pace: 1 }
 
 export function stepRace(race: Race): void {
@@ -962,11 +971,18 @@ export function stepRace(race: Race): void {
   const karts = race.karts
 
   let bestHuman = -Infinity
+  let first = -Infinity
+  let second = -Infinity
   for (const k of karts) {
     if (k.safeT > 0) k.safeT--
     if (k.waxT > 0) k.waxT--
     if (k.mudT > 0) k.mudT--
     if (k.control !== 'cpu' && !k.finished && k.progress > bestHuman) bestHuman = k.progress
+    if (k.finished || k.out) continue
+    if (k.progress > first) {
+      second = first
+      first = k.progress
+    } else if (k.progress > second) second = k.progress
   }
 
   env.course = course
@@ -986,6 +1002,7 @@ export function stepRace(race: Race): void {
     if (k.finished && !k.ai) k.ai = newAi(race.rng, 0.95)
     if (k.ai && live) stepAi(race, k)
     env.pace = k.control === 'cpu' && k.ai ? k.ai.pace * band(race, k, bestHuman) : 1
+    if (live) env.pace *= leadDrag(race, k, first, second)
     const prevS = k.s
     stepKart(env, k)
     if (live) {
