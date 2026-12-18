@@ -4,6 +4,7 @@ import type { ArtCharId, CharArt } from './types'
 import bubblesUrl from './atlas/bubbles.webp'
 import dustyUrl from './atlas/dusty.webp'
 import maxxUrl from './atlas/maxx.webp'
+import muddyUrl from './atlas/muddy.webp'
 import sunnyUrl from './atlas/sunny.webp'
 import tillyUrl from './atlas/tilly.webp'
 
@@ -135,6 +136,29 @@ export const CHAR_ART: Record<ArtCharId, CharArt> = {
       sad: { x: 256, y: 450, w: 184, h: 159, ax: 92, ay: 80 },
       wow: { x: 3, y: 450, w: 250, h: 159, ax: 125, ay: 80 },
       bold: { x: 640, y: 450, w: 192, h: 157, ax: 96, ay: 79 },
+    },
+  },
+  muddy: {
+    url: muddyUrl,
+    width: 1168,
+    height: 627,
+    bust: {
+      front: { x: 843, y: 3, w: 321, h: 318, ax: 160, ay: 318 },
+      front34: { x: 3, y: 3, w: 292, h: 319, ax: 127, ay: 319 },
+      side: { x: 300, y: 3, w: 217, h: 319, ax: 108, ay: 319 },
+      back: { x: 522, y: 3, w: 316, h: 319, ax: 157, ay: 319 },
+    },
+    body: {
+      front: { x: 842, y: 3, w: 323, h: 442, ax: 161, ay: 441 },
+      front34: { x: 3, y: 3, w: 294, h: 446, ax: 127, ay: 445 },
+      side: { x: 300, y: 3, w: 218, h: 446, ax: 108, ay: 445 },
+      back: { x: 521, y: 3, w: 318, h: 445, ax: 158, ay: 444 },
+    },
+    faces: {
+      happy: { x: 590, y: 452, w: 192, h: 172, ax: 96, ay: 86 },
+      sad: { x: 3, y: 452, w: 193, h: 172, ax: 97, ay: 86 },
+      wow: { x: 199, y: 452, w: 193, h: 172, ax: 97, ay: 86 },
+      bold: { x: 395, y: 452, w: 192, h: 172, ax: 96, ay: 86 },
     },
   },
 }

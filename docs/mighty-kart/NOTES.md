@@ -22,7 +22,7 @@ Keep it that way.
 | `game/types.ts`, `tuning.ts`, `roster.ts` | The shared shapes; every gameplay number; the racers' names and bars. |
 | `game/sim/` | The simulation. No DOM, no three.js: it runs in Node. `course.ts` (a track or arena as ground to drive on), `kart.ts` (driving), `race.ts` (items, hazards, laps, places, the end), `ai.ts` (CPU racers). |
 | `game/tracks/` | One file a track, `arenas.ts`, and `index.ts` with the cups. |
-| `game/render/` | three.js. `view.ts` (scene, camera, light), `coursemesh.ts` (road, wash tunnel, caves, bridges, land), `props.ts` (scenery), `themes.ts` (each region's sky and ground), `kartview.ts` (karts and drivers), `entityview.ts`, `particles.ts`, `textures.ts` (every texture is painted on a canvas), `art.ts` (the character atlases, and Muddy). |
+| `game/render/` | three.js. `view.ts` (scene, camera, light), `coursemesh.ts` (road, wash tunnel, caves, bridges, land), `props.ts` (scenery), `themes.ts` (each region's sky and ground), `kartview.ts` (karts and drivers), `entityview.ts`, `particles.ts`, `textures.ts` (every texture is painted on a canvas), `art.ts` (the character atlases). |
 | `game/art/` | Generated: `atlas/*.webp` and `chars.ts`, cut from the sheets by `scripts/cart/cut-sprites.mjs`. Never edit by hand. |
 | `game/audio/` | Synthesized music and effects (Web Audio, no files). `types.ts` is the contract. |
 | `game/net/` | PLAY TOGETHER: `session.ts` (rooms, WebRTC, who decides what), `types.ts`. |
@@ -93,15 +93,20 @@ network session.
 
 ## Adding a racer
 
-Muddy has no sheet yet: `render/art.ts` paints him. To replace him, or add a seventh:
+All six have a sheet (Muddy's came on 2026-12-18; until then `render/art.ts` painted him). To add a seventh:
 
 1. Put the sheet in `scripts/cart/source/<id>.png` in the same layout as the others (top row:
    front, three-quarter, side and back, the two middle ones facing screen-right; bottom row: four
    expressions).
 2. Add the character to `cut-sprites.mjs` (its hip line, and anything it needs by hand), run it,
    and look at the review sheets.
-3. Add the id to `ArtCharId`, drop Muddy's painter from `charArt()` if it is him, and add stats
-   (`tuning.ts` `STATS`), a roster entry and a driver height (`kartview.ts`).
+3. Add the id to `ArtCharId`, and add stats (`tuning.ts` `STATS`), a roster entry, a driver
+   height (`kartview.ts`) and a height for the menus (`TALL` in `ui/Menus.tsx`).
+
+Muddy's sheet needed three things by hand, all in his `CHARS` entry: its backdrop is a wall over a
+lighter floor (`floor`); the wet shine on him is the colour of a shadow, so shadows are only taken
+off in the rows they lie in (`shadows`), or the cut ate into his shoulder; and his tail curls into
+a loop with backdrop inside (`open`). A sheet of something glossy will want the same.
 
 A sheet with a three-quarter view from behind would be worth having for every racer: it is the
 one angle the sheets lack, so a kart seen from behind and to one side shows the plain back.

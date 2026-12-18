@@ -21,7 +21,7 @@ import type { EmitOpts, Particles, SkidMarks } from './particles'
 import { canvas, toTexture } from './textures'
 
 /** How tall each driver's waist-up cutout stands in the kart, metres. */
-export const DRIVER_HEIGHT: Record<CharId, number> = { maxx: 1.62, bubbles: 1.5, dusty: 1.5, sunny: 1.7, muddy: 1.45, tilly: 0 }
+export const DRIVER_HEIGHT: Record<CharId, number> = { maxx: 1.62, bubbles: 1.5, dusty: 1.5, sunny: 1.7, muddy: 1.55, tilly: 0 }
 /** Where the driver's cutout is anchored, in the kart's own space. */
 const SEAT = { y: 0.5, z: -0.28 }
 

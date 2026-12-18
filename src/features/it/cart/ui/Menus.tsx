@@ -27,7 +27,7 @@ interface P {
 const MEDAL_NAME = ['', 'BRONZE', 'SILVER', 'GOLD']
 const MODE_NAME: Record<GameMode, string> = { gp: 'GRAND PRIX', battle: 'BATTLE', net: 'PLAY TOGETHER' }
 /** How tall each racer stands beside Maxx. */
-const TALL: Record<CharId, number> = { maxx: 1, tilly: 0.74, bubbles: 0.72, dusty: 0.95, sunny: 0.98, muddy: 0.7 }
+const TALL: Record<CharId, number> = { maxx: 1, tilly: 0.74, bubbles: 0.72, dusty: 0.95, sunny: 0.98, muddy: 0.92 }
 const CUP_TONE: Record<string, [string, string]> = { suds: ['#27a9ee', '#1259b4'], shine: ['#ef3a3a', '#9c0f18'] }
 
 function tone(a: string, b: string, i = 0): CSSProperties {
@@ -384,7 +384,7 @@ function CharPick({ app, ui, art }: P) {
             <div className="mk-stats">
               <span>SPEED</span>
               <Pips n={info.speed} />
-              <span>PICKUP</span>
+              <span>LAUNCH</span>
               <Pips n={info.accel} />
               <span>STEERING</span>
               <Pips n={info.handling} />

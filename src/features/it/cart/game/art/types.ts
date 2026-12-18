@@ -54,5 +54,5 @@ export interface CharArt {
   }
 }
 
-/** The characters that have a sheet. Muddy has none yet and is drawn by the game. */
-export type ArtCharId = 'maxx' | 'tilly' | 'bubbles' | 'dusty' | 'sunny'
+/** The characters that have a sheet: all six. */
+export type ArtCharId = 'maxx' | 'tilly' | 'bubbles' | 'dusty' | 'sunny' | 'muddy'

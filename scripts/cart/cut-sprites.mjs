@@ -43,6 +43,14 @@ const ATLAS = path.join(ART, 'atlas')
 //               an arm), from this many sheet px up (see openPockets); unset = none
 //   peel        take the last grey scraps of shadow off the feet (see peelGround)
 //   smooth      even out the outline (see smoothOutline)
+//   floor       the backdrop is a wall over a lighter floor, too far apart for one colour to stand
+//               for both: start the backdrop's fit from the sheet's left and right edges, row by row
+//   shadows     [y0, y1] in sheet px: the rows the floor shadows lie in, for a figure that floats
+//               clear of them. Outside those rows only the plain backdrop is taken off: a wet shine
+//               on mud is the colour of a shadow, and where one reached the outline the flood ate
+//               into the body through it
+//   open        boxes [x0, y0, x1, y1] in sheet px: backdrop walled in by the figure inside one is
+//               opened whatever it measures (a tail curled into a loop, part of it in shade)
 //   faces       the bottom row, left to right, as FaceIds
 const VIEWS = ['front', 'front34', 'side', 'back']
 const CHARS = {
@@ -50,6 +58,20 @@ const CHARS = {
   bubbles: { bodyHeight: 440, hip: null, floats: true, smooth: true, faces: ['happy', 'sad', 'wow', 'bold'] },
   dusty: { bodyHeight: 440, hip: 0.765, pockets: 250, peel: true, faces: ['happy', 'sad', 'wow', 'bold'] },
   sunny: { bodyHeight: 440, hip: 0.735, pockets: 250, peel: true, faces: ['happy', 'sad', 'wow', 'bold'] },
+  muddy: {
+    bodyHeight: 440,
+    hip: 0.72,
+    floor: true,
+    shadows: [1076, 1184],
+    // His tail's loop in the front, three-quarter and back views. (No `pockets`: the whites of his
+    // eyes measure as plain backdrop.)
+    open: [
+      [160, 925, 245, 985],
+      [860, 920, 965, 985],
+      [2470, 925, 2530, 975],
+    ],
+    faces: ['happy', 'sad', 'wow', 'bold'],
+  },
   tilly: {
     bodyHeight: 340,
     hip: null,
@@ -80,7 +102,7 @@ const CHARS = {
     ],
   },
 }
-const ORDER = ['maxx', 'tilly', 'bubbles', 'dusty', 'sunny']
+const ORDER = ['maxx', 'tilly', 'bubbles', 'dusty', 'sunny', 'muddy']
 
 const FACE_SIZE = 192
 const PART_WIDTH = 256
@@ -128,7 +150,7 @@ function median(values) {
   return s[s.length >> 1]
 }
 
-function fitBackdrop({ w, h, px }) {
+function fitBackdrop({ w, h, px }, floor) {
   const ring = [[], [], []]
   const take = (x, y) => {
     const o = (y * w + x) * 4
@@ -150,6 +172,30 @@ function fitBackdrop({ w, h, px }) {
   const gh = Math.ceil(h / CELL)
   let grid = new Float32Array(gw * gh * 3)
   for (let i = 0; i < gw * gh; i++) grid.set(base, i * 3)
+  if (floor) {
+    // The colour at each end of a row of cells (the edges are backdrop all the way down), and a
+    // straight line between the two across it.
+    const end = (cy, x0) => {
+      const c = [[], [], []]
+      for (let y = cy * CELL; y < Math.min(h, (cy + 1) * CELL); y++) {
+        for (let x = x0; x < x0 + 12; x++) {
+          const o = (y * w + x) * 4
+          c[0].push(px[o])
+          c[1].push(px[o + 1])
+          c[2].push(px[o + 2])
+        }
+      }
+      return c.map(median)
+    }
+    for (let cy = 0; cy < gh; cy++) {
+      const left = end(cy, 2)
+      const right = end(cy, w - 14)
+      for (let cx = 0; cx < gw; cx++) {
+        const t = gw > 1 ? cx / (gw - 1) : 0
+        grid.set(left.map((v, k) => v + (right[k] - v) * t), (cy * gw + cx) * 3)
+      }
+    }
+  }
 
   // Twice: against the border's colour first, then against the fit itself with a tighter band,
   // which leaves the soft shadows out of it.
@@ -293,9 +339,16 @@ const HUE_DEEP = 30 // ... unless its hue is strong for how dark it is (off / sh
 // pixels): inside a tyre nothing dark is ever shadow.
 const TYRE_INSET = 2
 
-function backdropLike({ w, h, px }, bg, tyres) {
+function backdropLike({ w, h, px }, bg, tyres, shadows, open) {
   const like = new Uint8Array(w * h)
+  // Shadows count everywhere, or (CHARS[id].shadows) only in their rows and in the boxes opened by hand.
+  const shaded = shadows ? new Uint8Array(w * h) : null
+  if (shaded) {
+    shaded.fill(1, shadows[0] * w, (shadows[1] + 1) * w)
+    for (const [x0, y0, x1, y1] of open ?? []) for (let y = y0; y <= y1; y++) shaded.fill(1, y * w + x0, y * w + x1 + 1)
+  }
   for (let i = 0; i < w * h; i++) {
+    const plainOnly = shaded && !shaded[i]
     const r = px[i * 4]
     const g = px[i * 4 + 1]
     const b = px[i * 4 + 2]
@@ -303,7 +356,7 @@ function backdropLike({ w, h, px }, bg, tyres) {
     const bgn = bg[i * 3 + 1]
     const bb = bg[i * 3 + 2]
     const k = (r * br + g * bgn + b * bb) / (br * br + bgn * bgn + bb * bb)
-    if (k > SHADE_MAX || k < SHADE_MIN) continue
+    if (k > SHADE_MAX || k < (plainOnly ? 0.9 : SHADE_MIN)) continue
     const off = Math.hypot(r - k * br, g - k * bgn, b - k * bb)
     if (k >= SHADE_LIGHT) {
       if (off < (k >= 0.9 ? OFF_PLAIN : OFF_SHADOW)) like[i] = 1
@@ -454,6 +507,11 @@ function openPockets({ w, h, px }, bg, like, outside, id) {
   const open = new Set()
   const found = []
   for (const c of comps.slice(1)) {
+    if (CHARS[id].open?.some(([x0, y0, x1, y1]) => c.x0 >= x0 && c.y0 >= y0 && c.x1 <= x1 && c.y1 <= y1)) {
+      found.push(`${c.area} px at ${c.x0},${c.y0}..${c.x1},${c.y1} (opened by hand)`)
+      open.add(c.id)
+      continue
+    }
     if (c.area < 250) continue
     const mean = shade[c.id] / c.area
     const opened = !!CHARS[id].pockets && c.area >= CHARS[id].pockets && Math.abs(mean - 1) < POCKET_SHADE && offSum[c.id] / c.area < POCKET_OFF
@@ -622,7 +680,7 @@ const LOOSE_HUE = 14 // mean `off` a loose piece needs to be taken for part of a
 function segment(sheet, bg, id) {
   const { w, h } = sheet
   const tyres = CHARS[id].tyres ? tyreMask(CHARS[id].tyres, w, h) : null
-  const like = backdropLike(sheet, bg, tyres)
+  const like = backdropLike(sheet, bg, tyres, CHARS[id].shadows, CHARS[id].open)
   const outside = floodOutside(like, w, h)
   const pockets = openPockets(sheet, bg, like, outside, id)
   const raw = new Uint8Array(w * h)
@@ -1034,7 +1092,7 @@ function findWindshield(sheet, figure) {
 function cutCharacter(id) {
   const cfg = CHARS[id]
   const sheet = readSheet(id)
-  const bg = fitBackdrop(sheet)
+  const bg = fitBackdrop(sheet, cfg.floor)
   const seg = segment(sheet, bg, id)
   const cut = matte(sheet, seg.mask, bg)
   if (debugDir) {
