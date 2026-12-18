@@ -83,11 +83,15 @@ export const TUNING = {
   /** A rescue near a ramp sets the kart down this far before the wedge, metres. */
   rampRunUp: 24,
 
-  /** Drifting: slowest speed it holds at, turn rates (rad/s) steering out of / neutral / into the turn. */
+  /**
+   * Drifting: slowest speed it holds at, turn rates (rad/s) steering out of / neutral / into the turn.
+   * Set against the tracks' corners (half are wider than 54 m, the hairpins about 32 m, measured down
+   * the middle of the road): at Deluxe speed neutral holds a 47 m bend, full in 19 m, full out 112 m.
+   */
   driftMinSpeed: 11,
-  driftTurnOut: 0.55,
-  driftTurnMid: 1.25,
-  driftTurnIn: 2.15,
+  driftTurnOut: 0.25,
+  driftTurnMid: 0.6,
+  driftTurnIn: 1.45,
   /** The outward slide of a drift as a fraction of speed. */
   driftSlide: 0.17,
   /** Charge per tick: base, plus this much more with the stick held into the turn. */

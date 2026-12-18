@@ -12,7 +12,7 @@ import { ARENAS, CUPS, TRACKS } from '../game/tracks'
 import { CLASS_NAMES, ITEM_IDS, ITEM_NAMES } from '../game/tuning'
 import { CHAR_IDS } from '../game/types'
 import type { ArenaId, CharId, CupDef, SpeedClass, TrackId } from '../game/types'
-import { ArenaMap, Btn, Confetti, Count, Face, Frame, OptRow, Pips, Portrait, Prompts, Sprite, TrackMap, Trophy, Wordmark } from './bits'
+import { ArenaMap, Backdrop, Btn, Confetti, Count, Face, Frame, OptRow, Pips, Portrait, Prompts, Sprite, TrackMap, Trophy, Wordmark } from './bits'
 import { byFinger, ITEM_HELP, pointerMoved, SpanCtx, TallCtx, useNav } from './nav'
 
 // Every screen that is not the race itself. Each is a small component with its own
@@ -1592,16 +1592,108 @@ export function PauseMenu({ app, ui, net }: { app: CartApp; ui: UiState; net: bo
   )
 }
 
-function Splash({ children }: { children: ReactNode }) {
+/**
+ * Whether the display typeface has arrived. The logo is drawn in it: before it comes the browser
+ * draws no letters at all, and the logo's shine and flag would hang over nothing.
+ */
+function useDisplayFont(): boolean {
+  const [ready, setReady] = useState(() => typeof document === 'undefined' || !document.fonts || document.fonts.check("1em 'Titan One'"))
+  useEffect(() => {
+    if (ready) return
+    let live = true
+    const done = () => {
+      if (live) setReady(true)
+    }
+    // A typeface that cannot be had is not waited for: the logo then comes up in the fallback face.
+    document.fonts.load("1em 'Titan One'").then(done, done)
+    return () => {
+      live = false
+    }
+  }, [ready])
+  return ready
+}
+
+const TIPS = [
+  'Hit the gas in the last moment before GO for a rocket start.',
+  'Hop while steering and keep it held to drift. Let go when the sparks turn gold.',
+  'In a drift, steer in to tighten the turn and out to open it up.',
+  'Press hop on a ramp for a boost when you land.',
+  'Tuck in behind another kart and the slipstream slings you past.',
+  'The further back you are, the better the items you draw.',
+  'Rough ground is slow. A tire shine carries you straight across it.',
+]
+
+/** The first loading screen's bar: a kart on its way down the road to the wash, suds behind it. `p` is 0 to 1. */
+function LoadBar({ p }: { p: number }) {
+  return (
+    <div className="mk-load" role="progressbar" aria-label="Loading Mighty Kart" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} style={{ '--p': p } as CSSProperties}>
+      <div className="road">
+        <i className="suds" />
+      </div>
+      <svg className="kart" viewBox="-18 -17 36 27" aria-hidden>
+        <SideKart x={0} y={0} />
+      </svg>
+      <svg className="wash" viewBox="0 0 80 60" aria-hidden>
+        <rect x="14" y="16" width="62" height="42" rx="3" fill="#f4f8ff" stroke="#0b1638" strokeWidth="2.4" />
+        <rect x="15.2" y="43" width="59.6" height="7" fill="#1f7ae0" />
+        <path d="M15.2 56.8 V31 Q15.2 25 21 25 H38 Q44 25 44 31 V56.8 Z" fill="#0b1638" />
+        {[17, 22, 27, 32, 37].map((x, i) => (
+          <rect key={x} className="flap" x={x} y="25" width="4" height={i % 2 ? 9 : 12} rx="1" fill={i % 2 ? '#35c0ff' : '#e8262d'} style={{ animationDelay: `${-i * 0.17}s` }} />
+        ))}
+        <rect x="52" y="26" width="16" height="11" rx="2" fill="#9fdcff" stroke="#0b1638" strokeWidth="1.8" />
+        <path d="M55 34 L61 28 M61 34 L65 30" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M8 19 V11 Q8 7 12 7 H74 Q78 7 78 11 V19 Z" fill="#e8262d" stroke="#0b1638" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M14 12 H72" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.8" />
+        <g className="pop">
+          <circle cx="22" cy="0" r="4" fill="#35c0ff" fillOpacity="0.5" stroke="#fff" strokeWidth="1.4" />
+          <circle cx="33" cy="-7" r="2.6" fill="#35c0ff" fillOpacity="0.5" stroke="#fff" strokeWidth="1.2" />
+        </g>
+        <g className="pop b">
+          <circle cx="12" cy="-6" r="3" fill="#35c0ff" fillOpacity="0.5" stroke="#fff" strokeWidth="1.2" />
+        </g>
+      </svg>
+    </div>
+  )
+}
+
+/** The logo on the night backdrop, with whatever goes under it: the screen before there is a game to show. */
+function Splash({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
+  const font = useDisplayFont()
   return (
     <div className="mk-screen night mk-splash">
+      <Backdrop />
       <span />
       <div className="mk-body">
-        <Wordmark size={12} />
+        {/* The logo's place is kept while its typeface is on the way, so nothing jumps when it lands. */}
+        <div className="mk-splash-logo">{font && <Wordmark size={12} />}</div>
         {children}
       </div>
-      <span />
+      {foot ?? <span />}
     </div>
+  )
+}
+
+function Loading({ ui }: { ui: UiState }) {
+  const [tip] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)])
+  return (
+    <Splash
+      foot={
+        <div className="mk-loadtip">
+          <b>TIP</b>
+          <span>{tip}</span>
+        </div>
+      }
+    >
+      <LoadBar p={ui.loaded} />
+      <div className="mk-sub mk-loadsub">
+        WARMING UP THE TUNNEL
+        <span className="mk-loading" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+    </Splash>
   )
 }
 
@@ -1636,16 +1728,7 @@ export function Screens({ app, ui, art, lobby }: P & { lobby: ReactNode }) {
     case 'lobby':
       return <>{lobby}</>
     case 'loading':
-      return (
-        <Splash>
-          <div className="mk-loading">
-            <i />
-            <i />
-            <i />
-          </div>
-          <div className="mk-sub">WARMING UP THE TUNNEL...</div>
-        </Splash>
-      )
+      return <Loading ui={ui} />
     case 'failed':
       return (
         <Splash>

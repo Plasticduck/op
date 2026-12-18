@@ -14,7 +14,7 @@ import type { CharId, Kart } from '../types'
 import { buildArenaMeshes } from './arenamesh'
 import { buildBackdrop } from './backdrop'
 import type { Backdrop } from './backdrop'
-import { charArt, loadArtTextures } from './art'
+import { ART_PARTS, charArt, loadArtTextures } from './art'
 import type { ArtSet } from './art'
 import { buildCourseMeshes } from './coursemesh'
 import type { Animated, CourseMeshes } from './coursemesh'
@@ -183,10 +183,13 @@ export class View {
     this.entities = new EntityViews(this.scene, this.particles, this.models)
   }
 
-  static async create(canvas: HTMLCanvasElement): Promise<View> {
+  /** `onPart` is called View.PARTS times as the view comes together, for the loading screen. */
+  static readonly PARTS = ART_PARTS + 2
+
+  static async create(canvas: HTMLCanvasElement, onPart?: () => void): Promise<View> {
     const art = charArt()
     const [tex, logo] = await Promise.all([
-      loadArtTextures(),
+      loadArtTextures(onPart),
       new TextureLoader()
         .loadAsync('/mighty-wash-logo.png')
         .then((t) => {
@@ -194,9 +197,12 @@ export class View {
           t.anisotropy = 4
           return t
         })
-        .catch(() => null),
+        .catch(() => null)
+        .finally(onPart),
     ])
-    return new View(canvas, art, tex, logo)
+    const view = new View(canvas, art, tex, logo)
+    onPart?.()
+    return view
   }
 
   resize(width: number, height: number): void {

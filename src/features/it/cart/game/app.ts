@@ -81,6 +81,8 @@ export interface UiState {
   /** A new best time on this track, in ticks (shown on the results). */
   newBest: number
   error: string | null
+  /** The first loading screen: how much of what the game needs has arrived, 0 to 1. */
+  loaded: number
 }
 
 /** How the player was last hit: what a 'hit' event says, or '' before the first. */
@@ -172,6 +174,31 @@ export interface AppOpts {
 }
 
 const BACK: Partial<Record<Screen, Screen>> = { mode: 'title', class: 'mode', cup: 'char', arena: 'char', lobby: 'mode' }
+
+/** The game's two typefaces (cart.css), as the browser is asked for them. */
+const FONTS = ["1em 'Titan One'", "600 1em 'Fredoka'"]
+/** A typeface that has not come by now is done without: the game starts in the fallback face. */
+const FONT_WAIT_MS = 5000
+
+/** Resolves when both typefaces are in (or given up on), calling `step` as each one settles. */
+function loadFonts(step: () => void): Promise<void> {
+  const set = typeof document === 'undefined' ? null : document.fonts
+  if (!set) {
+    for (let i = 0; i < FONTS.length; i++) step()
+    return Promise.resolve()
+  }
+  return Promise.all(
+    FONTS.map((font) => {
+      let done = false
+      const settle = () => {
+        if (done) return
+        done = true
+        step()
+      }
+      return Promise.race([set.load(font).catch(() => null), new Promise((r) => setTimeout(r, FONT_WAIT_MS))]).then(settle)
+    }),
+  ).then(() => undefined)
+}
 
 /** The screens with a backdrop of their own (ui/Menus.tsx): the title, the results, the standings and the pause menu leave the race in view. */
 const COVERED: ReadonlySet<Screen> = new Set<Screen>(['mode', 'class', 'char', 'cup', 'arena', 'lobby', 'podium', 'entry', 'boards', 'options', 'howto'])
@@ -265,6 +292,7 @@ export class CartApp {
       hasBoard: !!opts.board,
       newBest: 0,
       error: null,
+      loaded: 0,
     }
     this.hud = { on: false, battle: false, lap: 1, laps: 3, ticks: 0, count: -1, banner: '', bannerT: 0, wrongWay: false, mud: 0, boost: false, wax: false, card: null, timeLeft: 0, warn: false, hitBy: -1, hitHow: '', hitSeq: 0, trickOpen: false, trick: 0, trickSeq: 0, reelTravel: 12 }
     document.addEventListener('visibilitychange', this.onVisibility)
@@ -273,8 +301,16 @@ export class CartApp {
 
   static create(canvas: HTMLCanvasElement, opts: AppOpts): CartApp {
     const app = new CartApp(canvas, opts)
-    void View.create(canvas)
-      .then((view) => {
+    // What the loading screen counts: the pictures the 3D view waits for, and the two typefaces.
+    // The title waits for the type as well, or its logo and buttons would stand there blank.
+    const parts = View.PARTS + FONTS.length
+    let got = 0
+    const step = () => {
+      got++
+      if (!app.dead && app.ui.screen === 'loading') app.set({ loaded: Math.min(1, got / parts) })
+    }
+    void Promise.all([View.create(canvas, step), loadFonts(step)])
+      .then(([view]) => {
         if (app.dead) {
           view.dispose()
           return

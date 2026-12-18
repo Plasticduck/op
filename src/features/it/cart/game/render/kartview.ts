@@ -1183,7 +1183,7 @@ export class KartViews {
       }
 
       // ---- where it stands and how it leans
-      v.driftVis = lerp(v.driftVis, k.drift * 0.46, Math.min(1, dt * 9))
+      v.driftVis = lerp(v.driftVis, k.drift * 0.36, Math.min(1, dt * 9))
       const slippery = k.grounded && (k.surface === 'ice' || k.surface === 'oil') && sp > 4
       const wobble = slippery ? Math.sin(time * 9.5 + i * 2) * 0.09 + Math.sin(time * 23 + i) * 0.03 : 0
       const visYaw = yaw + v.driftVis + spinYaw + wobble + fYaw

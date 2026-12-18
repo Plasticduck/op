@@ -19,14 +19,18 @@ export function charArt(): ArtSet {
   return { ...CHAR_ART, muddy: muddyArt }
 }
 
+/** How many times loadArtTextures calls `onPart`: once for each atlas it fetches. */
+export const ART_PARTS = Object.keys(CHAR_ART).length
+
 /** The atlases as textures, for the drivers in the karts. */
-export async function loadArtTextures(): Promise<Record<CharId, Texture>> {
+export async function loadArtTextures(onPart?: () => void): Promise<Record<CharId, Texture>> {
   const art = charArt()
   const loader = new TextureLoader()
   const out = {} as Record<CharId, Texture>
   await Promise.all(
     (Object.keys(CHAR_ART) as (keyof typeof CHAR_ART)[]).map(async (id) => {
       const t = await loader.loadAsync(art[id].url)
+      onPart?.()
       t.colorSpace = SRGBColorSpace
       t.magFilter = LinearFilter
       t.anisotropy = 4
