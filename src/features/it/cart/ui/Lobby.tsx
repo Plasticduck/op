@@ -63,7 +63,7 @@ function Room({ app, ui, art, session }: { app: CartApp; ui: UiState; art: ArtSe
   const rows: Row[] = []
   if (!inRoom) {
     rows.push({ key: 'host', label: 'OPEN A ROOM', hint: 'You get a four-letter code to tell the others.', pick: () => void session.host(), tone: 'red' })
-    for (const r of s.rooms.filter((x) => !x.racing && x.players < MAX_PLAYERS)) rows.push({ key: `room${r.code}`, label: `JOIN ${r.host}`, value: `${r.code}  ${r.players}/${MAX_PLAYERS}`, hint: 'A room open on this Wi-Fi right now.', pick: () => void session.join(r.code) })
+    for (const r of s.rooms.filter((x) => !x.racing && x.players < MAX_PLAYERS)) rows.push({ key: `room${r.code}`, label: `JOIN ${r.host}`, value: `${r.code}  ${r.players}/${MAX_PLAYERS}`, hint: 'A room open right now.', pick: () => void session.join(r.code) })
     // With no code typed yet, JOIN puts the cursor in the box instead of asking for a room with no name.
     rows.push({ key: 'join', label: 'JOIN BY CODE', hint: 'Type the four letters the host can see, then JOIN.', pick: () => (code.length === 4 ? void session.join(code) : setAskCode((n) => n + 1)) })
   } else {
@@ -126,11 +126,11 @@ function Room({ app, ui, art, session }: { app: CartApp; ui: UiState; art: ArtSe
   const working = s.status === 'working'
   const sub = inRoom
     ? host
-      ? 'Tell the others the code. They open Mighty Kart, choose PLAY TOGETHER and join it. Everyone must be on the same Wi-Fi.'
+      ? 'Tell the others the code. They open Mighty Kart, choose PLAY TOGETHER and join it.'
       : s.status === 'racing'
         ? 'A race is on. You are in for the next one.'
         : 'Waiting for the host to start.'
-    : 'Race up to three coworkers. Everyone must be on the same Wi-Fi as the one who opens the room.'
+    : 'Race up to three coworkers. One opens a room, the others join it.'
   const playing = s.settings.mode === 'race' ? TRACKS[s.settings.track] : null
 
   return (

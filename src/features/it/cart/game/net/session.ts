@@ -1,6 +1,10 @@
 // PLAY TOGETHER. One player hosts a room; up to three more join it by its four-letter code.
-// Browsers link up player to player over WebRTC data channels with no relay, so it works on
-// one network (the same Wi-Fi) and nowhere else, which is what was asked for.
+// A guest first tries a direct link to the host (WebRTC data channels, no STUN or TURN), which
+// is the quickest road but only opens when the network lets two of its devices talk to each
+// other. Many office networks do not (and Chrome hides each device's address behind a name the
+// other must look up on the network, which those networks also block). So a guest whose direct
+// link has not opened in DIRECT_MS asks the host to carry the game over the room's message
+// channel instead (RelayLink): the same messages, half as often, through the server.
 //
 // Who decides what: every player's own machine drives that player's kart (no lag in the
 // steering), and the host's machine runs everything else: the CPU racers, items, hazards,
@@ -22,7 +26,13 @@ import type { NetProvider, RoomInfo, Signal, SignalMsg } from './types'
 export const MAX_PLAYERS = 4
 /** Ticks between network sends: 20 a second. */
 const SEND_EVERY = 3
-const CONNECT_MS = 12000
+/** The same over the server: 10 a second, to stay well inside what the message channel allows. */
+const SEND_EVERY_RELAY = 6
+/** How long a guest gives the direct link before asking for the server's road. */
+const DIRECT_MS = 4000
+const CONNECT_MS = 15000
+/** A player on the server's road who has said nothing for this long has gone. */
+const RELAY_SILENCE_MS = 12000
 
 export interface LobbyPlayer {
   id: string
@@ -47,6 +57,8 @@ export interface LobbyState {
   settings: LobbySettings
   error: string
   rooms: RoomInfo[]
+  /** This player's link (a guest), or any guest's (the host), runs through the server. */
+  relay: boolean
 }
 
 type GameMsg =
@@ -70,6 +82,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000
 
 /** One WebRTC link to another player: a reliable channel for what must arrive, a fast one for what must be fresh. */
 class Link {
+  readonly relay = false
   pc: RTCPeerConnection
   sure: RTCDataChannel | null = null
   fast: RTCDataChannel | null = null
@@ -182,6 +195,70 @@ class Link {
   }
 }
 
+/**
+ * The same link carried by the room's message channel, for players the network keeps apart.
+ * Nothing says when the other side has gone, so each says "still here" every two seconds
+ * when it has nothing else to say, and a long silence closes the link.
+ */
+class RelayLink {
+  readonly relay = true
+  open = false
+  closed = false
+  onOpen: () => void = () => {}
+  onClose: () => void = () => {}
+  onMsg: (m: GameMsg) => void = () => {}
+  readonly peer: string
+  private signal: Signal
+  private me: string
+  private heard = 0
+  private said = 0
+  private timer = 0
+
+  constructor(peer: string, signal: Signal, me: string) {
+    this.peer = peer
+    this.signal = signal
+    this.me = me
+  }
+
+  start(): void {
+    if (this.open || this.closed) return
+    this.open = true
+    this.heard = performance.now()
+    this.timer = window.setInterval(() => {
+      const now = performance.now()
+      if (now - this.heard > RELAY_SILENCE_MS) this.close()
+      else if (now - this.said > 1800) this.say({ from: this.me, to: this.peer, kind: 'ping' })
+    }, 2000)
+    this.onOpen()
+  }
+
+  private say(m: SignalMsg): void {
+    this.said = performance.now()
+    this.signal.send(m)
+  }
+
+  /** A data or ping message from the other side. */
+  receive(m: SignalMsg): void {
+    if (!this.open) return
+    this.heard = performance.now()
+    if (m.kind === 'data') this.onMsg(m.data as GameMsg)
+  }
+
+  send(m: GameMsg): void {
+    if (this.open) this.say({ from: this.me, to: this.peer, kind: 'data', data: m })
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    this.open = false
+    window.clearInterval(this.timer)
+    this.onClose()
+  }
+}
+
+type Wire = Link | RelayLink
+
 interface Target {
   x: number
   y: number
@@ -219,11 +296,17 @@ export class NetSession {
   private name: string
   private me = Math.random().toString(36).slice(2, 10)
   private signal: Signal | null = null
-  private links = new Map<string, Link>()
-  private hostLink: Link | null = null
+  private links = new Map<string, Wire>()
+  private hostLink: Wire | null = null
   private listeners = new Set<() => void>()
   private helloTimer = 0
   private giveUp = 0
+  private directTimer = 0
+  private relayTimer = 0
+  /** The host answered this guest's hello: the room exists, whatever happens to the link. */
+  private offered = false
+  /** False only in the checks: skip the direct link and go by the server at once. */
+  private direct: boolean
   private stopRooms: (() => void) | null = null
   // The race in progress.
   private kartOf = new Map<string, number>()
@@ -236,13 +319,14 @@ export class NetSession {
   private myKart = -1
   private sent = 0
 
-  constructor(app: CartApp, provider: NetProvider, name: string) {
+  constructor(app: CartApp, provider: NetProvider, name: string, opts: { direct?: boolean } = {}) {
     this.app = app
     this.provider = provider
+    this.direct = opts.direct !== false
     this.name = (name || 'PLAYER').toUpperCase().replace(/[^A-Z0-9 .'-]/g, '').slice(0, 10) || 'PLAYER'
     const tracks = Object.keys(TRACKS) as TrackId[]
     const arenas = Object.keys(ARENAS) as ArenaId[]
-    this.state = { role: 'none', status: 'idle', code: '', players: [], settings: { mode: 'race', track: tracks[0], arena: arenas[0], speedClass: 1 }, error: '', rooms: [] }
+    this.state = { role: 'none', status: 'idle', code: '', players: [], settings: { mode: 'race', track: tracks[0], arena: arenas[0], speedClass: 1 }, error: '', rooms: [], relay: false }
     this.stopRooms = provider.watchRooms?.((rooms) => this.set({ rooms })) ?? null
   }
 
@@ -258,8 +342,27 @@ export class NetSession {
   }
 
   private fail(error: string): void {
+    // A guest that gives up says so, so the host forgets the half-made link and a second try is answered.
+    if (this.state.role === 'none' && this.state.status === 'working') this.signal?.send({ from: this.me, kind: 'bye' })
     this.teardown()
-    this.set({ role: 'none', status: 'idle', code: '', players: [], error })
+    this.set({ role: 'none', status: 'idle', code: '', players: [], error, relay: false })
+  }
+
+  /** How many ticks between sends: fewer messages when any of them go through the server. */
+  private sendEvery(): number {
+    if (this.state.role === 'guest') return this.hostLink?.relay ? SEND_EVERY_RELAY : SEND_EVERY
+    for (const l of this.links.values()) if (l.relay) return SEND_EVERY_RELAY
+    return SEND_EVERY
+  }
+
+  /** The host, to every guest: each direct link gets its own copy, the server's road one for all. */
+  private toAll(msg: GameMsg, fast = false): void {
+    let relayed = false
+    for (const l of this.links.values()) {
+      if (l.relay) relayed = relayed || l.open
+      else l.send(msg, fast)
+    }
+    if (relayed) this.signal?.send({ from: this.me, kind: 'data', data: msg })
   }
 
   // ---------------------------------------------------------------- hosting
@@ -283,27 +386,49 @@ export class NetSession {
 
   private async hostSignal(m: SignalMsg): Promise<void> {
     if (m.to && m.to !== this.me) return
+    const has = this.links.get(m.from)
+    const noRoom = () => {
+      if (this.state.players.length < MAX_PLAYERS && this.state.status !== 'racing') return false
+      this.signal?.send({ from: this.me, to: m.from, kind: 'full', data: this.state.status === 'racing' ? 'racing' : 'full' })
+      return true
+    }
     if (m.kind === 'hello') {
-      if (this.links.has(m.from)) return
-      if (this.state.players.length >= MAX_PLAYERS || this.state.status === 'racing') {
-        this.signal?.send({ from: this.me, to: m.from, kind: 'full', data: this.state.status === 'racing' ? 'racing' : 'full' })
-        return
-      }
+      if (has || noRoom()) return
       const link = new Link(m.from, this.signal!, this.me, true)
       this.links.set(m.from, link)
       link.onMsg = (g) => this.hostGame(m.from, g)
-      link.onClose = () => this.guestGone(m.from)
+      // Only while it is still this guest's link: one replaced by the server's road closes quietly.
+      link.onClose = () => {
+        if (this.links.get(m.from) === link) this.guestGone(m.from)
+      }
       // Never opened: forget it so the guest can try again.
       setTimeout(() => {
         if (!link.open) link.close()
       }, CONNECT_MS)
       await link.offer().catch(() => link.close())
+    } else if (m.kind === 'relay') {
+      // The guest's direct link never opened: carry it over this channel instead.
+      if (!(has instanceof RelayLink)) {
+        if (has?.open || (!has && noRoom())) return
+        const link = new RelayLink(m.from, this.signal!, this.me)
+        this.links.set(m.from, link)
+        has?.close()
+        link.onMsg = (g) => this.hostGame(m.from, g)
+        link.onClose = () => {
+          if (this.links.get(m.from) === link) this.guestGone(m.from)
+        }
+        link.start()
+        this.set({ relay: true })
+      }
+      this.signal?.send({ from: this.me, to: m.from, kind: 'relayok' })
+    } else if (m.kind === 'data' || m.kind === 'ping') {
+      if (has instanceof RelayLink) has.receive(m)
     } else if (m.kind === 'answer') {
-      await this.links.get(m.from)?.answered(m.data as RTCSessionDescriptionInit).catch(() => {})
+      if (has instanceof Link) await has.answered(m.data as RTCSessionDescriptionInit).catch(() => {})
     } else if (m.kind === 'ice') {
-      await this.links.get(m.from)?.ice(m.data as RTCIceCandidateInit)
+      if (has instanceof Link) await has.ice(m.data as RTCIceCandidateInit)
     } else if (m.kind === 'bye') {
-      this.links.get(m.from)?.close()
+      has?.close()
     }
   }
 
@@ -337,13 +462,13 @@ export class NetSession {
       k.name = SHORT_NAME[k.char]
     }
     this.kartOf.delete(id)
-    this.set({ players: this.state.players.filter((p) => p.id !== id) })
+    this.set({ players: this.state.players.filter((p) => p.id !== id), relay: [...this.links.values()].some((l) => l.relay) })
     this.tellLobby()
   }
 
   private tellLobby(): void {
     const msg: GameMsg = { t: 'lobby', players: this.state.players.map(({ id, name, char, host }) => ({ id, name, char, host })), settings: this.state.settings, racing: this.state.status === 'racing' }
-    for (const l of this.links.values()) l.send(msg)
+    this.toAll(msg)
     this.announce()
   }
 
@@ -404,38 +529,84 @@ export class NetSession {
       return
     }
     this.signal.onMessage((m) => void this.guestSignal(m))
+    this.offered = false
+    this.giveUp = window.setTimeout(() => {
+      // An answer to the hello but none to the request for the server's road: a host whose page
+      // is older than that road.
+      if (!this.hostLink?.open) this.fail(this.offered ? "COULDN'T CONNECT. HAVE THE HOST REFRESH THE PAGE AND OPEN THE ROOM AGAIN." : 'NO ROOM WITH THAT CODE IS OPEN.')
+    }, CONNECT_MS)
+    if (!this.direct) {
+      this.askRelay()
+      return
+    }
     const hello = () => this.signal?.send({ from: this.me, kind: 'hello', name: this.name })
     hello()
     this.helloTimer = window.setInterval(() => {
       if (!this.hostLink) hello()
     }, 1500)
-    this.giveUp = window.setTimeout(() => {
-      if (!this.hostLink?.open) this.fail(this.hostLink ? "COULDN'T CONNECT. BOTH DEVICES NEED TO BE ON THE SAME WI-FI." : 'NO ROOM WITH THAT CODE IS OPEN.')
-    }, CONNECT_MS)
+    this.directTimer = window.setTimeout(() => this.askRelay(), DIRECT_MS)
+  }
+
+  /** The direct link has not opened: drop it and ask the host for the server's road until it answers. */
+  private askRelay(): void {
+    if (this.hostLink?.open || !this.signal) return
+    window.clearInterval(this.helloTimer)
+    const old = this.hostLink
+    this.hostLink = null
+    if (old) {
+      // It must not open now, a moment before the host lets go of its end.
+      old.onOpen = () => {}
+      old.onClose = () => {}
+      old.close()
+    }
+    const ask = () => this.signal?.send({ from: this.me, kind: 'relay', name: this.name })
+    ask()
+    this.relayTimer = window.setInterval(ask, 1500)
+  }
+
+  /** A link to the host, by either road, once it opens and for as long as it lasts. */
+  private wireHost(link: Wire): void {
+    this.hostLink = link
+    link.onOpen = () => {
+      window.clearInterval(this.helloTimer)
+      window.clearInterval(this.relayTimer)
+      window.clearTimeout(this.directTimer)
+      window.clearTimeout(this.giveUp)
+      this.set({ role: 'guest', status: 'open', relay: link.relay })
+      link.send({ t: 'join', name: this.name, char: this.app.ui.char })
+    }
+    link.onMsg = (g) => this.guestGame(g)
+    link.onClose = () => {
+      if (this.state.role === 'guest' && this.hostLink === link) {
+        const racing = this.app.net !== null
+        this.fail('THE HOST LEFT THE ROOM.')
+        if (racing) this.app.act({ t: 'quit' })
+      }
+    }
   }
 
   private async guestSignal(m: SignalMsg): Promise<void> {
+    const link = this.hostLink
+    // From the host to every guest on the server's road.
+    if (!m.to && m.kind === 'data' && link instanceof RelayLink && m.from === link.peer) {
+      link.receive(m)
+      return
+    }
     if (m.to !== this.me) return
-    if (m.kind === 'offer' && !this.hostLink) {
-      const link = new Link(m.from, this.signal!, this.me, false)
-      this.hostLink = link
-      link.onOpen = () => {
-        window.clearInterval(this.helloTimer)
-        window.clearTimeout(this.giveUp)
-        this.set({ role: 'guest', status: 'open' })
-        link.send({ t: 'join', name: this.name, char: this.app.ui.char })
-      }
-      link.onMsg = (g) => this.guestGame(g)
-      link.onClose = () => {
-        if (this.state.role === 'guest') {
-          const racing = this.app.net !== null
-          this.fail('THE HOST LEFT THE ROOM.')
-          if (racing) this.app.act({ t: 'quit' })
-        }
-      }
-      await link.accept(m.data as RTCSessionDescriptionInit).catch(() => link.close())
+    if (m.kind === 'offer' && !link && !this.relayTimer) {
+      this.offered = true
+      const made = new Link(m.from, this.signal!, this.me, false)
+      this.wireHost(made)
+      await made.accept(m.data as RTCSessionDescriptionInit).catch(() => made.close())
     } else if (m.kind === 'ice') {
-      await this.hostLink?.ice(m.data as RTCIceCandidateInit)
+      if (link instanceof Link) await link.ice(m.data as RTCIceCandidateInit)
+    } else if (m.kind === 'relayok') {
+      if (link) return
+      const made = new RelayLink(m.from, this.signal!, this.me)
+      this.wireHost(made)
+      made.start()
+    } else if (m.kind === 'data' || m.kind === 'ping') {
+      if (link instanceof RelayLink && m.from === link.peer) link.receive(m)
     } else if (m.kind === 'full') {
       this.fail(m.data === 'racing' ? 'THAT ROOM IS MID-RACE. TRY AGAIN IN A MINUTE.' : 'THAT ROOM IS FULL.')
     }
@@ -578,13 +749,12 @@ export class NetSession {
   private hostAfter(race: Race): void {
     for (const k of race.karts) this.fxAcc[k.id] |= k.fx
     if (race.events.length) {
-      const msg: GameMsg = { t: 'ev', ev: race.events.slice() }
-      for (const l of this.links.values()) l.send(msg)
+      this.toAll({ t: 'ev', ev: race.events.slice() })
     }
     for (const o of race.outbox) {
       for (const [id, kart] of this.kartOf) if (kart === o.kart) this.links.get(id)?.send({ t: 'fx', e: o.e })
     }
-    if (++this.sent % SEND_EVERY !== 0) return
+    if (++this.sent % this.sendEvery() !== 0) return
     const k = race.karts.map((c) => {
       const flags = (c.grounded ? 1 : 0) | (c.drift > 0 ? 2 : 0) | (c.drift < 0 ? 4 : 0) | (c.shield ? 8 : 0) | (c.trailing ? 16 : 0) | (c.finished ? 32 : 0) | (c.out ? 64 : 0) | (c.wrongT > 50 ? 128 : 0)
       const row = [r2(c.x), r2(c.y), r2(c.z), r3(c.yaw), r2(c.speed), r2(c.slip), r2(c.steer), flags, c.driftLevel, c.boostT, c.spinT, c.rescueT, c.safeT, c.waxT, c.mudT, c.item ? ITEM_IDS.indexOf(c.item) : -1, c.itemN, c.rouletteT, c.orbit, c.lap, c.rank, r2(c.progress), c.finishTick, c.balloons, c.hits, this.fxAcc[c.id], r2(c.vy), c.rouletteItem ? ITEM_IDS.indexOf(c.rouletteItem) : -1]
@@ -592,7 +762,7 @@ export class NetSession {
       return row
     })
     const msg: GameMsg = { t: 's', ph: PHASES.indexOf(race.phase), pt: race.phaseT, rt: race.raceTick, k, e: race.entities.map(packEntity) }
-    for (const l of this.links.values()) l.send(msg, true)
+    this.toAll(msg, true)
     if (race.over) this.raceDone()
   }
 
@@ -709,7 +879,7 @@ export class NetSession {
       this.evIn.length = 0
       if (race.over) this.raceDone()
     }
-    if (++this.sent % SEND_EVERY !== 0) return
+    if (++this.sent % this.sendEvery() !== 0) return
     const c = race.karts[this.myKart]
     const flags = (c.grounded ? 1 : 0) | (c.drift > 0 ? 2 : 0) | (c.drift < 0 ? 4 : 0)
     this.fxAcc[c.id] |= c.fx
@@ -734,17 +904,20 @@ export class NetSession {
 
   leave(): void {
     if (this.state.role === 'host') {
-      for (const l of this.links.values()) l.send({ t: 'end' })
+      this.toAll({ t: 'end' })
       this.provider.announce?.(null)
     } else if (this.state.role === 'guest') {
       this.signal?.send({ from: this.me, kind: 'bye' })
     }
     this.teardown()
-    this.set({ role: 'none', status: 'idle', code: '', players: [], error: '' })
+    this.set({ role: 'none', status: 'idle', code: '', players: [], error: '', relay: false })
   }
 
   private teardown(): void {
     window.clearInterval(this.helloTimer)
+    window.clearInterval(this.relayTimer)
+    this.relayTimer = 0
+    window.clearTimeout(this.directTimer)
     window.clearTimeout(this.giveUp)
     const role = this.state.role
     // Mark the room closed first, so closing the links is not read as the other side leaving.

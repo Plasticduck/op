@@ -225,7 +225,7 @@ src/
                             scripts/maxx (node scripts/maxx/test.mjs, node scripts/maxx/check.mjs --serve <port>)
                             it/cart: Mighty Kart (/app/mighty-kart), a kart racer in three.js with the Mighty Friends characters on
                             eight Mighty Wash sites: Grand Prix and Battle against CPU racers, and PLAY TOGETHER for up to four on one
-                            Wi-Fi (WebRTC player to player, Supabase Realtime only to link up). Mighty Wash only, like Maxx. Company
+                            Wi-Fi or anywhere (WebRTC player to player where the network allows, else over the room's Supabase Realtime channel). Mighty Wash only, like Maxx. Company
                             leaderboard in cart_scores (migration 0300, written but NOT yet applied; without it the game has no board).
                             Read docs/mighty-kart/NOTES.md first; tests and tools in scripts/cart (node scripts/cart/test.mjs,
                             track.mjs, battle.mjs, net-check.mjs)

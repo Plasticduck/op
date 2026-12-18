@@ -1,15 +1,21 @@
-// How two browsers find each other for PLAY TOGETHER. The game talks player to player over
-// WebRTC with no relay servers, so it connects when both are on the same network (the same
-// Wi-Fi) and not otherwise. All it needs from outside is a way to pass a few short messages
-// while the link is set up: that is a Signal. The page gives one over Supabase Realtime; the
-// dev page gives one between tabs.
+// How two browsers find each other for PLAY TOGETHER. The game first tries to talk player to
+// player over WebRTC, which only connects when the network lets two of its devices reach each
+// other. All that needs from outside is a way to pass a few short messages while the link is
+// set up: that is a Signal. Where the direct link cannot be made (an office network that keeps
+// its devices apart, two different sites) the game's own messages travel over the Signal
+// instead. The page gives one over Supabase Realtime; the dev page gives one between tabs.
 
 export interface SignalMsg {
   /** Who sent it (a random id made per session). */
   from: string
   /** Who it is for; missing means everyone in the room. */
   to?: string
-  kind: 'hello' | 'offer' | 'answer' | 'ice' | 'bye' | 'full'
+  /**
+   * hello, offer, answer, ice: setting up the direct link. relay / relayok: a guest asks to be
+   * carried over this channel instead, and the host agrees. data: a game message on that road
+   * (with no `to`, from the host to every guest on it). ping: still here.
+   */
+  kind: 'hello' | 'offer' | 'answer' | 'ice' | 'bye' | 'full' | 'relay' | 'relayok' | 'data' | 'ping'
   data?: unknown
   name?: string
 }

@@ -26,7 +26,7 @@ import { startCountdown } from '../sim/race'
 import { TRACKS } from '../tracks'
 import { TUNING } from '../tuning'
 import type { ArenaId, CharId, CupId, RampDef, SpeedClass, TrackId } from '../types'
-import { tabNet } from './tabnet'
+import { realNet, tabNet } from './tabnet'
 
 const KEY = 'mightycart.dev.board.v1'
 
@@ -76,7 +76,7 @@ export function startGame(root: HTMLElement, q: URLSearchParams): void {
     tried.set(id as TrackId, list)
   }
   for (const [id, ramps] of tried) TRACKS[id] = { ...TRACKS[id]!, ramps }
-  const game = <CartGame userId={user} userName={q.get('name') ?? 'DEV'} board={q.get('lb') === 'off' ? undefined : fakeBoard()} net={tabNet()} quiet={q.get('quiet') === '1'} manual={q.get('manual') === '1'} debug />
+  const game = <CartGame userId={user} userName={q.get('name') ?? 'DEV'} board={q.get('lb') === 'off' ? undefined : fakeBoard()} net={q.get('net') === 'supabase' ? realNet('dev-check') : tabNet()} netDirect={q.get('relay') !== '1'} quiet={q.get('quiet') === '1'} manual={q.get('manual') === '1'} debug />
   createRoot(root).render(q.get('strict') === '1' ? <StrictMode>{game}</StrictMode> : game)
 
   const w = window as unknown as { __cart?: CartApp; __cartScript?: string; __cartGo?: (steps: string) => Promise<void> }

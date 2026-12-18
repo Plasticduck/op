@@ -27,6 +27,8 @@ export interface CartGameProps {
   board?: CartBoardApi
   /** How network games find each other. Read once. Without it, PLAY TOGETHER says it is unavailable. */
   net?: NetProvider
+  /** Dev page: false skips the direct link between players and goes through the message channel at once. */
+  netDirect?: boolean
   /** Dev page: no race behind the menus, and window.__cart. */
   quiet?: boolean
   debug?: boolean
@@ -56,7 +58,7 @@ const KEYBOARD: [string, string][] = [
   ['M', 'Mute'],
 ]
 
-export function CartGame({ userId, userName, board, net, quiet = false, debug = false, manual = false, headerExtra, className }: CartGameProps) {
+export function CartGame({ userId, userName, board, net, netDirect = true, quiet = false, debug = false, manual = false, headerExtra, className }: CartGameProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -67,6 +69,7 @@ export function CartGame({ userId, userName, board, net, quiet = false, debug = 
   // Read once, like the board: a new object from a re-render must not restart the game.
   const boardRef = useRef(board)
   const netRef = useRef(net)
+  const directRef = useRef(netDirect)
   const nameRef = useRef(userName)
   const [session, setSession] = useState<NetSession | null>(null)
   const art = useMemo(() => charArt(), [])
@@ -78,7 +81,7 @@ export function CartGame({ userId, userName, board, net, quiet = false, debug = 
     a.manual = manual
     setApp(a)
     // The room for PLAY TOGETHER lives as long as the game does: through the lobby, a race and back.
-    const room = netRef.current ? new NetSession(a, netRef.current, nameRef.current ?? '') : null
+    const room = netRef.current ? new NetSession(a, netRef.current, nameRef.current ?? '', { direct: directRef.current }) : null
     setSession(room)
     if (debug) Object.assign(window, { __cart: a, __cartNet: room })
     canvas.focus({ preventScroll: true })

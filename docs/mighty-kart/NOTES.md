@@ -109,12 +109,27 @@ one angle the sheets lack, so a kart seen from behind and to one side shows the 
 
 ## PLAY TOGETHER
 
-- Browsers link player to player over WebRTC data channels with **no STUN or TURN servers**, on
-  purpose: Kevan asked for same-Wi-Fi play. Two devices on different networks will not connect,
-  and neither will two on a guest Wi-Fi that keeps its devices apart (client isolation). The
-  lobby says so when a join times out.
-- Supabase Realtime carries only the few messages that set a link up (`cart-room:<account>:<code>`)
-  and a presence list of open rooms (`cart-lobby:<account>`). Nothing is stored.
+- A guest first tries a direct link to the host: WebRTC data channels with **no STUN or TURN
+  servers**. That only opens where the network lets two of its devices reach each other.
+- **Where it cannot, the game goes through the server** (added 2026-12-18, after Kevan and a
+  coworker on one office network could see each other's room and every join timed out). A guest
+  whose direct link has not opened in 4 s (`DIRECT_MS`) asks the host for the other road, and the
+  same game messages then travel over the room's Realtime channel (`RelayLink` in
+  `net/session.ts`): ten reports a second instead of twenty, one broadcast from the host for all
+  guests on that road. It also means two sites can play each other. Why the direct link fails in
+  offices: client isolation, and Chrome hiding each device's address behind an mDNS name that the
+  other can only look up where the network passes multicast.
+- What the server road costs: about 20 Realtime messages a second for two players (sent and
+  delivered both count), some 4,000 for a three-minute race; four players about 160 a second.
+  Other karts are a little less smooth on it, most of all at the start of a jump (a report is
+  about a tenth of a second old when it lands).
+- Supabase Realtime otherwise carries only the few messages that set a link up
+  (`cart-room:<account>:<code>`) and a presence list of open rooms (`cart-lobby:<account>`).
+  Nothing is stored.
+- Checked by `net-check.mjs` four ways: direct, `--relay` (server road from the start),
+  `--block` (the direct link tried and failing, as in an office) and `--net supabase` (the page's
+  real channel; start the server with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set).
+  All of it on one machine: two real devices on an office network is still Kevan's to try.
 - Each player's machine drives its own kart. The host's machine runs everything else (CPU karts,
   items, hazards, hits, laps, places) and is the only one that decides a hit. A guest sends its
   kart twenty times a second and gets the whole race back as often.

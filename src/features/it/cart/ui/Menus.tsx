@@ -232,7 +232,7 @@ function ModePick({ app, ui, art }: P) {
   const modes: { mode: GameMode; note: string; tone: [string, string] }[] = [
     { mode: 'gp', note: 'Four races for a cup, against five CPU racers.', tone: ['#f2403c', '#9c0f18'] },
     { mode: 'battle', note: 'No laps. Pop their balloons before they pop yours.', tone: ['#f7a11c', '#b65400'] },
-    { mode: 'net', note: 'Race your coworkers on the same Wi-Fi.', tone: ['#27a9ee', '#1259b4'] },
+    { mode: 'net', note: 'Race your coworkers.', tone: ['#27a9ee', '#1259b4'] },
   ]
   // Coming back to this screen, the game last chosen is still the one highlighted.
   const [index, hover] = useNav(app, modes.length, { line: true, initial: modes.findIndex((m) => m.mode === ui.mode), onPick: (i) => app.act({ t: 'mode', mode: modes[i].mode }), onBack: () => app.act({ t: 'back' }) })

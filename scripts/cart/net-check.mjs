@@ -3,6 +3,17 @@
 // they race, and the check compares what each machine believes.
 //
 //   node scripts/cart/serve.mjs --port 5332 -- node scripts/cart/net-check.mjs --port 5332 [--out <dir>] [--mode battle]
+//                                                                             [--relay] [--block] [--net supabase]
+//
+// --block         the direct link is tried and cannot open (each page throws away the other's
+//                 addresses, as a network that keeps its devices apart in effect does), so the
+//                 guest must fall back to the message channel by itself, as it will in an office.
+// --relay         the guest skips the direct link and the whole game goes over the message channel,
+//                 as it does for players whose network keeps them apart.
+// --net supabase  the page's real channel (Supabase Realtime) in place of the one between tabs. The
+//                 server must be started with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in its
+//                 environment. With either flag the clocks are stepped in real time, since the
+//                 messages then take real time to arrive.
 //
 // Exit 1 if any check fails.
 import path from 'node:path'
@@ -14,6 +25,9 @@ import { CHROME } from './paths.mjs'
 const a = args()
 const port = Number(a.port ?? 5332)
 const out = a.out ? path.resolve(String(a.out)) : null
+const extra = (a.relay ? '&relay=1' : '') + (a.net ? `&net=${a.net}` : '')
+const paced = !!(a.relay || a.block || a.net)
+const viaServer = !!(a.relay || a.block)
 if (out) mkdirSync(out, { recursive: true })
 const chrome = CHROME.find((p) => existsSync(p))
 const browser = await puppeteer.launch({
@@ -49,6 +63,11 @@ try {
   const open = async (user, name) => {
     const page = await browser.newPage()
     await noHmr(page)
+    if (a.block) {
+      await page.evaluateOnNewDocument(() => {
+        RTCPeerConnection.prototype.addIceCandidate = async () => {}
+      })
+    }
     await page.setViewport({ width: 900, height: 560 })
     page.on('pageerror', (e) => {
       failed++
@@ -57,7 +76,7 @@ try {
     page.on('console', (m) => {
       if (m.type() === 'error') console.log(`[${user} error] ${m.text()}`)
     })
-    await page.goto(`http://localhost:${port}/dev/cart.html?quiet=1&fresh=1&user=${user}&name=${name}`, { waitUntil: 'load', timeout: 90000 })
+    await page.goto(`http://localhost:${port}/dev/cart.html?quiet=1&fresh=1&user=${user}&name=${name}${extra}`, { waitUntil: 'load', timeout: 90000 })
     await page.waitForFunction('window.__cart && window.__cart.ui.screen === "title" && window.__cartNet', { timeout: 90000 })
     await page.evaluate(() => {
       window.__cart.act({ t: 'start' })
@@ -74,7 +93,8 @@ try {
   check(/^[A-Z]{4}$/.test(code), 'the host has a four-letter room code', code)
   if (a.mode === 'battle') await net(A, () => window.__cartNet.setSettings({ mode: 'battle' }))
   await net(B, (c) => void window.__cartNet.join(c), code)
-  check(await until(() => net(B, () => window.__cartNet.state.role === 'guest' && window.__cartNet.state.status === 'open')), 'the guest connects over WebRTC')
+  check(await until(() => net(B, () => window.__cartNet.state.role === 'guest' && window.__cartNet.state.status === 'open')), viaServer ? (a.block ? 'the direct link is blocked and the guest still connects, through the message channel' : 'the guest connects through the message channel') : 'the guest connects over WebRTC')
+  check((await net(B, () => window.__cartNet.state.relay)) === viaServer, viaServer ? 'and knows it is on the server road' : 'and the link is direct')
   check(await until(() => net(A, () => window.__cartNet.state.players.length === 2)), 'the host sees two players')
   check(await until(() => net(B, () => window.__cartNet.state.players.length === 2)), 'the guest sees two players')
   await net(B, () => window.__cartNet.setChar('tilly'))
@@ -99,9 +119,10 @@ try {
   await net(B, hold)
   const step = async (ticks) => {
     for (let i = 0; i < ticks; i += 6) {
-      await net(A, () => window.__cart.step(6))
-      await net(B, () => window.__cart.step(6))
-      await sleep(12)
+      const began = Date.now()
+      await Promise.all([net(A, () => window.__cart.step(6)), net(B, () => window.__cart.step(6))])
+      // Six ticks are a tenth of a second of the race: no faster than that when messages take real time.
+      await sleep(paced ? Math.max(4, 100 - (Date.now() - began)) : 12)
     }
   }
   await step(60 * 9)
@@ -129,7 +150,17 @@ try {
   const cpu = sa.karts.findIndex((_, i) => i !== seats.a && i !== seats.b)
   check(sb.karts[cpu].speed > 3 || a.mode === 'battle', 'the guest sees the CPU karts moving')
   check(sb.ents > 0 && Math.abs(sb.ents - sa.ents) <= 3, 'the guest has the item boxes and hazards', `${sb.ents} against ${sa.ents}`)
-  check(sa.karts.every((k, i) => k.rank === sb.karts[i].rank), 'both agree on the places')
+  {
+    // Two karts side by side can swap places between one report and the next: look again a
+    // few reports later before calling it a disagreement.
+    let agree = sa.karts.every((k, i) => k.rank === sb.karts[i].rank)
+    for (let tries = 0; !agree && tries < 4; tries++) {
+      await step(12)
+      const [x, y] = [await snap(A), await snap(B)]
+      agree = x.karts.every((k, i) => k.rank === y.karts[i].rank)
+    }
+    check(agree, 'both agree on the places')
+  }
   check(Math.abs(sa.tick - sb.tick) <= 12, 'the two clocks are within a fifth of a second', `${sa.tick} and ${sb.tick}`)
   await shot(A, 'net-race-host.png')
   await shot(B, 'net-race-guest.png')
@@ -197,8 +228,13 @@ try {
       )
     if (a.verbose) console.log(flight.host.map((y, i) => `${(y - h0).toFixed(2)}/${(flight.guest[i] - h0).toFixed(2)}`).join(' '))
     check(peakH > 2.5 && Math.abs(peakG - peakH) < 0.35, "the guest sees the host's kart fly as high as it does", `${peakH.toFixed(2)} m on the host, ${peakG.toFixed(2)} m on the guest`)
-    check(worst < 0.45, 'and at the height it is at, through the flight', `worst ${worst.toFixed(2)} m off`)
-    check(stepG < stepH * 1.3 + 0.03 && still === 0, 'moving every tick, in no bigger steps than the kart itself', `largest step ${stepG.toFixed(2)} m against ${stepH.toFixed(2)} m, ${still} ticks stood still`)
+    // Through the real server a report is about a tenth of a second old when it lands, and a
+    // kart leaving the ground at 13 m/s has risen over a metre in that time: the guest's picture
+    // of another kart's jump runs that far behind for its first moments. Known, and only looks.
+    const overNet = viaServer && !!a.net
+    check(worst < (overNet ? 2 : 0.45), 'and at the height it is at, through the flight', `worst ${worst.toFixed(2)} m off`)
+    // (Through the server the reports come half as often, so the catching-up steps are bigger.)
+    check(stepG < stepH * (overNet ? 4 : paced ? 2 : 1.3) + 0.03 && still <= (overNet ? 2 : 0), 'moving every tick, in no bigger steps than the kart itself', `largest step ${stepG.toFixed(2)} m against ${stepH.toFixed(2)} m, ${still} ticks stood still`)
     check(sunk < 0.06, 'and it comes down onto the road, not into it', `${Math.max(0, sunk).toFixed(2)} m under at the lowest`)
   }
 
@@ -264,7 +300,7 @@ try {
   await net(B, () => window.__cartNet.leave())
   check(await until(() => net(A, () => window.__cartNet.state.players.length === 1), 8000), 'the host sees the guest leave')
   await net(B, () => void window.__cartNet.join('ZZZZ'))
-  check(await until(() => net(B, () => /NO ROOM/.test(window.__cartNet.state.error)), 16000), 'a wrong code says no such room is open')
+  check(await until(() => net(B, () => /NO ROOM/.test(window.__cartNet.state.error)), 22000), 'a wrong code says no such room is open')
 } catch (err) {
   failed++
   console.log(`[net-check] ${err && err.stack ? err.stack : err}`)
