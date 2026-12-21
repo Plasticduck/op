@@ -151,7 +151,8 @@ but not what RLS allows. See **Access control** below.
   Claude is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
   hand it the real one. `vercel.json` sends /mcp and the /.well-known/oauth-* addresses to the
   function. Pre-launch: kevan@washlyfe.com only, listed in `oauth.ts` and `features/auth/claudeConnector.ts`
-  (null in both opens it, after the `operator_ask_sql` hardening is in).
+  (null in both opens it). Both read the database through `operator_ask_sql`, which refuses anything that
+  could change who a query runs as and needs a signed-in caller (0303): keep both when changing it.
 - **Payments:** Stripe — subscription billing (embedded pricing table on the
   Billing page, Checkout from the BillingGate lock screen, Customer Portal,
   webhook, per-site quantity for Multi-Site) and **Stripe Connect** for per-site
@@ -330,7 +331,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0302.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0303.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
