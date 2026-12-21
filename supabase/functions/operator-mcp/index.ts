@@ -31,7 +31,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from 'npm:@modelcontext
 import { loadFlexCatalog } from '../ask-operator/flexwash.ts'
 import { loadAccess } from '../ask-operator/site_data.ts'
 import { APPS, RESOURCE_METADATA, SITE, appIn, authorize, callback, mayConnect, register, resourceMetadata, sealKey, serverMetadata, token, unseal, type Clients, type Go, type Reply } from './oauth.ts'
-import { INSTRUCTIONS, toolsFor, type ConnectorTool, type Ctx } from './tools.ts'
+import { INSTRUCTIONS, toolsFor, type ConnectorTool, type Content, type Ctx } from './tools.ts'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } })
@@ -61,18 +61,19 @@ export function mcpServer(tools: ConnectorTool[]): Server {
   server.setRequestHandler(CallToolRequestSchema, async (req: { params: { name: string; arguments?: Record<string, unknown> } }) => {
     const t = tools.find((x) => x.name === req.params.name)
     const started = Date.now()
-    let text: string
+    let content: Content[]
     let isError = false
     try {
       if (!t) throw new Error(`There is no tool named "${req.params.name}".`)
-      text = await t.run(req.params.arguments ?? {})
+      const answer = await t.run(req.params.arguments ?? {})
+      content = typeof answer === 'string' ? [{ type: 'text', text: answer }] : answer
     } catch (e) {
       isError = true
-      text = e instanceof Error ? e.message : String(e)
+      content = [{ type: 'text', text: e instanceof Error ? e.message : String(e) }]
     }
     // Which lookup and how long it took, never what was asked or answered.
     console.log(JSON.stringify({ tool: t?.name ?? 'unknown', ms: Date.now() - started, ok: !isError }))
-    return { content: [{ type: 'text' as const, text }], isError }
+    return { content, isError }
   })
   return server
 }
@@ -137,7 +138,7 @@ Deno.serve(async (req) => {
     const svc = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
     const [access] = await Promise.all([loadAccess(svc, who.user.id), loadFlexCatalog(svc)])
     if (!access) return json({ error: 'forbidden', message: 'This login has no Operator profile.' }, 403)
-    const ctx: Ctx = { svc, userClient, uid: who.user.id, email: who.user.email ?? '', access }
+    const ctx: Ctx = { app, svc, userClient, uid: who.user.id, email: who.user.email ?? '', access }
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     await mcpServer(await toolsFor(ctx)).connect(transport)

@@ -59,6 +59,8 @@ Run `npm run dev` and work through these.
 5. Ask Claude to change a work order. It says that has to be done in Operator.
 6. Connected as a manager, ask Claude for hourly cars at a site that isn't theirs. It says they can't see that site.
 
+7. As someone on the Development page, ask Claude "What files are on the Development page?", then to open one. It reads the words (or shows the picture) and gives a link that opens the file in Operator. Another login's Claude says it has no such files.
+
 ## ChatGPT connector (every login)
 
 1. In ChatGPT on the web, open chatgpt.com/plugins, plus button, Add custom MCP server. Name Operator, Server URL `https://operator.washlyfe.com/mcp`, Authentication OAuth, then Create as a plugin.

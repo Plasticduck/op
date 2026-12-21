@@ -1,6 +1,7 @@
 // The lookups the connector offers Claude and ChatGPT: Operator AI's own, run as the person who
 // connected, so what each one can see is decided in the same places (row-level
-// security, the other functions' checks, site_data.ts). All of them only read.
+// security, the other functions' checks, site_data.ts). All of them only read. The
+// Development page's files (files.ts) are the one thing Operator AI doesn't have.
 //
 // Left out on purpose: Operator AI's pickers and PDF reports (they draw on its page;
 // the apps make their own), its past conversations, and CoreNav (which has its own
@@ -18,8 +19,11 @@ import { NO_ISOLVED_HOURS_NOTE, siteWatchHoursRefusal, withoutHours } from '../a
 import { MEMBERSHIPS_NOTE, MEMBERSHIPS_TOOL, activeMemberships } from '../ask-operator/memberships.ts'
 import { PERF_TOOL, QUERY_DASHBOARD_TOOL, RUN_SQL_TOOL, SCHEMA, buildPerf, dashboardQuery, loadPerfFeed, siteNum, type DataAccess } from '../ask-operator/site_data.ts'
 import { isLaborPlanner, STAFFING_NOTE, STAFFING_TOOL, staffingPlan } from '../ask-operator/staffing.ts'
+import { developmentTools } from './files.ts'
+import type { AppId } from './oauth.ts'
 
 export type Ctx = {
+  app: AppId
   svc: SupabaseClient
   userClient: SupabaseClient
   uid: string
@@ -28,12 +32,13 @@ export type Ctx = {
 }
 // deno-lint-ignore no-explicit-any
 type Input = any
+export type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 export type ConnectorTool = {
   name: string
   title: string
   description: string
   inputSchema: Record<string, unknown>
-  run: (input: Input) => Promise<string>
+  run: (input: Input) => Promise<string | Content[]>
 }
 
 // Claude's apps take about 150,000 characters from one tool; this keeps an answer
@@ -89,6 +94,10 @@ export async function toolsFor(ctx: Ctx): Promise<ConnectorTool[]> {
   const lube = isManagerPlus && mightyWash
   const staffing = mightyWash && !officeLogin && isLaborPlanner(ctx.email)
   const flex = flexAccess ? new FlexWash(svc, flexAccess) : null
+  // The five people on the Development page (or anyone Kevan has granted it). Claude only:
+  // these are deal documents, and Kevan asked for it there (2026-12-21).
+  const { data: devReader } = ctx.app === 'claude' && !officeLogin ? await userClient.rpc('dev_reader') : { data: false }
+  const development = devReader === true
   const isolvedCtx = { userClient, svc, uid, accountId: profile.account_id, roleCategory: profile.role_category ?? null }
 
   const guide = async () => {
@@ -110,6 +119,7 @@ ${perfAvailable ? `- get_site_performance: cars, cars per hour, sales, labor %, 
 ` : ''}${isolved ? `- isolved_labor and isolved_on_the_clock: labor hours, cost, punches, who is working.
 ` : ''}${flex ? `- flexwash_endpoints, then flexwash_call: anything inside the FlexWash point of sale.
 ` : ''}${staffing ? `- staffing_plan: how many people a site needs.
+` : ''}${development ? `- development_files, then read_development_file: the files on the Development page (site development documents).
 ` : ''}- run_sql: everything else (work orders, equipment, inventory, checklists, staff, invoices, audits, violations, tips, weather, documents).`,
       `RUN_SQL RULES
 - One SELECT (or WITH ... SELECT). It runs read only and returns at most 1000 rows.
@@ -184,6 +194,7 @@ ${perfAvailable ? `- get_site_performance: cars, cars per hour, sales, labor %, 
       from(HOUSE_ACCOUNTS_TOOL, 'House accounts', async (input) => clip((await houseAccounts(input, userClient)).text)),
     )
   }
+  if (development) tools.push(...developmentTools(userClient, MAX_CHARS))
   if (staffing) tools.push(from(STAFFING_TOOL, 'Staffing plan', async (input) => clip(await staffingPlan(input, userClient))))
   if (flex) {
     tools.push(

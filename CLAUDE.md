@@ -146,7 +146,8 @@ but not what RLS allows. See **Access control** below.
   and approve it on `/oauth/consent` (`features/auth/ConnectAppPage.tsx`). It offers Operator AI's
   own lookups, run as them, and can only read. What the two share (the database description, who may
   see which sites, site performance) is in `ask-operator/site_data.ts`; a new Operator AI data tool
-  must also be added to `operator-mcp/tools.ts`. Sign-in is Supabase Auth's OAuth server with one
+  must also be added to `operator-mcp/tools.ts`. Claude (not ChatGPT) can also find and read the
+  Development page's files (`operator-mcp/files.ts`, `read_file.ts`), as the person, so dev_reader() decides. Sign-in is Supabase Auth's OAuth server with one
   client per app (open registration stays off); ChatGPT, whose return address differs per setup, comes
   back through the function's own `/callback`. A Supabase token is a full login, writes included, so
   the app is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never

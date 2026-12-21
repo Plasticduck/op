@@ -21,6 +21,7 @@ const client = (rpc: Record<string, Any> = {}, fns: Record<string, Any> = {}): A
   from: () => ({ select: () => ({ maybeSingle: () => Promise.resolve({ data: { label: 'v9', last_closed_month: '2026-11-01', info: null } }) }) }),
 })
 const ctx = (over: Partial<DataAccess['profile']> = {}, access: Partial<DataAccess> = {}, email = 'kevan@washlyfe.com', userClient = client()): Ctx => ({
+  app: 'claude',
   svc: client(),
   userClient,
   uid: 'u1',
@@ -52,8 +53,20 @@ Deno.test('other logins get what Operator AI would give them', async () => {
   assertEquals(await names(ctx({ role: 'employee', account_id: 'other' }, { isManagerPlus: false, perfAvailable: false, flexAccess: null })), ['operator_guide', 'run_sql'])
 })
 
+Deno.test("the Development page's files: only for its people, and only in Claude", async () => {
+  const dev = client({ dev_reader: { data: true, error: null } })
+  const both = ['development_files', 'read_development_file']
+  const has = async (c: Ctx) => (await names(c)).filter((n) => both.includes(n))
+  assertEquals(await has(ctx({}, {}, 'kevan@washlyfe.com', dev)), both)
+  assert((await (await toolsFor(ctx({}, {}, 'kevan@washlyfe.com', dev)))[0].run({}) as string).includes('development_files'))
+  assertEquals(await has(ctx({}, {}, 'someone@mighty-wash.com')), [])
+  assertEquals(await has(ctx({}, {}, 'x@x.com', client({ dev_reader: { data: null, error: { message: 'down' } } }))), [])
+  assertEquals(await has({ ...ctx({}, {}, 'kevan@washlyfe.com', dev), app: 'chatgpt' }), [])
+  assertEquals(await has(ctx({ role: 'manager', role_category: 'corporate_display' }, {}, 'o@x.com', dev)), [])
+})
+
 Deno.test('the guide names only the tools this person has', async () => {
-  const run = async (c: Ctx) => await (await toolsFor(c))[0].run({})
+  const run = async (c: Ctx) => await (await toolsFor(c))[0].run({}) as string
   const mine = await run(ctx({}, {}, undefined, client({ fpa_can_read: { data: true, error: null } })))
   for (const w of ['Today is', 'locations(', 'staffing_plan', 'flexwash_endpoints', 'FP&A MODEL', 'isolved_labor']) assert(mine.includes(w), w)
   const plain = await run(ctx({ role: 'employee', account_id: 'other' }, { isManagerPlus: false, perfAvailable: false, flexAccess: null }, 'e@x.com'))
@@ -66,7 +79,7 @@ Deno.test('run_sql goes through the read-only function and keeps SiteWatch hours
   const c = ctx({}, {}, undefined, client({ operator_ask_sql: { data: [{ n: 1 }], error: null } }))
   const sql = (await toolsFor(c)).find((t) => t.name === 'run_sql')!
   assertEquals(await sql.run({ query: '\n select 1 as n ' }), '[{"n":1}]')
-  assertEquals(calls, [{ fn: 'rpc:operator_ask_sql', body: { query: 'select 1 as n' } }])
+  assertEquals(calls.filter((c) => c.fn !== 'rpc:dev_reader'), [{ fn: 'rpc:operator_ask_sql', body: { query: 'select 1 as n' } }])
   await assertRejects(() => sql.run({}), Error, 'Pass a query')
   const bad = (await toolsFor(ctx({}, {}, undefined, client({ operator_ask_sql: { data: null, error: { message: 'Only SELECT queries are allowed' } } })))).find((t) => t.name === 'run_sql')!
   await assertRejects(() => bad.run({ query: 'delete from users' }), Error, 'Only SELECT')
@@ -76,7 +89,7 @@ Deno.test('a manager sees only their sites in site performance and hourly cars',
   const feed = { fetched_at: 'now', report: { sites: { 'MightyWash 005': [{ date: '2026-12-20', cars: 100, sales: 5, hours: 10, labor_cost: 1 }], 'MightyWash 006': [{ date: '2026-12-20', cars: 200, sales: 5, hours: 10, labor_cost: 1 }] } } }
   const c = ctx({ role: 'manager' }, { allowedNumbers: new Set([5]) }, 'm@x.com', client({}, { 'site-performance': feed }))
   const tools = await toolsFor(c)
-  const d = JSON.parse(await tools.find((t) => t.name === 'get_site_performance')!.run({}))
+  const d = JSON.parse(await tools.find((t) => t.name === 'get_site_performance')!.run({}) as string)
   assertEquals(d.sites.map((s: Any) => s.number), [5])
   await assertRejects(() => tools.find((t) => t.name === 'hourly_cars')!.run({ start: '2026-12-01', end: '2026-12-01', sites: ['6'] }), Error, 'None of those sites')
 })

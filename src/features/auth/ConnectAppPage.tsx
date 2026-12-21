@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth'
 import { readViewAs } from '@/lib/viewAs'
 import { AuthLayout } from '@/features/auth/AuthLayout'
 import { appAt, canConnect, type ConnectorApp } from '@/features/auth/connectorApps'
+import { DEVELOPMENT_EMAILS } from '@/features/development/access'
 import { Button } from '@/components/ui/Button'
 
 const EXPIRED = 'This request has expired or was already used. Go back to the app you came from and connect again.'
@@ -100,6 +101,7 @@ export default function ConnectAppPage() {
     <AuthLayout title={`Connect ${app.name} to Operator`} subtitle={`Signed in as ${email}`}>
       <ul className="flex flex-col gap-3 text-sm text-ink">
         <Point ok>{app.name} can look up anything you can see in Operator AI: site performance, labor hours, memberships, work orders, invoices and more.</Point>
+        {app.developmentFiles && DEVELOPMENT_EMAILS.includes(email?.toLowerCase() ?? '') && <Point ok>{app.name} can open the files on the Development page.</Point>}
         <Point>{app.name} can&apos;t add, change or delete anything.</Point>
       </ul>
       <p className="mt-4 text-sm text-ink-muted">

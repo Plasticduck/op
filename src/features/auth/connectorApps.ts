@@ -1,9 +1,10 @@
 // The apps someone can connect to Operator, and who can. `emails` null is every login; a
 // list of emails (lower case) limits it to those. The connector keeps the same setting
 // and has the final say (supabase/functions/operator-mcp/oauth.ts): change both.
-export type ConnectorApp = { name: string; site: string; emails: string[] | null }
+// `developmentFiles`: it can also read the Development page's files, for the people on it.
+export type ConnectorApp = { name: string; site: string; emails: string[] | null; developmentFiles?: boolean }
 
-const CLAUDE: ConnectorApp = { name: 'Claude', site: 'claude.ai', emails: null }
+const CLAUDE: ConnectorApp = { name: 'Claude', site: 'claude.ai', emails: null, developmentFiles: true }
 const CHATGPT: ConnectorApp = { name: 'ChatGPT', site: 'chatgpt.com', emails: null }
 
 // ChatGPT's sign-ins go back through the connector, which sends them on to ChatGPT.
