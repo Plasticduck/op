@@ -87,6 +87,7 @@ const SignupPage = lz(() => import('@/features/auth/SignupPage'))
 const ForgotPasswordPage = lz(() => import('@/features/auth/ForgotPasswordPage'))
 const ResetPasswordPage = lz(() => import('@/features/auth/ResetPasswordPage'))
 const AcceptInvitePage = lz(() => import('@/features/auth/AcceptInvitePage'))
+const ConnectClaudePage = lz(() => import('@/features/auth/ConnectClaudePage'))
 const DashboardPage = lz(() => import('@/features/dashboard/DashboardPage'))
 const CommandCenterPage = lz(() => import('@/features/commandcenter/CommandCenterPage'))
 const SettingsLayout = lz(() => import('@/features/settings/SettingsLayout').then((m) => ({ default: m.SettingsLayout })))
@@ -250,6 +251,8 @@ export const router = createBrowserRouter([
   },
   { path: '/reset-password', element: s(<ResetPasswordPage />) },
   { path: '/invite/:token', element: s(<AcceptInvitePage />) },
+  // Claude connector: where someone approves Claude reading Operator as them.
+  { path: '/oauth/consent', element: s(<ConnectClaudePage />) },
 
   // Authenticated app
   {

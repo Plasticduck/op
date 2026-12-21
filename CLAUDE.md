@@ -141,6 +141,17 @@ but not what RLS allows. See **Access control** below.
   10-minute one, and CoreNav's lenses. Only the washes' canvas takes taps:
   shading, heat and drive times sit in lower panes with pointer-events off, and
   tappable overlays share the washes' canvas, sent to the back.
+  Claude connector: `operator-mcp` lets someone ask Claude itself (web, desktop, phone) about
+  Operator. They add `https://operator.washlyfe.com/mcp` as a custom connector in Claude, sign in
+  and approve it on `/oauth/consent` (`features/auth/ConnectClaudePage.tsx`). It offers Operator AI's
+  own lookups, run as them, and can only read. What the two share (the database description, who may
+  see which sites, site performance) is in `ask-operator/site_data.ts`; a new Operator AI data tool
+  must also be added to `operator-mcp/tools.ts`. Sign-in is Supabase Auth's OAuth server with one
+  client, Claude (open registration stays off). A Supabase token is a full login, writes included, so
+  Claude is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
+  hand it the real one. `vercel.json` sends /mcp and the /.well-known/oauth-* addresses to the
+  function. Pre-launch: kevan@washlyfe.com only, listed in `oauth.ts` and `features/auth/claudeConnector.ts`
+  (null in both opens it, after the `operator_ask_sql` hardening is in).
 - **Payments:** Stripe — subscription billing (embedded pricing table on the
   Billing page, Checkout from the BillingGate lock screen, Customer Portal,
   webhook, per-site quantity for Multi-Site) and **Stripe Connect** for per-site
@@ -452,7 +463,7 @@ or work by URL but stay hidden. A super admin grant opens one for a single perso
 <name>`. Add `--no-verify-jwt` for functions that are hit without a Supabase
 session or do their own auth: `tips-public`, `enter-demo`, `work-request-portal`, `it-scan-public`, `mi-scan-public`,
 `public-schedules`, `accept-invite`, `stripe-webhook`, `invoice-inbound`,
-`sms-optin`, `qbwc` (the QuickBooks Web Connector; see docs/quickbooks), `driver-assign`
+`sms-optin`, `operator-mcp` (the Claude connector), `qbwc` (the QuickBooks Web Connector; see docs/quickbooks), `driver-assign`
 (the Driver Assignment phone app), the
 `google-oauth-*` / `google-calendar-*` functions, and the `billing-*` functions. Each such function says so in its header comment;
 `config.toml` also sets `verify_jwt = false` for some. Conventions:

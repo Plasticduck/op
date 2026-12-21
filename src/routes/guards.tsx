@@ -160,7 +160,8 @@ export function RequireEmailsOrRoles({ allow, roles, children }: { allow: string
 // would yank the user off the signup form mid-submit.
 export function RedirectIfAuthed() {
   const { session, profile, loading } = useAuth()
+  const from = (useLocation().state as { from?: string } | null)?.from
   if (loading) return <FullScreenLoader />
-  if (session && profile) return <Navigate to="/app/dashboard" replace />
+  if (session && profile) return <Navigate to={from ?? '/app/dashboard'} replace />
   return <Outlet />
 }

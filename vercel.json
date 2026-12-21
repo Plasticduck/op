@@ -9,6 +9,12 @@
     { "source": "/ss/", "destination": "/ss.html" },
     { "source": "/driverassignment", "destination": "/driverassignment.html" },
     { "source": "/driverassignment/", "destination": "/driverassignment.html" },
+    { "source": "/mcp", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp" },
+    { "source": "/mcp/token", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp/token" },
+    { "source": "/mcp/register", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp/register" },
+    { "source": "/.well-known/oauth-protected-resource", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp/protected-resource" },
+    { "source": "/.well-known/oauth-protected-resource/mcp", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp/protected-resource" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "https://ppwjqifyyihesuoubixk.supabase.co/functions/v1/operator-mcp/authorization-server" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

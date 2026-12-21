@@ -2,6 +2,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { ISOLVED_NOTE } from './isolved.ts'
 import { ISOLVED_ONLY, siteWatchHoursRefusal, withoutHours } from './labor_hours.ts'
+import { SCHEMA, buildPerf } from './site_data.ts'
 
 Deno.test('a query for SiteWatch hours is refused', () => {
   assert(siteWatchHoursRefusal('select site, sum(hours) as h from site_performance_days group by 1'))
@@ -27,12 +28,14 @@ Deno.test('the iSolved note carries the rule and no longer offers SiteWatch hour
   assert(!ISOLVED_NOTE.includes('say which one you used'))
 })
 
-// index.ts starts a server, so its text is checked: no hours in what the model is sent.
-Deno.test('get_site_performance and the schema have no hours', async () => {
-  const src = await Deno.readTextFile(new URL('./index.ts', import.meta.url))
-  const perf = src.slice(src.indexOf('function buildPerf('), src.indexOf('Deno.serve('))
-  const entry = perf.slice(perf.indexOf('const entry'))
-  assert(!/^\s*hours(_worked)?:/m.test(entry))
-  const line = src.split('\n').find((l) => l.startsWith('site_performance_days('))!
+// No hours in what the model is sent, in a summary or one site's days.
+Deno.test('get_site_performance and the schema have no hours', () => {
+  const feed = { report: { sites: { 'MightyWash 005': [{ date: '2026-12-20', cars: 100, sales: 5, hours: 40, hours_worked: 40, labor_cost: 1 }] } } }
+  for (const site of [null, '5']) {
+    const text = JSON.stringify(buildPerf(feed, null, site, 30))
+    assert(text.includes('"cars":100'))
+    assert(!/"hours(_worked)?":/.test(text))
+  }
+  const line = SCHEMA.split('\n').find((l) => l.startsWith('site_performance_days('))!
   assert(!/\bhours\b/.test(line.slice(0, line.indexOf(')'))))
 })
