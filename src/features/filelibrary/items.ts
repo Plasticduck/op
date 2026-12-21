@@ -1,8 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
-import type { DevFile, DevFolder } from '@/lib/queries/development'
+import type { LibFile, LibFolder } from '@/lib/queries/fileLibrary'
 
 // One row in a list: a folder or a file.
-export type Item = { type: 'folder'; folder: DevFolder } | { type: 'file'; file: DevFile }
+export type Item = { type: 'folder'; folder: LibFolder } | { type: 'file'; file: LibFile }
 export const itemKey = (i: Item) => (i.type === 'folder' ? `d:${i.folder.id}` : `f:${i.file.id}`)
 export const itemName = (i: Item) => (i.type === 'folder' ? i.folder.name : i.file.name)
 

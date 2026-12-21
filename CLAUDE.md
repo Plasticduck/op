@@ -233,6 +233,11 @@ src/
                             for on a schedule, with categories, sites, files, activity log and per-subscription timed alert emails
                             (subs-alerts, cron every 15 min; date rules in its schedule.ts, copied to the page), Add from a receipt
                             (subs-extract) and Find in Gmail (subs-gmail-scan, no stored token). Migration 0291; read docs/subscriptions/NOTES.md
+    filelibrary/            The shared file directory (folders, in-page previews, versions, trash) behind two pages, each a Library
+                            (library.ts) over lib/queries/fileLibrary.ts with its own tables and access: Development (/app/development,
+                            five people, dev_* tables, migration 0294, emails and texts on changes) and Documents (/app/documents,
+                            everyone in the company reads, Admins, managers and technicians change, doc_* tables, 0301, and nobody
+                            is emailed or texted: Kevan's call). The old per-site public.documents rows are kept but unused
     maintenance/            Chemicals, Maintenance Orders, inventory/ (Maintenance Inventory) and log/ (Maintenance Log), see docs/maintenance-inventory
                             (its Tunnel tab's 3D view, plain three.js: docs/maintenance-inventory/TUNNEL.md)
                             tunnelconfig/: Tunnel Configuration (/app/tunnel-configuration), each site's tunnel laid out on the
@@ -310,7 +315,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0293.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0301.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

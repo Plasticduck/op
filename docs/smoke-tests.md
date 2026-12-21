@@ -24,7 +24,7 @@ Run `npm run dev` and work through these.
 - [ ] Downtime → log → equipment shows "down" → mark resolved → duration computed.
 - [ ] Checklists → create with items → open detail → tap items → Mark complete → appears in history + "done today".
 - [ ] Closeouts → submit today → locked → unlock with reason (History button shows the audit row).
-- [ ] Documents → upload → View (signed URL) → archive.
+- [ ] Documents → new folder → upload → open it in the page → delete → Undo → delete → Trash → restore. No email or text goes out. As an employee: view and download only.
 - [ ] Contacts / Supplies → CRUD + status pipeline.
 
 ## People

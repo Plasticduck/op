@@ -11,7 +11,6 @@ export type Checklist = T['checklists']['Row']
 export type ChecklistItem = T['checklist_items']['Row']
 export type ChecklistCompletion = T['checklist_completions']['Row']
 export type Closeout = T['closeouts']['Row']
-export type DocumentRow = T['documents']['Row']
 export type Contact = T['contacts']['Row']
 export type SupplyRequest = T['supplies_requests']['Row']
 
@@ -222,21 +221,6 @@ export const closeouts = {
     supabase.from('closeouts').insert(row).select().single(),
   update: (id: string, patch: T['closeouts']['Update']) =>
     supabase.from('closeouts').update(patch).eq('id', id),
-}
-
-// ---- Documents -------------------------------------------------------------
-export const documents = {
-  list: (loc: string) =>
-    supabase
-      .from('documents')
-      .select('*')
-      .eq('location_id', loc)
-      .eq('archived', false)
-      .order('created_at', { ascending: false }),
-  create: (row: T['documents']['Insert']) =>
-    supabase.from('documents').insert(row).select().single(),
-  archive: (id: string) =>
-    supabase.from('documents').update({ archived: true }).eq('id', id),
 }
 
 // ---- Contacts --------------------------------------------------------------

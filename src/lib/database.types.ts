@@ -3204,6 +3204,232 @@ export type Database = {
           },
         ]
       }
+      doc_file_versions: {
+        Row: {
+          account_id: string
+          created_at: string
+          created_by: string | null
+          file_id: string
+          id: string
+          mime: string | null
+          size: number
+          source: string
+          storage_path: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          created_by?: string | null
+          file_id: string
+          id?: string
+          mime?: string | null
+          size?: number
+          source?: string
+          storage_path: string
+          version: number
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          file_id?: string
+          id?: string
+          mime?: string | null
+          size?: number
+          source?: string
+          storage_path?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doc_file_versions_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_file_versions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_file_versions_file_id_fkey"
+            columns: ["file_id"]
+            isOneToOne: false
+            referencedRelation: "doc_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      doc_files: {
+        Row: {
+          account_id: string
+          created_at: string
+          created_by: string | null
+          folder_id: string | null
+          id: string
+          mime: string | null
+          name: string
+          size: number
+          storage_path: string
+          trashed_at: string | null
+          trashed_by: string | null
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          created_by?: string | null
+          folder_id?: string | null
+          id?: string
+          mime?: string | null
+          name: string
+          size?: number
+          storage_path: string
+          trashed_at?: string | null
+          trashed_by?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          folder_id?: string | null
+          id?: string
+          mime?: string | null
+          name?: string
+          size?: number
+          storage_path?: string
+          trashed_at?: string | null
+          trashed_by?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doc_files_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_files_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_files_folder_id_fkey"
+            columns: ["folder_id"]
+            isOneToOne: false
+            referencedRelation: "doc_folders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_files_trashed_by_fkey"
+            columns: ["trashed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_files_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      doc_folders: {
+        Row: {
+          account_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          parent_id: string | null
+          trashed_at: string | null
+          trashed_by: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          parent_id?: string | null
+          trashed_at?: string | null
+          trashed_by?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          parent_id?: string | null
+          trashed_at?: string | null
+          trashed_by?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doc_folders_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folders_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folders_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "doc_folders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folders_trashed_by_fkey"
+            columns: ["trashed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folders_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       documents: {
         Row: {
           archived: boolean
@@ -19826,6 +20052,8 @@ export type Database = {
       }
       dev_folder_objects: { Args: { p_folder: string }; Returns: string[] }
       dev_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
+      doc_carried_object: { Args: { p_name: string }; Returns: boolean }
+      doc_folder_objects: { Args: { p_folder: string }; Returns: string[] }
       employee_card_availability_ok: { Args: { a: Json }; Returns: boolean }
       employee_has_pin: { Args: { p_employee_id: string }; Returns: boolean }
       ensure_checklist_instance: {

@@ -4,10 +4,11 @@ import { timeAgo } from '@/lib/format'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
-import { development, type DevFile } from '@/lib/queries/development'
+import type { LibFile } from '@/lib/queries/fileLibrary'
 import { ItemIcon } from './ItemList'
 import type { Item } from './items'
-import { ROOT_LABEL, type Tree } from './tree'
+import { useLibrary } from './library'
+import type { Tree } from './tree'
 
 type Row = { item: Item; trashedAt: string; from: string | null }
 
@@ -21,11 +22,12 @@ export function TrashView({
   onError,
 }: {
   tree: Tree
-  files: DevFile[]
+  files: LibFile[]
   loading: boolean
   onChanged: () => void
   onError: (e: string | null) => void
 }) {
+  const { api } = useLibrary()
   const [busy, setBusy] = useState<string | null>(null)
   const [forever, setForever] = useState<Row[] | null>(null)
 
@@ -52,8 +54,8 @@ export function TrashView({
       const name = n === 0 ? undefined : `${baseName(row)} (restored${n > 1 ? ` ${n}` : ''})${extName(row)}`
       err =
         row.item.type === 'folder'
-          ? await development.restoreFolder(row.item.folder.id, { ...(name ? { name } : {}), ...(moved ? { parent_id: home } : {}) })
-          : await development.restoreFile(row.item.file.id, { ...(name ? { name } : {}), ...(moved ? { folder_id: home } : {}) })
+          ? await api.restoreFolder(row.item.folder.id, { ...(name ? { name } : {}), ...(moved ? { parent_id: home } : {}) })
+          : await api.restoreFile(row.item.file.id, { ...(name ? { name } : {}), ...(moved ? { folder_id: home } : {}) })
       if (!err || !/already something called|already taken/.test(err)) break
     }
     setBusy(null)
@@ -66,7 +68,7 @@ export function TrashView({
     for (const row of list) {
       setBusy(keyOf(row))
       const err =
-        row.item.type === 'folder' ? await development.deleteFolderForever(row.item.folder.id) : await development.deleteFileForever(row.item.file.id)
+        row.item.type === 'folder' ? await api.deleteFolderForever(row.item.folder.id) : await api.deleteFileForever(row.item.file.id)
       if (err) {
         onError(err)
         break
@@ -113,7 +115,7 @@ export function TrashView({
                       <span className="truncate font-medium text-ink">{nameOf(row)}</span>
                     </span>
                   </td>
-                  <td className="hidden truncate px-3 py-2 text-ink-muted md:table-cell">{row.from && tree.byId.has(row.from) ? tree.label(row.from) : ROOT_LABEL}</td>
+                  <td className="hidden truncate px-3 py-2 text-ink-muted md:table-cell">{row.from && tree.byId.has(row.from) ? tree.label(row.from) : tree.root}</td>
                   <td className="hidden truncate whitespace-nowrap px-3 py-2 text-ink-muted sm:table-cell">{timeAgo(row.trashedAt)}</td>
                   <td className="px-3 py-1.5 text-right">
                     {busy === key ? (

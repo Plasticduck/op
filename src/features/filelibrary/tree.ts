@@ -1,25 +1,25 @@
-import type { DevFolder } from '@/lib/queries/development'
+import type { LibFolder } from '@/lib/queries/fileLibrary'
 
 // The folder list, read as a tree: paths for breadcrumbs, what sits inside what, and which
 // folders are out of sight because they or a folder above them is in the trash.
 export type Tree = {
-  byId: Map<string, DevFolder>
+  byId: Map<string, LibFolder>
   // Live child folders of a folder (null = the top level), by name.
-  children: (parentId: string | null) => DevFolder[]
+  children: (parentId: string | null) => LibFolder[]
   // The folders from the top down to this one.
-  path: (id: string | null) => DevFolder[]
+  path: (id: string | null) => LibFolder[]
   // In the trash, or inside a folder that is.
   hidden: (id: string | null) => boolean
   // The folder and everything under it.
   under: (id: string) => Set<string>
   label: (id: string | null) => string
+  root: string
 }
 
-export const ROOT_LABEL = 'Development'
-
-export function buildTree(folders: DevFolder[]): Tree {
+// `root` is what the top level is called: the page's name.
+export function buildTree(folders: LibFolder[], root: string): Tree {
   const byId = new Map(folders.map((f) => [f.id, f]))
-  const kids = new Map<string | null, DevFolder[]>()
+  const kids = new Map<string | null, LibFolder[]>()
   for (const f of folders) {
     const list = kids.get(f.parent_id) ?? []
     list.push(f)
@@ -27,8 +27,8 @@ export function buildTree(folders: DevFolder[]): Tree {
   }
   for (const list of kids.values()) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 
-  const path = (id: string | null): DevFolder[] => {
-    const out: DevFolder[] = []
+  const path = (id: string | null): LibFolder[] => {
+    const out: LibFolder[] = []
     const seen = new Set<string>()
     let cur = id ? byId.get(id) : undefined
     while (cur && !seen.has(cur.id)) {
@@ -72,6 +72,7 @@ export function buildTree(folders: DevFolder[]): Tree {
     path,
     hidden,
     under,
-    label: (id) => [ROOT_LABEL, ...path(id).map((f) => f.name)].join(' / '),
+    label: (id) => [root, ...path(id).map((f) => f.name)].join(' / '),
+    root,
   }
 }

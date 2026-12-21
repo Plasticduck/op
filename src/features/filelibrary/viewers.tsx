@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { development } from '@/lib/queries/development'
 import { loadPdfjs } from '@/lib/pdfThumb'
 import { decodeHeic, releaseHeic } from '@/features/maintenance/inventory/tunnel/photos/heic'
 import { extOf } from './fileTypes'
 import { useFitWidth } from './fitWidth'
+import { useLibrary } from './library'
 
 // The built-in viewers. Each one is handed a stored copy and shows it in the page, so nobody
 // has to download a file to see it. Word, PowerPoint and spreadsheets are read in the
@@ -33,11 +33,12 @@ function useFail(onFail: ViewProps['onFail']) {
 }
 
 function useBlob(path: string, onFail: ViewProps['onFail']): Blob | null {
+  const { api } = useLibrary()
   const fail = useFail(onFail)
   const [blob, setBlob] = useState<{ path: string; blob: Blob } | null>(null)
   useEffect(() => {
     let live = true
-    void development.blob(path).then((b) => {
+    void api.blob(path).then((b) => {
       if (!live) return
       if (b) setBlob({ path, blob: b })
       else fail.current("Operator couldn't load this file.")
@@ -45,16 +46,17 @@ function useBlob(path: string, onFail: ViewProps['onFail']): Blob | null {
     return () => {
       live = false
     }
-  }, [path, fail])
+  }, [api, path, fail])
   return blob?.path === path ? blob.blob : null
 }
 
 function useLink(path: string, onFail: ViewProps['onFail']): string | null {
+  const { api } = useLibrary()
   const fail = useFail(onFail)
   const [link, setLink] = useState<{ path: string; url: string } | null>(null)
   useEffect(() => {
     let live = true
-    void development.link(path).then((url) => {
+    void api.link(path).then((url) => {
       if (!live) return
       if (url) setLink({ path, url })
       else fail.current("Operator couldn't load this file.")
@@ -62,7 +64,7 @@ function useLink(path: string, onFail: ViewProps['onFail']): string | null {
     return () => {
       live = false
     }
-  }, [path, fail])
+  }, [api, path, fail])
   return link?.path === path ? link.url : null
 }
 

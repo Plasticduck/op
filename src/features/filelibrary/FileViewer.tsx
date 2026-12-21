@@ -3,11 +3,12 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download, History, Loader2, type 
 import { cn } from '@/lib/utils'
 import { dateTime, timeAgo } from '@/lib/format'
 import { Button } from '@/components/ui/Button'
-import { development, type DevFile, type DevVersion } from '@/lib/queries/development'
+import type { LibFile, LibVersion } from '@/lib/queries/fileLibrary'
 import { canPreview, extOf, fileSize, kindOf, KIND_COLOR, KIND_ICON, type FileKind } from './fileTypes'
 import { DocxView, ImageView, MediaView, PdfView, SheetView, TextView, type ViewProps } from './viewers'
 import { PptxView } from './PptxView'
 import { downloadStored } from './download'
+import { useLibrary } from './library'
 
 // A file opened full screen, the way OneDrive shows one: the file in the middle, the arrows
 // (or the arrow keys) to step through the folder, and its versions on the side.
@@ -22,17 +23,18 @@ export function FileViewer({
   onOpen,
   onChanged,
 }: {
-  file: DevFile
-  siblings: DevFile[]
+  file: LibFile
+  siblings: LibFile[]
   where: string
   userId: string
   versionsOpen: boolean
   onVersionsOpen: (open: boolean) => void
   onClose: () => void
-  onOpen: (f: DevFile) => void
+  onOpen: (f: LibFile) => void
   onChanged: () => void
 }) {
-  const [viewing, setViewing] = useState<DevVersion | null>(null)
+  const { api, canEdit } = useLibrary()
+  const [viewing, setViewing] = useState<LibVersion | null>(null)
   const [failed, setFailed] = useState<{ path: string; why: string } | null>(null)
   const kind = kindOf(file.name, file.mime)
   const Icon = KIND_ICON[kind]
@@ -43,7 +45,7 @@ export function FileViewer({
   const next = at >= 0 && at < siblings.length - 1 ? siblings[at + 1] : null
 
   const go = useCallback(
-    (f: DevFile | null) => {
+    (f: LibFile | null) => {
       if (!f) return
       setViewing(null)
       onOpen(f)
@@ -87,7 +89,7 @@ export function FileViewer({
           </p>
         </div>
         <TopButton icon={History} label={`Versions (${file.version})`} active={versionsOpen} onClick={() => onVersionsOpen(!versionsOpen)} />
-        <TopButton icon={Download} label="Download" onClick={() => void downloadStored(path, file.name)} />
+        <TopButton icon={Download} label="Download" onClick={() => void downloadStored(api, path, file.name)} />
       </header>
 
       {shown && (
@@ -95,7 +97,7 @@ export function FileViewer({
           <span className="min-w-0 flex-1">
             You're looking at version {shown.version} from {dateTime(shown.created_at)}.
           </span>
-          <RestoreButton file={file} version={shown} userId={userId} onDone={() => { setViewing(null); onChanged() }} />
+          {canEdit && <RestoreButton file={file} version={shown} userId={userId} onDone={() => { setViewing(null); onChanged() }} />}
           <Button size="sm" variant="secondary" onClick={() => setViewing(null)}>
             Back to the current version
           </Button>
@@ -105,7 +107,7 @@ export function FileViewer({
       <div className="relative flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           {fail || !canPreview(file.name, file.mime) ? (
-            <NoPreview kind={kind} name={file.name} why={fail ?? noPreviewWhy(file.name)} onDownload={() => void downloadStored(path, file.name)} />
+            <NoPreview kind={kind} name={file.name} why={fail ?? noPreviewWhy(file.name)} onDownload={() => void downloadStored(api, path, file.name)} />
           ) : (
             <Viewer key={path} kind={kind} path={path} name={file.name} mime={file.mime} onFail={onFail} />
           )}
@@ -226,18 +228,19 @@ function VersionsPanel({
   onClose,
   onChanged,
 }: {
-  file: DevFile
+  file: LibFile
   userId: string
-  viewing: DevVersion | null
-  onView: (v: DevVersion) => void
+  viewing: LibVersion | null
+  onView: (v: LibVersion) => void
   onClose: () => void
   onChanged: () => void
 }) {
-  const [rows, setRows] = useState<{ fileId: string; version: number; list: DevVersion[] } | null>(null)
+  const { api, canEdit } = useLibrary()
+  const [rows, setRows] = useState<{ fileId: string; version: number; list: LibVersion[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    void development.versions(file.id).then(({ data, error }) => {
+    void api.versions(file.id).then(({ data, error }) => {
       if (!live) return
       setRows({ fileId: file.id, version: file.version, list: data })
       setError(error)
@@ -245,7 +248,7 @@ function VersionsPanel({
     return () => {
       live = false
     }
-  }, [file.id, file.version])
+  }, [api, file.id, file.version])
   const list = rows?.fileId === file.id && rows.version === file.version ? rows.list : null
   const previewable = canPreview(file.name, file.mime)
 
@@ -287,8 +290,8 @@ function VersionsPanel({
                         View
                       </Button>
                     )}
-                    {!current && <RestoreButton file={file} version={v} userId={userId} onDone={onChanged} />}
-                    <Button size="sm" variant="ghost" onClick={() => void downloadStored(v.storage_path, file.name)}>
+                    {canEdit && !current && <RestoreButton file={file} version={v} userId={userId} onDone={onChanged} />}
+                    <Button size="sm" variant="ghost" onClick={() => void downloadStored(api, v.storage_path, file.name)}>
                       Download
                     </Button>
                   </div>
@@ -302,7 +305,8 @@ function VersionsPanel({
   )
 }
 
-function RestoreButton({ file, version, userId, onDone }: { file: DevFile; version: DevVersion; userId: string; onDone: () => void }) {
+function RestoreButton({ file, version, userId, onDone }: { file: LibFile; version: LibVersion; userId: string; onDone: () => void }) {
+  const { api } = useLibrary()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
@@ -313,7 +317,7 @@ function RestoreButton({ file, version, userId, onDone }: { file: DevFile; versi
         onClick={async () => {
           setBusy(true)
           setError(null)
-          const err = await development.restoreVersion(file, version, userId)
+          const err = await api.restoreVersion(file, version, userId)
           setBusy(false)
           if (err) setError(err)
           else onDone()

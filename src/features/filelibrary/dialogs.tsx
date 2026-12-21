@@ -5,7 +5,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { badName } from './fileTypes'
-import { ROOT_LABEL, type Tree } from './tree'
+import type { Tree } from './tree'
 
 type NameProps = {
   open: boolean
@@ -145,7 +145,7 @@ export function MoveDialog({
   return (
     <Modal open={open} onClose={onClose} title={count === 1 ? 'Move 1 item' : `Move ${count} items`} description="Pick the folder to move to." size="md">
       <div className="flex flex-col gap-3">
-        <ul className="max-h-[50vh] overflow-y-auto rounded-md border border-border p-1">{row(null, ROOT_LABEL, 0)}</ul>
+        <ul className="max-h-[50vh] overflow-y-auto rounded-md border border-border p-1">{row(null, tree.root, 0)}</ul>
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>

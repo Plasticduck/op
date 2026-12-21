@@ -3,9 +3,10 @@ import { ArrowDown, ArrowUp, EllipsisVertical, Folder } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { timeAgo } from '@/lib/format'
 import { renderPdfThumb } from '@/lib/pdfThumb'
-import { development, type DevFile } from '@/lib/queries/development'
+import type { LibFile } from '@/lib/queries/fileLibrary'
 import { fileSize, kindOf, KIND_COLOR, KIND_ICON } from './fileTypes'
 import { itemKey, itemName, type Item, type MenuAction, type Sort, type SortKey } from './items'
+import { useLibrary } from './library'
 
 type ListProps = {
   items: Item[]
@@ -157,7 +158,8 @@ export function ItemIcon({ item, className }: { item: Item; className?: string }
 // scrolls into view; everything else shows its app's icon.
 const thumbUrls = new Map<string, string | null>()
 
-function Thumb({ file }: { file: DevFile }) {
+function Thumb({ file }: { file: LibFile }) {
+  const { api } = useLibrary()
   const kind = kindOf(file.name, file.mime)
   const box = useRef<HTMLDivElement>(null)
   const [src, setSrc] = useState<string | null>(() => thumbUrls.get(file.storage_path) ?? null)
@@ -170,7 +172,7 @@ function Thumb({ file }: { file: DevFile }) {
     const io = new IntersectionObserver(async ([e]) => {
       if (!e.isIntersecting) return
       io.disconnect()
-      const url = await development.link(file.storage_path)
+      const url = await api.link(file.storage_path)
       let out: string | null = url
       if (url && kind === 'pdf') out = await renderPdfThumb(url, file.storage_path, 320)
       thumbUrls.set(file.storage_path, out)
@@ -181,7 +183,7 @@ function Thumb({ file }: { file: DevFile }) {
       live = false
       io.disconnect()
     }
-  }, [wants, kind, file.storage_path])
+  }, [api, wants, kind, file.storage_path])
   const Icon = KIND_ICON[kind]
   return (
     <div ref={box} className="relative grid size-full place-items-center overflow-hidden">

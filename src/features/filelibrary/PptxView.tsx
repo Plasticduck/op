@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { development } from '@/lib/queries/development'
+import { useLibrary } from './library'
 import { Loading, type ViewProps } from './viewers'
 
 // PowerPoint, drawn in the browser by @aiden0z/pptx-renderer (loaded only when a deck is
@@ -7,6 +7,7 @@ import { Loading, type ViewProps } from './viewers'
 // and are drawn as they scroll into view. Charts keep their data but not always the deck's
 // exact colors, and SmartArt isn't drawn; PowerPoint itself shows those.
 export function PptxView({ path, onFail }: ViewProps) {
+  const { api } = useLibrary()
   const scroller = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const fail = useRef(onFail)
@@ -23,7 +24,7 @@ export function PptxView({ path, onFail }: ViewProps) {
     let viewer: { destroy(): void } | null = null
     void (async () => {
       try {
-        const [blob, lib] = await Promise.all([development.blob(path), import('@aiden0z/pptx-renderer')])
+        const [blob, lib] = await Promise.all([api.blob(path), import('@aiden0z/pptx-renderer')])
         if (ctrl.signal.aborted) return
         if (!blob) return fail.current("Operator couldn't load this file.")
         const v = await lib.PptxViewer.open(blob, box, {
