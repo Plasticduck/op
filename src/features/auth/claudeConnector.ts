@@ -1,7 +1,7 @@
-// Who can connect Claude to Operator while Kevan tries it. Set to null to open it to
-// every login. The connector keeps the same list and has the final say
+// Who can connect Claude to Operator. null is every login; a list of emails (lower
+// case) limits it to those. The connector keeps the same setting and has the final say
 // (supabase/functions/operator-mcp/oauth.ts): change both.
-const CLAUDE_CONNECTOR_EMAILS: string[] | null = ['kevan@washlyfe.com']
+const CLAUDE_CONNECTOR_EMAILS: string[] | null = null
 
 export function canConnectClaude(email: string | null | undefined): boolean {
   if (!email) return false

@@ -150,8 +150,8 @@ but not what RLS allows. See **Access control** below.
   client, Claude (open registration stays off). A Supabase token is a full login, writes included, so
   Claude is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
   hand it the real one. `vercel.json` sends /mcp and the /.well-known/oauth-* addresses to the
-  function. Pre-launch: kevan@washlyfe.com only, listed in `oauth.ts` and `features/auth/claudeConnector.ts`
-  (null in both opens it). Both read the database through `operator_ask_sql`, which refuses anything that
+  function. Open to every login; a list of emails in both `oauth.ts` and `features/auth/claudeConnector.ts`
+  would limit it again (null = everyone). Both read the database through `operator_ask_sql`, which refuses anything that
   could change who a query runs as and needs a signed-in caller (0303): keep both when changing it.
 - **Payments:** Stripe — subscription billing (embedded pricing table on the
   Billing page, Checkout from the BillingGate lock screen, Customer Portal,

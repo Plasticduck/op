@@ -32,11 +32,13 @@ Deno.test('metadata: Claude checks the resource address exactly', () => {
 })
 
 Deno.test('who may connect', () => {
-  assert(mayConnect('Kevan@WashLyfe.com'))
-  assert(!mayConnect('kjowers@mighty-wash.com'))
+  // Every login, as shipped.
+  assert(mayConnect('someone@mighty-wash.com'))
   assert(!mayConnect(null))
-  assert(mayConnect('anyone@x.com', null))
-  assert(!mayConnect('', null))
+  assert(!mayConnect(''))
+  // A list limits it to the people on it.
+  assert(mayConnect('Kevan@WashLyfe.com', ['kevan@washlyfe.com']))
+  assert(!mayConnect('someone@mighty-wash.com', ['kevan@washlyfe.com']))
 })
 
 Deno.test('register: Claude only', () => {
@@ -84,8 +86,8 @@ Deno.test('code exchange: refusals', async () => {
   assertEquals((await token(codeForm({ redirect_uri: 'https://evil.test' }), await deps(good))).body.error, 'invalid_grant')
   assertEquals((await token(codeForm({ code_verifier: '' }), await deps(good))).body.error, 'invalid_request')
   assertEquals((await token(codeForm({ grant_type: 'password' }), await deps(good))).body.error, 'unsupported_grant_type')
-  // Someone else's login gets nothing, even with a good code.
-  const other = await token(codeForm(), await deps({ status: 200, body: { access_token: jwt('someone@mighty-wash.com'), refresh_token: 'r' } }))
+  // A login we can't name gets nothing, even with a good code.
+  const other = await token(codeForm(), await deps({ status: 200, body: { access_token: 'nonsense', refresh_token: 'r' } }))
   assertEquals([other.status, other.body.error, other.body.access_token], [400, 'access_denied', undefined])
   // A raw Supabase refresh token isn't accepted, nor is a sealed access token.
   const d = await deps(good)

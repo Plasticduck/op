@@ -63,7 +63,7 @@ const centralDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/
 // Sent when Claude connects. Clients may show only the start of it, so the detail is
 // in operator_guide.
 export const INSTRUCTIONS =
-  "Operator is the user's car wash operations system (Mighty Wash). These tools read live business data and cannot change anything: if asked to add, edit, approve or delete something, say it has to be done in Operator (operator.washlyfe.com). Call operator_guide first in a conversation: it lists the database tables and says which tool answers what. Labor hours come only from the iSolved tools. Every result is already limited to what this person may see, so an empty result means nothing they can see, not that nothing exists. Give the real numbers, never estimates."
+  "Operator is the user's car wash operations system. These tools read live business data and cannot change anything: if asked to add, edit, approve or delete something, say it has to be done in Operator (operator.washlyfe.com). Call operator_guide first in a conversation: it lists the database tables and says which tool answers what. Labor hours come only from the iSolved tools. Every result is already limited to what this person may see, so an empty result means nothing they can see, not that nothing exists. Give the real numbers, never estimates."
 
 const GUIDE_TOOL = {
   name: 'operator_guide',

@@ -21,10 +21,10 @@ export const RESOURCE_METADATA = `${SITE}/.well-known/oauth-protected-resource/m
 // Where Claude's web, desktop and phone apps come back to after sign-in.
 export const CLAUDE_CALLBACKS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']
 
-// Who may use the connector while Kevan tries it. null opens it to every login, each
-// seeing what Operator AI would show them. The approval page keeps the same list
-// (src/features/auth/claudeConnector.ts): change both.
-export const CONNECTOR_EMAILS: string[] | null = ['kevan@washlyfe.com']
+// Who may use the connector. null is every login, each seeing what Operator AI would
+// show them; a list of emails (lower case) limits it to those. The approval page keeps
+// the same setting (src/features/auth/claudeConnector.ts): change both.
+export const CONNECTOR_EMAILS: string[] | null = null
 
 export const mayConnect = (email: string | null | undefined, list: string[] | null = CONNECTOR_EMAILS): boolean =>
   !!email && (list === null || list.includes(email.trim().toLowerCase()))

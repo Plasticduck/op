@@ -50,11 +50,11 @@ Run `npm run dev` and work through these.
 - `npm run build` — type-check + production build.
 - `npm run lint` — eslint.
 
-## Claude connector (kevan@washlyfe.com)
+## Claude connector (every login)
 
-1. In Claude, open Settings > Connectors, add a custom connector with `https://operator.washlyfe.com/mcp`, then click Connect.
-2. Operator's approval page shows "Signed in as kevan@washlyfe.com". Allow returns to Claude, connected. Cancel returns without connecting.
+1. In Claude, open claude.ai/customize/connectors, add a custom connector with `https://operator.washlyfe.com/mcp` (sign-in method OAuth, Automatic registration), then click Connect. On a Team or Enterprise plan an Owner adds it once under Organization settings > Connectors and each person clicks Connect.
+2. Operator's approval page shows "Signed in as (your email)". Allow returns to Claude, connected. Cancel returns without connecting.
 3. Signed out first: the page asks for a sign-in, then comes back to the approval.
 4. Ask Claude "How many cars did each Mighty Wash site do yesterday?" The numbers match Operator AI.
 5. Ask Claude to change a work order. It says that has to be done in Operator.
-6. Another login sees "Connecting Claude is not turned on for (email) yet".
+6. Connected as a manager, ask Claude for hourly cars at a site that isn't theirs. It says they can't see that site.
