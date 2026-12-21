@@ -1,17 +1,18 @@
 // deno test --no-lock --node-modules-dir=none supabase/functions/operator-mcp/oauth_test.ts
 import { assert, assertEquals, assertNotEquals } from 'jsr:@std/assert@1'
-import { CLAUDE_CALLBACKS, RESOURCE, emailIn, mayConnect, register, resourceMetadata, seal, sealKey, serverMetadata, token, unseal, type TokenDeps } from './oauth.ts'
+import { CLAUDE_CALLBACKS, RESOURCE, appIn, authorize, callback, callbackUrl, emailIn, forThisConnector, mayConnect, register, resourceMetadata, seal, sealKey, serverMetadata, token, unseal, type Clients, type Reply, type TokenDeps } from './oauth.ts'
 
 const secret = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
-const jwt = (email: string) => `h.${btoa(JSON.stringify({ sub: 'u1', email })).replace(/=+$/, '')}.s`
+const jwt = (email: string, client_id?: string) => `h.${btoa(JSON.stringify({ sub: 'u1', email, client_id })).replace(/=+$/, '')}.s`
+const clients: Clients = { claude: { id: 'cid', secret: 'shh' }, chatgpt: { id: 'gid', secret: 'gshh' } }
+const GPT = 'https://chatgpt.com/connector/oauth/Ab_1-z'
 
 async function deps(reply: { status: number; body: unknown } | Error, sent: { url?: string; body?: URLSearchParams; auth?: string } = {}): Promise<TokenDeps> {
   return {
     key: await sealKey(secret),
     supabaseUrl: 'https://sb.test',
     anonKey: 'anon',
-    clientId: 'cid',
-    clientSecret: 'shh',
+    clients,
     fetch: ((url: string, init: RequestInit) => {
       if (reply instanceof Error) return Promise.reject(reply)
       sent.url = url
@@ -24,6 +25,16 @@ async function deps(reply: { status: number; body: unknown } | Error, sent: { ur
 const codeForm = (over: Record<string, string> = {}) =>
   new URLSearchParams({ grant_type: 'authorization_code', client_id: 'cid', code: 'c', code_verifier: 'v', redirect_uri: CLAUDE_CALLBACKS[0], resource: RESOURCE, ...over })
 
+const quiet = (fn: () => void) => {
+  const log = console.log
+  console.log = () => {}
+  try {
+    fn()
+  } finally {
+    console.log = log
+  }
+}
+
 Deno.test('metadata: Claude checks the resource address exactly', () => {
   assertEquals(resourceMetadata().resource, 'https://operator.washlyfe.com/mcp')
   const m = serverMetadata('https://sb.test')
@@ -32,21 +43,32 @@ Deno.test('metadata: Claude checks the resource address exactly', () => {
 })
 
 Deno.test('who may connect', () => {
-  // Every login, as shipped.
-  assert(mayConnect('someone@mighty-wash.com'))
-  assert(!mayConnect(null))
-  assert(!mayConnect(''))
+  // Claude: every login. ChatGPT: the list.
+  assert(mayConnect('claude', 'someone@mighty-wash.com'))
+  assert(!mayConnect('claude', null))
+  assert(!mayConnect('claude', ''))
+  assert(mayConnect('chatgpt', 'Kevan@WashLyfe.com'))
+  assert(!mayConnect('chatgpt', 'someone@mighty-wash.com'))
   // A list limits it to the people on it.
-  assert(mayConnect('Kevan@WashLyfe.com', ['kevan@washlyfe.com']))
-  assert(!mayConnect('someone@mighty-wash.com', ['kevan@washlyfe.com']))
+  assert(mayConnect('claude', 'Kevan@WashLyfe.com', ['kevan@washlyfe.com']))
+  assert(!mayConnect('claude', 'someone@mighty-wash.com', ['kevan@washlyfe.com']))
 })
 
-Deno.test('register: Claude only', () => {
-  const ok = register({ redirect_uris: [CLAUDE_CALLBACKS[0]], client_name: 'Claude' }, 'cid')
+Deno.test('register: Claude and ChatGPT only, each with its own client', () => {
+  const ok = register({ redirect_uris: [CLAUDE_CALLBACKS[0]], client_name: 'Claude' }, clients)
   assertEquals([ok.status, ok.body.client_id, ok.body.token_endpoint_auth_method], [201, 'cid', 'none'])
-  for (const bad of [null, {}, { redirect_uris: [] }, { redirect_uris: ['https://evil.test/cb'] }, { redirect_uris: [CLAUDE_CALLBACKS[0], 'https://evil.test/cb'] }, { redirect_uris: ['https://claude.ai.evil.test/api/mcp/auth_callback'] }]) {
-    assertEquals(register(bad, 'cid').status, 400)
+  quiet(() => {
+    for (const bad of [null, {}, { redirect_uris: [] }, { redirect_uris: ['https://evil.test/cb'] }, { redirect_uris: [CLAUDE_CALLBACKS[0], 'https://evil.test/cb'] }, { redirect_uris: ['https://claude.ai.evil.test/api/mcp/auth_callback'] },
+      { redirect_uris: [CLAUDE_CALLBACKS[0], GPT] }, { redirect_uris: ['https://chatgpt.com/connector/oauth/a/../../evil'] }, { redirect_uris: ['https://chatgpt.com/connector/oauth/'] }, { redirect_uris: [`${GPT}?x=1`] }, { redirect_uris: ['http://chatgpt.com/connector/oauth/a'] }, { redirect_uris: ['https://chatgpt.com.evil.test/connector/oauth/a'] }]) {
+      assertEquals(register(bad, clients).status, 400)
+    }
+  })
+  for (const uri of [GPT, 'https://chatgpt.com/connector_platform_oauth_redirect']) {
+    const r = register({ redirect_uris: [uri] }, clients)
+    assertEquals([r.status, r.body.client_id, r.body.client_name], [201, 'gid', 'ChatGPT'])
   }
+  // Without its secrets ChatGPT is simply off.
+  quiet(() => assertEquals(register({ redirect_uris: [GPT] }, { claude: clients.claude }).status, 400))
 })
 
 Deno.test('sealed tokens open only here, only as what they are', async () => {
@@ -107,6 +129,64 @@ Deno.test('Supabase errors: expired means sign in again, trouble means retry', a
   } finally {
     console.error = err
   }
+})
+
+Deno.test('a sign-in asked for by another connector is refused', async () => {
+  for (const [r, ok] of [[RESOURCE, true], ['https://operator.washlyfe.com', true], ['https://evil.test/mcp', false], ['https://operator.washlyfe.com.evil.test/mcp', false], ['nonsense', false], [null, false]] as const) assertEquals(forThisConnector(r), ok, String(r))
+  const good = { status: 200, body: { access_token: jwt('kevan@washlyfe.com'), refresh_token: 'r' } }
+  const sent: { url?: string } = {}
+  assertEquals((await token(codeForm({ resource: 'https://evil.test/mcp' }), await deps(good, sent))).body.error, 'invalid_target')
+  assertEquals(sent.url, undefined)
+  const d = await deps(good)
+  for (const id of ['cid', 'gid']) {
+    const r = await authorize(new URLSearchParams({ client_id: id, redirect_uri: id === 'cid' ? CLAUDE_CALLBACKS[0] : GPT, resource: 'https://evil.test/mcp', response_type: 'code', code_challenge: 'x', code_challenge_method: 'S256' }), d) as Reply
+    assertEquals(r.body.error, 'invalid_target')
+  }
+})
+
+Deno.test('Claude goes to Supabase exactly as it asked', async () => {
+  const q = new URLSearchParams({ response_type: 'code', client_id: 'cid', redirect_uri: CLAUDE_CALLBACKS[0], code_challenge: 'x', code_challenge_method: 'S256', state: 'a b&c', resource: RESOURCE })
+  const r = await authorize(q, await deps({ status: 200, body: {} })) as { to: string }
+  const u = new URL(r.to)
+  assertEquals(u.origin + u.pathname, 'https://sb.test/auth/v1/oauth/authorize')
+  assertEquals([...u.searchParams], [...q])
+})
+
+Deno.test('ChatGPT: there and back, and the code only works from where it was asked for', async () => {
+  const sent: { url?: string; body?: URLSearchParams; auth?: string } = {}
+  const d = await deps({ status: 200, body: { access_token: jwt('kevan@washlyfe.com', 'gid'), refresh_token: 'rt-1', expires_in: 3600 } }, sent)
+  const ask = (over: Record<string, string> = {}) => new URLSearchParams({ response_type: 'code', client_id: 'gid', redirect_uri: GPT, code_challenge: 'x', code_challenge_method: 'S256', state: 'st 1', resource: RESOURCE, ...over })
+  const start = new URL((await authorize(ask(), d) as { to: string }).to).searchParams
+  assertEquals([start.get('client_id'), start.get('redirect_uri'), start.get('code_challenge'), start.get('resource')], ['gid', callbackUrl('https://sb.test'), 'x', RESOURCE])
+  assert(!start.get('state')!.includes('st 1'))
+
+  const back = new URL((await callback(new URLSearchParams({ code: 'real', state: start.get('state')! }), d) as { to: string }).to)
+  assertEquals([back.origin + back.pathname, back.searchParams.get('state')], [GPT, 'st 1'])
+  const code = back.searchParams.get('code')!
+  assert(!code.includes('real'))
+  const form = (over: Record<string, string> = {}) => new URLSearchParams({ grant_type: 'authorization_code', client_id: 'gid', code, code_verifier: 'v', redirect_uri: GPT, resource: RESOURCE, ...over })
+  const badForms: Record<string, string>[] = [{ redirect_uri: `${GPT}x` }, { code: 'real' }, { client_id: 'cid' }, { client_id: 'cid', redirect_uri: CLAUDE_CALLBACKS[0], code: 'c', resource: 'https://evil.test' }]
+  for (const bad of badForms) assertEquals((await token(form(bad), d)).status, 400)
+  assertEquals(sent.url, undefined)
+  const r = await token(form(), d)
+  assertEquals([r.status, sent.auth, sent.body!.get('code'), sent.body!.get('redirect_uri')], [200, `Basic ${btoa('gid:gshh')}`, 'real', callbackUrl('https://sb.test')])
+
+  // Cancelled: ChatGPT is told so.
+  const no = new URL((await callback(new URLSearchParams({ error: 'access_denied', state: start.get('state')! }), d) as { to: string }).to).searchParams
+  assertEquals([no.get('error'), no.get('state'), no.get('code')], ['access_denied', 'st 1', null])
+  // Old, made-up or missing requests go nowhere.
+  assertEquals((await callback(new URLSearchParams({ code: 'x', state: start.get('state')! }), d, Date.now() + 31 * 60_000) as Reply).status, 400)
+  for (const state of ['', 'x', await seal(d.key, 'code', JSON.stringify({ u: GPT, s: '', t: Date.now() }))]) assertEquals((await callback(new URLSearchParams({ code: 'x', state }), d) as Reply).status, 400)
+  const badAsks: Record<string, string>[] = [{ code_challenge_method: 'plain' }, { code_challenge: '' }, { redirect_uri: 'https://evil.test' }, { client_id: 'x' }, { resource: '' }]
+  for (const bad of badAsks) assertEquals((await authorize(ask(bad), d) as Reply).status, 400)
+
+  // Someone not on ChatGPT's list gets nothing.
+  const other = await token(form(), await deps({ status: 200, body: { access_token: jwt('someone@mighty-wash.com', 'gid'), refresh_token: 'r' } }))
+  assertEquals(other.body.error, 'access_denied')
+})
+
+Deno.test('which app a token is for', () => {
+  assertEquals([appIn(jwt('a@b.c', 'cid'), clients), appIn(jwt('a@b.c', 'gid'), clients), appIn(jwt('a@b.c', 'other'), clients), appIn(jwt('a@b.c'), clients)], ['claude', 'chatgpt', null, 'claude'])
 })
 
 Deno.test('emailIn', () => {

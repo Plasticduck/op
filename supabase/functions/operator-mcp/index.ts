@@ -1,23 +1,27 @@
 // operator-mcp — Supabase Edge Function (Deno).
-// The Claude connector: lets someone ask Claude (web, desktop, phone) about Operator.
-// They add https://operator.washlyfe.com/mcp in Claude's connector settings, sign in to
-// Operator and approve it on /oauth/consent. After that Claude can use the lookups in
+// The connector for Claude and ChatGPT: lets someone ask either one about Operator.
+// They add https://operator.washlyfe.com/mcp in the app's connector settings, sign in to
+// Operator and approve it on /oauth/consent. After that the app can use the lookups in
 // tools.ts as them. Nothing here can change Operator data.
 //
-// Deploy with --no-verify-jwt: Claude's tokens aren't Supabase ones (oauth.ts seals
+// Deploy with --no-verify-jwt: the apps' tokens aren't Supabase ones (oauth.ts seals
 // them), and this function checks every request itself.
 //
 // vercel.json sends these addresses on operator.washlyfe.com here:
 //   /mcp                                          the connector (MCP, Streamable HTTP)
 //   /mcp/token, /mcp/register                     sign-in (oauth.ts)
-//   /.well-known/oauth-protected-resource[/mcp]   where Claude learns how to sign in
+//   /.well-known/oauth-protected-resource[/mcp]   where the app learns how to sign in
 //   /.well-known/oauth-authorization-server
+// and the browser comes to the function's own address for /authorize and /callback.
 //
 // Secrets required:
-//   CONNECTOR_CLIENT_ID / CONNECTOR_CLIENT_SECRET — the one OAuth client in Supabase
+//   CONNECTOR_CLIENT_ID / CONNECTOR_CLIENT_SECRET — Claude's OAuth client in Supabase
 //     Auth (Authentication > OAuth Server), confidential, with Claude's return addresses
+//   CONNECTOR_CHATGPT_CLIENT_ID / CONNECTOR_CHATGPT_CLIENT_SECRET — the same for ChatGPT,
+//     with this function's /callback as its only return address. Without them ChatGPT
+//     can't connect.
 //   CONNECTOR_SEAL_KEY — 32 random bytes, base64. Changing it signs every connected
-//     Claude out.
+//     app out.
 // Auto-provided: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -26,16 +30,17 @@ import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextproto
 import { CallToolRequestSchema, ListToolsRequestSchema } from 'npm:@modelcontextprotocol/sdk@1.32.3/types.js'
 import { loadFlexCatalog } from '../ask-operator/flexwash.ts'
 import { loadAccess } from '../ask-operator/site_data.ts'
-import { RESOURCE_METADATA, SITE, mayConnect, register, resourceMetadata, sealKey, serverMetadata, token, unseal, type Reply } from './oauth.ts'
+import { APPS, RESOURCE_METADATA, SITE, appIn, authorize, callback, mayConnect, register, resourceMetadata, sealKey, serverMetadata, token, unseal, type Clients, type Go, type Reply } from './oauth.ts'
 import { INSTRUCTIONS, toolsFor, type ConnectorTool, type Ctx } from './tools.ts'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } })
-const send = (r: Reply) => json(r.body, r.status)
+const send = (r: Reply | Go) =>
+  'to' in r ? new Response(null, { status: 302, headers: { Location: r.to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } }) : json(r.body, r.status)
 
-// A 401 with this header is what makes Claude start (or renew) the sign-in.
+// A 401 with this header is what makes the app start (or renew) the sign-in.
 const signIn = (error?: string) =>
-  json({ error: error ?? 'unauthorized', message: 'Connect Operator in Claude and sign in.' }, 401, {
+  json({ error: error ?? 'unauthorized', message: 'Connect Operator and sign in.' }, 401, {
     'WWW-Authenticate': `Bearer ${error ? `error="${error}", ` : ''}resource_metadata="${RESOURCE_METADATA}"`,
   })
 
@@ -83,17 +88,26 @@ Deno.serve(async (req) => {
   const clientId = Deno.env.get('CONNECTOR_CLIENT_ID')
   const clientSecret = Deno.env.get('CONNECTOR_CLIENT_SECRET')
   const secret = Deno.env.get('CONNECTOR_SEAL_KEY')
-  if (!clientId || !clientSecret || !secret) return json({ error: 'no_key', message: 'The Claude connector is not configured.' }, 503)
+  if (!clientId || !clientSecret || !secret) return json({ error: 'no_key', message: 'The connector is not configured.' }, 503)
+
+  const gptId = Deno.env.get('CONNECTOR_CHATGPT_CLIENT_ID')
+  const gptSecret = Deno.env.get('CONNECTOR_CHATGPT_CLIENT_SECRET')
+  const clients: Clients = { claude: { id: clientId, secret: clientSecret }, ...(gptId && gptSecret ? { chatgpt: { id: gptId, secret: gptSecret } } : {}) }
 
   try {
     if (path === '/register') {
       if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' })
-      return send(register(await req.json().catch(() => null), clientId))
+      return send(register(await req.json().catch(() => null), clients))
     }
     const key = await sealKey(secret)
+    if (req.method === 'GET' && (path === '/authorize' || path === '/callback')) {
+      const q = new URL(req.url).searchParams
+      const deps = { key, supabaseUrl: url, clients }
+      return send(await (path === '/authorize' ? authorize(q, deps) : callback(q, deps)))
+    }
     if (path === '/token') {
       if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' })
-      return send(await token(new URLSearchParams(await req.text()), { key, supabaseUrl: url, anonKey, clientId, clientSecret }))
+      return send(await token(new URLSearchParams(await req.text()), { key, supabaseUrl: url, anonKey, clients }))
     }
     if (path !== '') return json({ error: 'not_found' }, 404)
 
@@ -113,7 +127,9 @@ Deno.serve(async (req) => {
       if (whoError?.status && whoError.status >= 500) return json({ error: 'temporarily_unavailable' }, 503)
       return signIn('invalid_token')
     }
-    if (!mayConnect(who.user.email)) return json({ error: 'forbidden', message: 'The Claude connector is not turned on for this Operator login yet.' }, 403)
+    const app = appIn(jwt, clients)
+    if (!app) return signIn('invalid_token')
+    if (!mayConnect(app, who.user.email)) return json({ error: 'forbidden', message: `The ${APPS[app].name} connector is not turned on for this Operator login yet.` }, 403)
 
     // No standing connection is kept, so there is nothing to listen to or close.
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' })

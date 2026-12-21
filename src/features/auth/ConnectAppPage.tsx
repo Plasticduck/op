@@ -5,15 +5,15 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { readViewAs } from '@/lib/viewAs'
 import { AuthLayout } from '@/features/auth/AuthLayout'
-import { canConnectClaude, isClaudeAddress } from '@/features/auth/claudeConnector'
+import { appAt, canConnect, type ConnectorApp } from '@/features/auth/connectorApps'
 import { Button } from '@/components/ui/Button'
 
-const EXPIRED = 'This request has expired or was already used. Go back to Claude and click Connect again.'
+const EXPIRED = 'This request has expired or was already used. Go back to the app you came from and connect again.'
 
-// Where Claude sends someone who is connecting Operator (operator-mcp): they see what
-// they're allowing, as whom, and approve or cancel. Supabase Auth holds the request;
+// Where Claude or ChatGPT sends someone who is connecting Operator (operator-mcp): they
+// see what they're allowing, as whom, and approve or cancel. Supabase Auth holds the request;
 // its address is set under Authentication > OAuth Server.
-export default function ConnectClaudePage() {
+export default function ConnectAppPage() {
   const { session, loading } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -21,31 +21,32 @@ export default function ConnectClaudePage() {
   const id = params.get('authorization_id')
   const email = session?.user.email ?? null
   const viewing = readViewAs() !== null
-  const allowed = canConnectClaude(email) && !viewing
 
-  const [ready, setReady] = useState(false)
+  // Set once the request is known to come from one of the apps.
+  const [app, setApp] = useState<ConnectorApp | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null)
 
   useEffect(() => {
-    if (!id || !allowed) return
+    if (!id || !email || viewing) return
     let gone = false
     void supabase.auth.oauth.getAuthorizationDetails(id).then(({ data, error: failed }) => {
       if (gone) return
       if (failed || !data) return setError(EXPIRED)
-      // Approved before: Supabase answers with the way back to Claude.
+      // Approved before: Supabase answers with the way back to the app.
       if ('redirect_url' in data) {
-        if (isClaudeAddress(data.redirect_url)) window.location.assign(data.redirect_url)
+        if (appAt(data.redirect_url)) window.location.assign(data.redirect_url)
         else setError(EXPIRED)
         return
       }
-      if (!isClaudeAddress(data.redirect_uri)) return setError('This request did not come from Claude, so it was stopped.')
-      setReady(true)
+      const from = appAt(data.redirect_uri)
+      if (!from) return setError('This request did not come from Claude or ChatGPT, so it was stopped.')
+      setApp(from)
     })
     return () => {
       gone = true
     }
-  }, [id, allowed])
+  }, [id, email, viewing])
 
   const answer = async (choice: 'approve' | 'deny') => {
     if (!id) return
@@ -55,9 +56,8 @@ export default function ConnectClaudePage() {
       choice === 'approve'
         ? await supabase.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true })
         : await supabase.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: true })
-    if (failed || !data?.redirect_url || !isClaudeAddress(data.redirect_url)) {
+    if (failed || !data?.redirect_url || !appAt(data.redirect_url)) {
       setBusy(null)
-      setReady(false)
       setError(EXPIRED)
       return
     }
@@ -73,19 +73,20 @@ export default function ConnectClaudePage() {
   if (loading) return <Waiting />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
 
+  const blocked = app !== null && !canConnect(app, email)
   const problem = !id
-    ? 'Open this page from Claude: add Operator as a connector there, then click Connect.'
+    ? 'Open this page from Claude or ChatGPT: add Operator there, then connect.'
     : viewing
-      ? 'You are viewing as someone else. Exit View as first, then connect from Claude again.'
-      : !allowed
-        ? `Connecting Claude is not turned on for ${email} yet.`
+      ? 'You are viewing as someone else. Exit View as first, then connect again.'
+      : blocked
+        ? `Connecting ${app.name} is not turned on for ${email} yet.`
         : error
 
   if (problem) {
     return (
-      <AuthLayout title="Connect Claude to Operator">
+      <AuthLayout title={app ? `Connect ${app.name} to Operator` : 'Connect to Operator'}>
         <p className="text-sm text-ink">{problem}</p>
-        {id && !viewing && !allowed && (
+        {blocked && (
           <Button variant="secondary" className="mt-5 w-full" onClick={() => void switchLogin()}>
             Use a different login
           </Button>
@@ -93,16 +94,16 @@ export default function ConnectClaudePage() {
       </AuthLayout>
     )
   }
-  if (!ready) return <Waiting />
+  if (!app) return <Waiting />
 
   return (
-    <AuthLayout title="Connect Claude to Operator" subtitle={`Signed in as ${email}`}>
+    <AuthLayout title={`Connect ${app.name} to Operator`} subtitle={`Signed in as ${email}`}>
       <ul className="flex flex-col gap-3 text-sm text-ink">
-        <Point ok>Claude can look up anything you can see in Operator AI: site performance, labor hours, memberships, work orders, invoices and more.</Point>
-        <Point>Claude can&apos;t add, change or delete anything.</Point>
+        <Point ok>{app.name} can look up anything you can see in Operator AI: site performance, labor hours, memberships, work orders, invoices and more.</Point>
+        <Point>{app.name} can&apos;t add, change or delete anything.</Point>
       </ul>
       <p className="mt-4 text-sm text-ink-muted">
-        What Claude looks up is kept in your Claude conversations, so connect only a Claude account that is allowed to hold company data. You can disconnect any time in Claude&apos;s connector settings.
+        What {app.name} looks up is kept in your {app.name} conversations, so connect only a {app.name} account that is allowed to hold company data. You can disconnect any time in {app.name}&apos;s settings.
       </p>
       <div className="mt-5 flex gap-3">
         <Button variant="secondary" className="flex-1" disabled={busy !== null} onClick={() => void answer('deny')}>
@@ -114,7 +115,7 @@ export default function ConnectClaudePage() {
           Allow
         </Button>
       </div>
-      <p className="mt-4 text-center text-xs text-ink-muted">You&apos;ll go back to claude.ai</p>
+      <p className="mt-4 text-center text-xs text-ink-muted">You&apos;ll go back to {app.site}</p>
     </AuthLayout>
   )
 }

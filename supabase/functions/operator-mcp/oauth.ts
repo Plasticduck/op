@@ -1,17 +1,24 @@
-// The sign-in side of the Claude connector (see index.ts).
+// The sign-in side of the connector (see index.ts), for Claude and ChatGPT ("the app").
 //
-// Claude signs a person in with OAuth. Supabase Auth runs the sign-in and Operator's
+// The app signs a person in with OAuth. Supabase Auth runs the sign-in and Operator's
 // approval page (/oauth/consent) asks the person; this file is the small layer in
-// between, so that what Claude ends up holding is only good for this connector:
+// between, so that what the app ends up holding is only good for this connector:
 //
-//   Claude gets SEALED tokens. A Supabase token is a full login: it works on the
+//   The app gets SEALED tokens. A Supabase token is a full login: it works on the
 //   database API and every edge function, writes included. So the token endpoint
-//   here trades Claude's code at Supabase itself, encrypts what comes back, and
-//   hands Claude the encrypted copy. Only this function can open it, and this
+//   here trades the app's code at Supabase itself, encrypts what comes back, and
+//   hands over the encrypted copy. Only this function can open it, and this
 //   function only reads.
-//   Only Claude can connect. Registration always answers with the one client that
-//   exists in Supabase, and only for Claude's own return addresses. Supabase's open
-//   registration stays off.
+//   Only Claude and ChatGPT can connect. Each has one client in Supabase, and
+//   registration answers with it only for that app's own return addresses. Supabase's
+//   open registration stays off.
+//   Only for this connector. Another connector could name Operator as its sign-in and
+//   end up holding the token, so a sign-in asked for on behalf of any other address
+//   (`resource`) is refused.
+//
+// ChatGPT gives every setup its own return address, and Supabase only goes back to
+// addresses it knows. So ChatGPT's sign-ins come back to /callback here, which sends
+// the person on to the address ChatGPT asked for.
 
 export const SITE = 'https://operator.washlyfe.com'
 // What the person types into Claude. Claude checks the metadata's `resource` against
@@ -20,14 +27,36 @@ export const RESOURCE = `${SITE}/mcp`
 export const RESOURCE_METADATA = `${SITE}/.well-known/oauth-protected-resource/mcp`
 // Where Claude's web, desktop and phone apps come back to after sign-in.
 export const CLAUDE_CALLBACKS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']
+// ChatGPT's: one address per setup, or the older shared one.
+const CHATGPT_CALLBACK = /^https:\/\/chatgpt\.com\/(connector\/oauth\/[A-Za-z0-9_-]{1,200}|connector_platform_oauth_redirect)$/
 
-// Who may use the connector. null is every login, each seeing what Operator AI would
-// show them; a list of emails (lower case) limits it to those. The approval page keeps
-// the same setting (src/features/auth/claudeConnector.ts): change both.
-export const CONNECTOR_EMAILS: string[] | null = null
+export type AppId = 'claude' | 'chatgpt'
+// `emails` is who may connect it. null is every login, each seeing what Operator AI
+// would show them; a list of emails (lower case) limits it to those. The approval page
+// keeps the same setting (src/features/auth/connectorApps.ts): change both.
+export const APPS: Record<AppId, { name: string; emails: string[] | null; returnsTo: (uri: string) => boolean }> = {
+  claude: { name: 'Claude', emails: null, returnsTo: (uri) => CLAUDE_CALLBACKS.includes(uri) },
+  chatgpt: { name: 'ChatGPT', emails: ['kevan@washlyfe.com'], returnsTo: (uri) => CHATGPT_CALLBACK.test(uri) },
+}
+const APP_IDS = Object.keys(APPS) as AppId[]
 
-export const mayConnect = (email: string | null | undefined, list: string[] | null = CONNECTOR_EMAILS): boolean =>
+export const mayConnect = (app: AppId, email: string | null | undefined, list: string[] | null = APPS[app].emails): boolean =>
   !!email && (list === null || list.includes(email.trim().toLowerCase()))
+
+// The apps' clients in Supabase Auth. ChatGPT is off when its secrets aren't set.
+export type Clients = Partial<Record<AppId, { id: string; secret: string }>>
+const appFor = (clientId: string | null | undefined, clients: Clients): AppId | null =>
+  (clientId && APP_IDS.find((a) => clients[a]?.id === clientId)) || null
+
+// Was the sign-in asked for on behalf of this connector? Nothing else can be served from
+// this address, so the address is what counts.
+export function forThisConnector(resource: string | null): boolean {
+  try {
+    return new URL(resource ?? '').origin === SITE
+  } catch {
+    return false
+  }
+}
 
 export function resourceMetadata() {
   return {
@@ -38,10 +67,15 @@ export function resourceMetadata() {
   }
 }
 
+const functionUrl = (supabaseUrl: string) => `${supabaseUrl}/functions/v1/operator-mcp`
+export const callbackUrl = (supabaseUrl: string) => `${functionUrl(supabaseUrl)}/callback`
+
 export function serverMetadata(supabaseUrl: string) {
   return {
     issuer: SITE,
-    authorization_endpoint: `${supabaseUrl}/auth/v1/oauth/authorize`,
+    // Straight to the function, not through operator.washlyfe.com: the site's service
+    // worker answers page loads there.
+    authorization_endpoint: `${functionUrl(supabaseUrl)}/authorize`,
     token_endpoint: `${SITE}/mcp/token`,
     registration_endpoint: `${SITE}/mcp/register`,
     response_types_supported: ['code'],
@@ -54,18 +88,21 @@ export function serverMetadata(supabaseUrl: string) {
 export type Reply = { status: number; body: Record<string, unknown> }
 const refuse = (status: number, error: string, error_description: string): Reply => ({ status, body: { error, error_description } })
 
-// Claude asks for a client ID the first time someone connects.
-export function register(body: unknown, clientId: string): Reply {
+// The app asks for a client ID the first time someone connects.
+export function register(body: unknown, clients: Clients): Reply {
   const b = (body && typeof body === 'object' ? body : {}) as { redirect_uris?: unknown; client_name?: unknown }
   const uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String) : []
-  if (!uris.length || uris.some((u) => !CLAUDE_CALLBACKS.includes(u))) {
-    return refuse(400, 'invalid_redirect_uri', 'Operator only accepts connections from the Claude apps. Add it as a connector in Claude.')
+  const app = uris.length ? APP_IDS.find((a) => clients[a] && uris.every(APPS[a].returnsTo)) : undefined
+  if (!app) {
+    // Which address was turned away, to tell a new Claude or ChatGPT one from a stranger.
+    console.log(JSON.stringify({ register: 'refused', to: uris.slice(0, 5).map((u) => u.split('?')[0].slice(0, 120)) }))
+    return refuse(400, 'invalid_redirect_uri', 'Operator only accepts connections from Claude and ChatGPT. Add it as a connector there.')
   }
   return {
     status: 201,
     body: {
-      client_id: clientId,
-      client_name: typeof b.client_name === 'string' ? b.client_name.slice(0, 80) : 'Claude',
+      client_id: clients[app]!.id,
+      client_name: typeof b.client_name === 'string' ? b.client_name.slice(0, 80) : APPS[app].name,
       redirect_uris: uris,
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -76,7 +113,7 @@ export function register(body: unknown, clientId: string): Reply {
 
 // ---- sealing ----------------------------------------------------------------
 
-type Kind = 'access' | 'refresh'
+type Kind = 'access' | 'refresh' | 'state' | 'code'
 const PREFIX = 'opc1.'
 
 const toB64 = (bytes: Uint8Array): string => {
@@ -113,36 +150,103 @@ export async function unseal(key: CryptoKey, kind: Kind, sealed: string | null |
   }
 }
 
-// ---- the token endpoint -----------------------------------------------------
+// ---- starting a sign-in, and coming back from it ----------------------------
 
-export type TokenDeps = {
-  key: CryptoKey
-  supabaseUrl: string
-  anonKey: string
-  clientId: string
-  clientSecret: string
-  fetch?: typeof fetch
+export type Deps = { key: CryptoKey; supabaseUrl: string; clients: Clients }
+export type Go = { to: string }
+
+export async function authorize(q: URLSearchParams, { key, supabaseUrl, clients }: Deps): Promise<Reply | Go> {
+  const app = appFor(q.get('client_id'), clients)
+  if (!app) return refuse(400, 'invalid_client', 'Unknown client. Remove Operator from the app and add it again.')
+  const uri = q.get('redirect_uri') ?? ''
+  if (!APPS[app].returnsTo(uri)) return refuse(400, 'invalid_request', 'Unknown return address.')
+  const resource = q.get('resource')
+  // Checked again when the code is traded, for an app that went straight to Supabase.
+  if (resource !== null || app === 'chatgpt') {
+    if (!forThisConnector(resource)) return refuse(400, 'invalid_target', 'This sign-in was asked for by a connector that is not Operator, so it was stopped.')
+  }
+  const start = `${supabaseUrl}/auth/v1/oauth/authorize`
+  // Supabase knows Claude's return addresses, so its sign-in goes there as it is.
+  if (app === 'claude') return { to: `${start}?${q}` }
+
+  const challenge = q.get('code_challenge')
+  if (q.get('response_type') !== 'code' || !challenge || q.get('code_challenge_method') !== 'S256') {
+    return refuse(400, 'invalid_request', 'A code sign-in with an S256 code_challenge is required.')
+  }
+  const state = await seal(key, 'state', JSON.stringify({ u: uri, s: q.get('state'), t: Date.now() }))
+  const out = new URLSearchParams({
+    response_type: 'code',
+    client_id: clients[app]!.id,
+    redirect_uri: callbackUrl(supabaseUrl),
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    resource: resource!,
+    state,
+  })
+  return { to: `${start}?${out}` }
 }
 
-// The email in a token Supabase just gave us (so its signature needs no checking).
-export function emailIn(jwt: string): string | null {
+const STATE_MINUTES = 30
+
+export async function callback(q: URLSearchParams, { key }: Deps, now = Date.now()): Promise<Reply | Go> {
+  const opened = await unseal(key, 'state', q.get('state'))
+  const st = opened ? JSON.parse(opened) as { u: string; s: string | null; t: number } : null
+  if (!st || now - st.t > STATE_MINUTES * 60_000 || !APPS.chatgpt.returnsTo(st.u)) {
+    return refuse(400, 'invalid_request', 'That sign-in has expired. Start again from ChatGPT.')
+  }
+  const to = new URL(st.u)
+  const code = q.get('code')
+  // The address is sealed in with the code, so it can only be traded for the same one.
+  if (code) to.searchParams.set('code', await seal(key, 'code', JSON.stringify({ c: code, u: st.u })))
+  else {
+    to.searchParams.set('error', q.get('error') ?? 'server_error')
+    if (q.get('error_description')) to.searchParams.set('error_description', q.get('error_description')!)
+  }
+  if (st.s !== null) to.searchParams.set('state', st.s)
+  return { to: to.href }
+}
+
+// ---- the token endpoint -----------------------------------------------------
+
+export type TokenDeps = Deps & { anonKey: string; fetch?: typeof fetch }
+
+// What a token says, for one that came from Supabase or that it has just vouched for (so
+// its signature needs no checking).
+function claim(jwt: string, name: 'email' | 'client_id'): string | null {
   try {
     const p = JSON.parse(new TextDecoder().decode(fromB64(jwt.split('.')[1] ?? '')))
-    return typeof p.email === 'string' ? p.email : null
+    return typeof p[name] === 'string' ? p[name] : null
   } catch {
     return null
   }
 }
+export const emailIn = (jwt: string) => claim(jwt, 'email')
+// Which app a token was made for. Whoever holds one already passed that app's list when
+// it was made, so a token that doesn't say is taken as Claude's.
+export function appIn(jwt: string, clients: Clients): AppId | null {
+  const id = claim(jwt, 'client_id')
+  return id ? appFor(id, clients) : 'claude'
+}
 
 export async function token(form: URLSearchParams, deps: TokenDeps): Promise<Reply> {
-  if (form.get('client_id') !== deps.clientId) return refuse(401, 'invalid_client', 'Unknown client.')
+  const app = appFor(form.get('client_id'), deps.clients)
+  if (!app) return refuse(401, 'invalid_client', 'Unknown client.')
+  const client = deps.clients[app]!
+  if (form.get('resource') && !forThisConnector(form.get('resource'))) return refuse(400, 'invalid_target', 'This sign-in is not for Operator.')
   const grant = form.get('grant_type')
   const out = new URLSearchParams()
   if (grant === 'authorization_code') {
     const uri = form.get('redirect_uri') ?? ''
-    if (!CLAUDE_CALLBACKS.includes(uri)) return refuse(400, 'invalid_grant', 'Unknown return address.')
+    if (!APPS[app].returnsTo(uri)) return refuse(400, 'invalid_grant', 'Unknown return address.')
     if (!form.get('code') || !form.get('code_verifier')) return refuse(400, 'invalid_request', 'code and code_verifier are required.')
     for (const k of ['grant_type', 'code', 'code_verifier', 'redirect_uri', 'resource']) if (form.get(k)) out.set(k, form.get(k)!)
+    if (app === 'chatgpt') {
+      const opened = await unseal(deps.key, 'code', form.get('code'))
+      const made = opened ? JSON.parse(opened) as { c: string; u: string } : null
+      if (made?.u !== uri) return refuse(400, 'invalid_grant', 'That sign-in has expired. Connect Operator again.')
+      out.set('code', made.c)
+      out.set('redirect_uri', callbackUrl(deps.supabaseUrl))
+    }
   } else if (grant === 'refresh_token') {
     const rt = await unseal(deps.key, 'refresh', form.get('refresh_token'))
     if (!rt) return refuse(400, 'invalid_grant', 'Sign in again.')
@@ -159,7 +263,7 @@ export async function token(form: URLSearchParams, deps: TokenDeps): Promise<Rep
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        Authorization: `Basic ${btoa(`${deps.clientId}:${deps.clientSecret}`)}`,
+        Authorization: `Basic ${btoa(`${client.id}:${client.secret}`)}`,
         apikey: deps.anonKey,
       },
       body: out.toString(),
@@ -181,7 +285,7 @@ export async function token(form: URLSearchParams, deps: TokenDeps): Promise<Rep
   const refresh = String(d.refresh_token ?? '')
   if (!access) return refuse(503, 'temporarily_unavailable', 'Operator sign-in returned nothing. Try again.')
   // Not invalid_grant: clients answer that by quietly trying again.
-  if (!mayConnect(emailIn(access))) return refuse(400, 'access_denied', 'The Claude connector is not turned on for this Operator login yet.')
+  if (!mayConnect(app, emailIn(access))) return refuse(400, 'access_denied', `The ${APPS[app].name} connector is not turned on for this Operator login yet.`)
   return {
     status: 200,
     body: {

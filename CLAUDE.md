@@ -141,17 +141,18 @@ but not what RLS allows. See **Access control** below.
   10-minute one, and CoreNav's lenses. Only the washes' canvas takes taps:
   shading, heat and drive times sit in lower panes with pointer-events off, and
   tappable overlays share the washes' canvas, sent to the back.
-  Claude connector: `operator-mcp` lets someone ask Claude itself (web, desktop, phone) about
-  Operator. They add `https://operator.washlyfe.com/mcp` as a custom connector in Claude, sign in
-  and approve it on `/oauth/consent` (`features/auth/ConnectClaudePage.tsx`). It offers Operator AI's
+  Connector: `operator-mcp` lets someone ask Claude (web, desktop, phone) or ChatGPT (web) about
+  Operator. They add `https://operator.washlyfe.com/mcp` as a custom connector there, sign in
+  and approve it on `/oauth/consent` (`features/auth/ConnectAppPage.tsx`). It offers Operator AI's
   own lookups, run as them, and can only read. What the two share (the database description, who may
   see which sites, site performance) is in `ask-operator/site_data.ts`; a new Operator AI data tool
   must also be added to `operator-mcp/tools.ts`. Sign-in is Supabase Auth's OAuth server with one
-  client, Claude (open registration stays off). A Supabase token is a full login, writes included, so
-  Claude is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
+  client per app (open registration stays off); ChatGPT, whose return address differs per setup, comes
+  back through the function's own `/callback`. A Supabase token is a full login, writes included, so
+  the app is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
   hand it the real one. `vercel.json` sends /mcp and the /.well-known/oauth-* addresses to the
-  function. Open to every login; a list of emails in both `oauth.ts` and `features/auth/claudeConnector.ts`
-  would limit it again (null = everyone). Both read the database through `operator_ask_sql`, which refuses anything that
+  function. Who may connect each app is a list of emails in both `oauth.ts` and `features/auth/connectorApps.ts`
+  (null = everyone): Claude everyone, ChatGPT kevan@washlyfe.com only. Both read the database through `operator_ask_sql`, which refuses anything that
   could change who a query runs as and needs a signed-in caller (0303): keep both when changing it.
 - **Payments:** Stripe — subscription billing (embedded pricing table on the
   Billing page, Checkout from the BillingGate lock screen, Customer Portal,

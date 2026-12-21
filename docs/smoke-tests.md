@@ -58,3 +58,10 @@ Run `npm run dev` and work through these.
 4. Ask Claude "How many cars did each Mighty Wash site do yesterday?" The numbers match Operator AI.
 5. Ask Claude to change a work order. It says that has to be done in Operator.
 6. Connected as a manager, ask Claude for hourly cars at a site that isn't theirs. It says they can't see that site.
+
+## ChatGPT connector (kevan@washlyfe.com)
+
+1. In ChatGPT on the web, open chatgpt.com/plugins, plus button, Add custom MCP server. Name Operator, Server URL `https://operator.washlyfe.com/mcp`, Authentication OAuth, then Create as a plugin.
+2. Install it and connect. Operator's approval page says "Connect ChatGPT to Operator". Allow returns to ChatGPT, connected.
+3. In a new chat type `@`, pick Operator and ask how many cars each site did yesterday. The numbers match Operator AI.
+4. Another login sees "Connecting ChatGPT is not turned on for (email) yet".

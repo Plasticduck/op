@@ -1,9 +1,9 @@
-// The lookups the Claude connector offers: Operator AI's own, run as the person who
+// The lookups the connector offers Claude and ChatGPT: Operator AI's own, run as the person who
 // connected, so what each one can see is decided in the same places (row-level
 // security, the other functions' checks, site_data.ts). All of them only read.
 //
 // Left out on purpose: Operator AI's pickers and PDF reports (they draw on its page;
-// Claude makes its own), its past conversations, and CoreNav (which has its own
+// the apps make their own), its past conversations, and CoreNav (which has its own
 // connector in Claude).
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -60,8 +60,8 @@ const clip = (text: string, max = MAX_CHARS) =>
 
 const centralDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date())
 
-// Sent when Claude connects. Clients may show only the start of it, so the detail is
-// in operator_guide.
+// Sent when an app connects. Clients may show only the start of it (ChatGPT: 512
+// characters), so the detail is in operator_guide.
 export const INSTRUCTIONS =
   "Operator is the user's car wash operations system. These tools read live business data and cannot change anything: if asked to add, edit, approve or delete something, say it has to be done in Operator (operator.washlyfe.com). Call operator_guide first in a conversation: it lists the database tables and says which tool answers what. Labor hours come only from the iSolved tools. Every result is already limited to what this person may see, so an empty result means nothing they can see, not that nothing exists. Give the real numbers, never estimates."
 
