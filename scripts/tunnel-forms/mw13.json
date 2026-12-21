@@ -1,0 +1,27 @@
+{
+  "site": 13,
+  "measured_on": "2026-12-18",
+  "length_ft": 150,
+  "conveyor_end_ft": 130,
+  "distances": {
+    "prep_guns": { "ds": "16 ft 3 in", "ps": "-13 ft 9 in" },
+    "bug_spray": { "ds": "16 ft 3 in", "ps": "-10 ft 8 in" },
+    "correlator": "-13 ft 6 in",
+    "conveyor": "-8 ft 2 in",
+    "roller_up": "-7 ft 6 in",
+    "photo_eyes": "18 ft",
+    "top_brushes": ["24 ft", "82 ft"],
+    "wraps": ["49 ft", "75 ft"],
+    "short_brushes": ["43 ft 9 in", "69 ft"],
+    "wheel_boss": "29 ft",
+    "gloss_boss": "112 ft 4 in",
+    "presoak_arch": "19 ft 5 in",
+    "high_pressure_arch": "88 ft 5 in",
+    "triple_foam_arch": "56 ft 5 in",
+    "rinse_arch": "89 ft 3 in",
+    "wax_arch": "101 ft",
+    "ceramic_arch": "56 ft 5 in",
+    "graphene_arch": "95 ft 10 in",
+    "spot_free_arch": "103 ft"
+  }
+}

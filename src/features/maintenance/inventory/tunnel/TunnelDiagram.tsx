@@ -3,7 +3,7 @@ import type { TunnelAsset, TunnelItem, TunnelLayout } from '@/lib/queries/miTunn
 import { cn } from '@/lib/utils'
 import { cars, shortName, STATUS } from '../equipment/format'
 import { conveyorType } from './conveyorType'
-import { groupTransform, labelVertical, layoutBox, toScreen, viewBox, type Orientation } from './geometry'
+import { groupTransform, itemBox, labelVertical, layoutBox, toScreen, viewBox, type Orientation } from './geometry'
 import { shapeFor } from './shapes'
 import { heatStep, maxCarsOf, toneFor, type ColorBy, type HeatTone, type Tone } from './tones'
 
@@ -247,20 +247,50 @@ function Scenery({ layout, box, o }: { layout: Props['layout']; box: { minX: num
   )
 }
 
+// The shapes whose name goes along the passenger side's wall: the ones on that side, and
+// any reaching both walls whose name would land on another name, or on something beside
+// the tunnel, along the driver's side.
+function namedBelow(items: TunnelItem[], half: number, textOf: (i: TunnelItem) => string): Set<string> {
+  const below = new Set<string>()
+  const rows = { ds: [] as number[], ps: [] as number[] }
+  const callouts = items.filter((i) => shapeFor(i.kind).label_at === 'callout').sort((a, b) => Number(a.x_ft) - Number(b.x_ft))
+  const free = (side: 'ds' | 'ps', i: TunnelItem) => {
+    const x = Number(i.x_ft)
+    const reach = half + 0.9 + textOf(i).length * FONT * 0.58
+    return !rows[side].some((o) => Math.abs(o - x) < FONT) && !items.some((o) => {
+      if (o.side !== 'outside') return false
+      const b = itemBox(o)
+      const [near, far] = side === 'ds' ? [-b.maxY, -b.minY] : [b.minY, b.maxY]
+      return x > b.minX - FONT / 2 && x < b.maxX + FONT / 2 && far > half && near < reach
+    })
+  }
+  // The ones with only one wall to go by take their places first.
+  const fixed = (i: TunnelItem) => i.side === 'ds' || i.side === 'ps'
+  for (const i of callouts.filter(fixed)) rows[i.side as 'ds' | 'ps'].push(Number(i.x_ft))
+  for (const i of callouts) {
+    const ps = fixed(i) ? i.side === 'ps' : !free('ds', i) && free('ps', i)
+    if (ps) below.add(i.id)
+    if (!fixed(i)) rows[ps ? 'ps' : 'ds'].push(Number(i.x_ft))
+  }
+  return below
+}
+
 // Names: along the wall outside the tunnel for shapes in it (so they never overlap the
 // machines), inside the tile for things beside it, top-left for rooms.
 function Labels({ items, assets, o, half, dimKey }: { items: TunnelItem[]; assets: Record<string, TunnelAsset>; o: Orientation; half: number; dimKey: string | null }) {
+  const textOf = (i: TunnelItem) => i.label || (i.asset_id && assets[i.asset_id] ? shortName(assets[i.asset_id].name) : shapeFor(i.kind).label)
+  const below = namedBelow(items, half, textOf)
   return (
     <g className="pointer-events-none">
       {items.map((i) => {
         const s = shapeFor(i.kind)
         if (s.label_at === 'none') return null
         const a = i.asset_id ? assets[i.asset_id] : undefined
-        const text = i.label || (a ? shortName(a.name) : s.label)
+        const text = textOf(i)
         const dim = dimKey && (i.asset_id ?? i.id) !== dimKey && !s.scenery
         const cls = cn('fill-ink stroke-card [paint-order:stroke]', dim && 'opacity-35', !a && !s.scenery && 'fill-ink-muted')
         if (s.label_at === 'callout') {
-          const ps = i.side === 'ps'
+          const ps = below.has(i.id)
           const [sx, sy] = toScreen(o, Number(i.x_ft), ps ? half + 0.9 : -half - 0.9)
           // Horizontal: the text runs away from the wall, turned upright. Vertical: it already does.
           const anchor = ps ? 'end' : 'start'

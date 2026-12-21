@@ -5,9 +5,10 @@ import type { ConfigItem } from './layout'
 // Pieces in the tunnel get a callout outside the wall, written along it like a drawing's
 // callouts, so pieces a few feet apart don't fight for room: driver's side, wall to wall
 // and center pieces above the top wall, passenger side pieces below the ruler. Anything
-// else gets its name underneath. Text and area names always show; a piece's name that
-// would overlap one already placed is left off (it's still in the tooltip and the list),
-// except the picked piece's, which always shows.
+// else gets its name underneath. A wall to wall or center piece whose name doesn't fit
+// above goes below. Text and area names always show; a piece's name that would still
+// overlap one already placed is left off (it's still in the tooltip and the list), except
+// the picked piece's, which always shows.
 
 export type Label = {
   id: string
@@ -50,6 +51,10 @@ export function placeLabels(items: ConfigItem[], half: number, showNames: boolea
   const named = items
     .filter((i) => i.label && i.kind !== 'label' && i.kind !== 'room' && (showNames || i.id === selectedId))
     .sort((a, b) => (a.id === selectedId ? -1 : b.id === selectedId ? 1 : a.x_ft - b.x_ft))
+  // What stands beside the tunnel, which a callout shouldn't run across.
+  const beside: Box[] = named
+    .filter((i) => presetOf(i.preset).place === 'free')
+    .map((i) => ({ x1: i.x_ft - i.w_ft / 2, y1: i.y_ft - i.h_ft / 2, x2: i.x_ft + i.w_ft / 2, y2: i.y_ft + i.h_ft / 2 }))
   for (const i of named) {
     const place = presetOf(i.preset).place
     const len = i.label.length * CHAR * NAME
@@ -60,13 +65,15 @@ export function placeLabels(items: ConfigItem[], half: number, showNames: boolea
       label = { id: i.id, text: i.label, x: i.x_ft, y: i.y_ft, vertical: false, anchor: 'middle', baseline: 'central', size: NAME, tone }
       box = { x1: i.x_ft - len / 2, y1: i.y_ft - NAME / 2, x2: i.x_ft + len / 2, y2: i.y_ft + NAME / 2 }
     } else if (place !== 'free' && Math.abs(i.y_ft) <= half) {
-      const below = place === 'wall' && i.y_ft > 0
+      const x1 = i.x_ft - NAME / 2
+      const x2 = i.x_ft + NAME / 2
       // Below the wall, clear of the ruler's numbers.
-      const y = below ? half + 3.6 : -half - 0.7
-      label = { id: i.id, text: i.label, x: i.x_ft, y, vertical: true, anchor: below ? 'end' : 'start', baseline: 'central', size: NAME, tone }
-      box = below
-        ? { x1: i.x_ft - NAME / 2, y1: y, x2: i.x_ft + NAME / 2, y2: y + len }
-        : { x1: i.x_ft - NAME / 2, y1: y - len, x2: i.x_ft + NAME / 2, y2: y }
+      const rows = { above: -half - 0.7, below: half + 3.6 }
+      const boxes = { above: { x1, y1: rows.above - len, x2, y2: rows.above }, below: { x1, y1: rows.below, x2, y2: rows.below + len } }
+      const free = (b: Box) => !taken.some((t) => overlaps(t, b)) && !beside.some((t) => overlaps(t, b))
+      const row = place === 'wall' ? (i.y_ft > 0 ? 'below' : 'above') : !free(boxes.above) && free(boxes.below) ? 'below' : 'above'
+      label = { id: i.id, text: i.label, x: i.x_ft, y: rows[row], vertical: true, anchor: row === 'below' ? 'end' : 'start', baseline: 'central', size: NAME, tone }
+      box = boxes[row]
     } else {
       const y = i.y_ft + i.h_ft / 2 + NAME + 0.1
       label = { id: i.id, text: i.label, x: i.x_ft, y, vertical: false, anchor: 'middle', baseline: 'auto', size: NAME, tone }

@@ -2,7 +2,7 @@ import type { Model, ModelBuilder, ModelInput } from '../types'
 import { arch, blaster, tireShine } from './arches'
 import { equipment, label, room, vacuum } from './backroom'
 import { shortBrush, sideBrush, topBrush, wheelBrush } from './brushes'
-import { conveyor, rollerDown, rollerUp } from './conveyor'
+import { conveyor, correlator, rollerDown, rollerUp } from './conveyor'
 import { blower } from './dryers'
 import { photoEye, prepUnit, sensor } from './entrance'
 import { fallback } from './fallback'
@@ -14,6 +14,7 @@ import { wrap } from './wrap'
 
 const BUILDERS: Record<string, ModelBuilder> = {
   conveyor,
+  correlator,
   roller_up: rollerUp,
   roller_down: rollerDown,
   photo_eye: photoEye,

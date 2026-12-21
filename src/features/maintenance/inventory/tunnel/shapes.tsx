@@ -63,6 +63,17 @@ export const SHAPES: Record<string, ShapeDef> = {
       </>
     ),
   },
+  correlator: {
+    label: 'Correlator', group: 'Tunnel', w: 6, h: 3, side: 'ds', label_at: 'callout',
+    draw: (w, h) => (
+      <>
+        {rect(w, h, 0.2)}
+        {along(Math.max(3, Math.floor(h / 0.7)), h).map((y, k) => (
+          <line key={k} x1={-w / 2 + 0.4} x2={w / 2 - 0.4} y1={y} y2={y} strokeWidth={SW * 0.8} fill="none" />
+        ))}
+      </>
+    ),
+  },
   roller_up: {
     label: 'Roller up (entrance)', group: 'Tunnel', w: 6, h: 3, side: 'ds', label_at: 'callout',
     draw: (w, h) => (

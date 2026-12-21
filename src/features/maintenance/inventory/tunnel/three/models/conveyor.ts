@@ -3,7 +3,7 @@ import type { BufferAttribute } from 'three'
 import { conveyorType } from '../../conveyorType'
 import { CAR } from '../car'
 import { COLORS } from '../kit'
-import type { Paint } from '../kit'
+import type { Kit, Paint } from '../kit'
 import type { ModelBuilder } from '../types'
 import { conveyorBelt } from './conveyorBelt'
 import { BEHIND, block, boltHead, chainTexture, chip, clamp, clearOfCar, doorInset, DOOR, flatSteel, outboard, peg, pilotLamp, pitCovers, pusher, PUSHER, PUSHER_PITCH, PUSHERS, pipe, put, ram, smooth, TRACK, trapDoor } from './conveyorParts'
@@ -223,6 +223,50 @@ function forkCall(r: number): number {
   return smooth((r + 1.3) / 0.3) * (1 - smooth((r - 1.05) / 0.35))
 }
 
+// A correlator: a flush bed of stainless rollers lying along the lane, so a tire that
+// arrives off line slides sideways onto the track's line.
+function correlatorBed(kit: Kit, into: Group, from: number, len: number, half: number, high: boolean) {
+  const m = kit.mat
+  const mid = from + len / 2
+  const bays = Math.max(1, Math.round(len / (high ? 2 : 3)))
+  const perBay = Math.max(3, Math.round((half * 2) / (high ? 0.3 : 0.52)))
+  const bayLen = len / bays
+  into.add(put(chip(kit, len - 0.1, 0.012, half * 2 - 0.1, 'black'), mid, 0.006, 0))
+  for (const s of [-1, 1]) into.add(put(chip(kit, len, 0.1, 0.09, 'yellow'), mid, 0.05, s * half))
+  for (let b = 0; b <= bays; b++) into.add(put(chip(kit, 0.1, 0.1, half * 2 - 0.09, 'yellow'), from + b * bayLen + (b === 0 ? 0.05 : b === bays ? -0.05 : 0), 0.05, 0))
+  for (let b = 0; b < bays; b++) {
+    for (let k = 0; k < perBay; k++) {
+      // The ends of each roller sit in the frame: no caps.
+      into.add(put(pipe(0.042, bayLen - 0.1, m.stainless, high ? 7 : 5, true), from + (b + 0.5) * bayLen, 0.054, -half + 0.15 + (k * (half * 2 - 0.3)) / (perBay - 1)))
+    }
+  }
+  // Its side guides: low yellow pipes that open out toward the cars coming in.
+  const flare = Math.min(1.5, len * 0.25)
+  for (const s of [-1, 1]) {
+    into.add(kit.paint(kit.tube(
+      [[from - 0.45, 0, s * (half + 0.5)], [from - 0.45, 0.2, s * (half + 0.5)], [from + flare, 0.2, s * half], [from + len * 0.62, 0.2, s * half], [from + len * 0.62, 0.06, s * half]],
+      0.05, m.frame, { bend: 0.2, radial: 6 },
+    ), 'yellow'))
+  }
+}
+
+// kind 'correlator': the bed on its own, for a drawing that places it apart from the
+// roller up (which then leaves its own bed out).
+export const correlator: ModelBuilder = (input) => {
+  const { kit } = input
+  const w = Math.max(2, input.w)
+  const half = clamp(input.h / 2 - 0.5, 0.9, 5)
+  const fixed = new Group()
+  correlatorBed(kit, fixed, -w / 2, w, half, input.detail === 'high')
+  const root = new Group()
+  root.name = 'correlator'
+  root.add(kit.mergeStatic(flatSteel(kit, fixed)))
+  kit.pickBox(root, w + 0.6, 0.45, half * 2 + 0.5, -0.2, 0.225, 0)
+  // Nothing stands up in the lane: its light sits on the floor on the side away from the car.
+  const out = outboard(input.y)
+  return { root, height: 0.3, beacon: { x: 0, y: 0.3, z: out * Math.max(half + 0.8, clearOfCar(input.y, 0.5)) }, cap: { x: 0, y: 0.3, z: 0 } }
+}
+
 // kind 'roller_up': the entrance end. A correlator the tire slides sideways on, the pit
 // covers, the trap door a pusher comes up through, the air cylinders that call it, and
 // the attendant's pedestal.
@@ -242,31 +286,12 @@ export const rollerUp: ModelBuilder = (input) => {
   door.flap.position.x = hinge
   fixed.add(door.frame)
 
-  // The correlator, upstream of the pit: a flush bed of stainless rollers lying along
-  // the lane, so a tire that arrives off line slides sideways onto the track's line.
+  // The correlator, upstream of the pit, unless the drawing has its own (kind 'correlator').
   const bedLen = 6
+  const bedHalf = 1.04
   const bedTo = -w / 2 - 0.3
   const bedFrom = bedTo - bedLen
-  const bedHalf = 1.04
-  const bays = high ? 3 : 2
-  const perBay = high ? 7 : 4
-  const bayLen = bedLen / bays
-  fixed.add(put(chip(kit, bedLen - 0.1, 0.012, bedHalf * 2 - 0.1, 'black'), (bedFrom + bedTo) / 2, 0.006, 0))
-  for (const s of [-1, 1]) fixed.add(put(chip(kit, bedLen, 0.1, 0.09, 'yellow'), (bedFrom + bedTo) / 2, 0.05, s * bedHalf))
-  for (let b = 0; b <= bays; b++) fixed.add(put(chip(kit, 0.1, 0.1, bedHalf * 2 - 0.09, 'yellow'), bedFrom + b * bayLen + (b === 0 ? 0.05 : b === bays ? -0.05 : 0), 0.05, 0))
-  for (let b = 0; b < bays; b++) {
-    for (let k = 0; k < perBay; k++) {
-      // The ends of each roller sit in the frame: no caps.
-      fixed.add(put(pipe(0.042, bayLen - 0.1, m.stainless, high ? 7 : 5, true), bedFrom + (b + 0.5) * bayLen, 0.054, -bedHalf + 0.15 + (k * (bedHalf * 2 - 0.3)) / (perBay - 1)))
-    }
-  }
-  // Its side guides: low yellow pipes that open out toward the cars coming in.
-  for (const s of [-1, 1]) {
-    fixed.add(kit.paint(kit.tube(
-      [[bedFrom - 0.45, 0, s * (bedHalf + 0.5)], [bedFrom - 0.45, 0.2, s * (bedHalf + 0.5)], [bedFrom + 1.5, 0.2, s * bedHalf], [bedFrom + bedLen * 0.62, 0.2, s * bedHalf], [bedFrom + bedLen * 0.62, 0.06, s * bedHalf]],
-      0.05, m.frame, { bend: 0.2, radial: 6 },
-    ), 'yellow'))
-  }
+  if (!input.ownCorrelator) correlatorBed(kit, fixed, bedFrom, bedLen, bedHalf, high)
 
   // The fork's air cylinders, outboard of the door. They push a crank on the cross shaft
   // that lifts the fork under the deck.
@@ -352,7 +377,7 @@ export const rollerUp: ModelBuilder = (input) => {
   // The plates (a little taller than the conveyor's own shape, so a pointer over them
   // finds this machine), the correlator, the pedestal.
   kit.pickBox(root, w, 0.6, h, 0, 0.3, 0)
-  kit.pickBox(root, bedLen + 0.6, 0.45, bedHalf * 2 + 0.5, (bedFrom + bedTo) / 2 - 0.2, 0.225, 0)
+  if (!input.ownCorrelator) kit.pickBox(root, bedLen + 0.6, 0.45, bedHalf * 2 + 0.5, (bedFrom + bedTo) / 2 - 0.2, 0.225, 0)
   kit.pickBox(root, 0.8, top, 0.6, px, top / 2, pz)
 
   return {

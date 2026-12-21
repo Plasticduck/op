@@ -48,11 +48,11 @@ const turned = (i: TunnelItem) => i.rotation === 90 || i.rotation === 270
 
 // What a model is built from. When this changes the model is rebuilt; anything else
 // (where it stands along the tunnel, the machine it's linked to) only moves or redresses it.
-function signature(i: TunnelItem, tunnelWidth: number): string {
+function signature(i: TunnelItem, tunnelWidth: number, ownCorrelator: boolean): string {
   // A machine in the tunnel is shaped by where it stands across it (legs reach for the
   // walls). One beside the tunnel only cares which side it's on.
   const across = inTunnel(i) ? Number(i.y_ft) : Math.sign(Number(i.y_ft))
-  return [i.kind, i.w_ft, i.h_ft, i.rotation, i.side, i.label, i.match_type, JSON.stringify(i.props ?? {}), across, tunnelWidth].join('|')
+  return [i.kind, i.w_ft, i.h_ft, i.rotation, i.side, i.label, i.match_type, JSON.stringify(i.props ?? {}), across, tunnelWidth, i.kind === 'roller_up' && ownCorrelator].join('|')
 }
 
 // Where the concrete goes: one slab under the tunnel and whatever stands right beside
@@ -310,10 +310,11 @@ export function createTunnelScene(container: HTMLElement, events: SceneEvents, o
     let built = false
 
     const seen = new Set<string>()
+    const ownCorrelator = d.items.some((i) => i.kind === 'correlator' && inTunnel(i))
     tallest = 11
     for (const item of d.items) {
       seen.add(item.id)
-      const sig = signature(item, width)
+      const sig = signature(item, width, ownCorrelator)
       let it = byId.get(item.id)
       if (!it || builtFrom.get(item.id) !== sig) {
         if (it) removeModel(it)
@@ -321,7 +322,7 @@ export function createTunnelScene(container: HTMLElement, events: SceneEvents, o
         const lies = inTunnel(item) && turned(item)
         const model = buildModel({
           item, w: Number(lies ? item.h_ft : item.w_ft), h: Number(lies ? item.w_ft : item.h_ft), side: item.side, y: Number(item.y_ft),
-          rotation: Number(item.rotation) || 0, tunnelWidth: width, detail: stage.detail, kit,
+          rotation: Number(item.rotation) || 0, tunnelWidth: width, ownCorrelator, detail: stage.detail, kit,
         })
         const picks: Object3D[] = []
         if (!scenery) {

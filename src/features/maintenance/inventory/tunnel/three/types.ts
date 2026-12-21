@@ -88,6 +88,8 @@ export type ModelInput = {
   rotation: number
   // The tunnel's width between its walls, in feet.
   tunnelWidth: number
+  // The drawing places a correlator of its own, so the roller up draws none.
+  ownCorrelator?: boolean
   // Fewer pieces for phones.
   detail: 'high' | 'low'
   // The shared materials, shapes, brushes and spray every model is built from.

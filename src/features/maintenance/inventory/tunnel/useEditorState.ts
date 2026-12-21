@@ -89,6 +89,7 @@ export function kindForType(type: string | null | undefined): string {
   if (/blaster/.test(s)) return 'blaster'
   if (/tire shine/.test(s)) return 'tire_shine'
   if (/rinse|arch|foam|wax|presoak|sealant|ceramic/.test(s)) return 'arch'
+  if (/correlator/.test(s)) return 'correlator'
   if (/roller up/.test(s)) return 'roller_up'
   if (/roller down/.test(s)) return 'roller_down'
   if (/chain|conveyor|belt/.test(s)) return 'conveyor'

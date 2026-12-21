@@ -15,7 +15,8 @@ the 3D view 2026-11-12 (no migration). Machines themselves are in
   lights up. Click or Enter opens the panel: status, use count, maintenance, open
   work orders, and the everyday actions. Phones get the drawing turned upright,
   entrance at the top; **Turn** flips it anywhere. **List** shows the same thing
-  as a table.
+  as a table. Names run along the driver's side wall; a wall to wall or center shape
+  whose name would land on another goes along the passenger side's.
 - A dashed shape isn't linked to a machine yet. Its panel lists the site's
   machines (likeliest first) or adds a new one.
 - **Edit drawing** (desktop, site manager and up): drag, nudge with the arrow keys,
@@ -224,6 +225,12 @@ Start `npx vite --port 5199 --strictPort`, then:
   and a low drive cover at the exit. The belt carries the car, so its wheels stand
   still while it is on the belt (`CarState.carried`) and turn only up the prep lane
   and off the far end. Preview it with `belt=1` on `dev/tunnel3d.html`.
+- A correlator can be its own shape (kind `correlator`). In 3D a roller up normally draws
+  the correlator bed in front of it; with a correlator on the drawing it leaves that to
+  the shape (`ownCorrelator` in `three/types.ts`), so there is only ever one.
+- A tunnel can also come from a site's measurement form, together with its Tunnel
+  Configuration layout: see "From a site's measurement form" in
+  [TUNNEL_CONFIGURATION.md](TUNNEL_CONFIGURATION.md).
 - Writes go through `mi_tunnel_save`, `mi_tunnel_link_item`, `mi_tunnel_apply`,
   `mi_tunnel_delete`. Reads: `mi_tunnel_get(site, tunnel)`, `mi_tunnel_templates()`,
   `mi_tunnel_template(id)`.

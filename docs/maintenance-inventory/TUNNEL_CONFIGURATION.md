@@ -28,8 +28,9 @@ Inventory can use them later (see the last section).
   room and vacuums on the passenger side). On a tunnel that isn't 150 ft, everything past
   the entrance moves in proportion.
 - Names: a name that fits goes inside its piece; pieces in the tunnel get a callout
-  outside the wall; a name that would overlap another is left off (it's in the tooltip
-  and the list). The picked piece's name always shows. **Zoom** (Fit, 150%, 200%) helps
+  outside the wall, and a wall to wall or center piece whose name doesn't fit above the
+  tunnel gets it below; a name that would still overlap another is left off (it's in the
+  tooltip and the list). The picked piece's name always shows. **Zoom** (Fit, 150%, 200%) helps
   on a laptop.
 - Leaving or switching site or tunnel with unsaved changes asks first.
 
@@ -79,6 +80,27 @@ malformed.
   `ItemInspector.tsx`, `EquipmentList.tsx`, `svgPoint.ts`.
 - Queries: `src/lib/queries/tunnelConfigurations.ts`.
 
+## From a site's measurement form (`scripts/tunnel-forms`)
+
+Sites send in a "Tunnel Equipment Measurements" form: how far each piece starts from the
+front of the tunnel, negative before it. `build.mjs` turns one into the same tunnel in
+both places, this page and Maintenance Inventory's Tunnel tab:
+
+```bash
+node scripts/tunnel-forms/build.mjs scripts/tunnel-forms/mw13.json > scripts/tunnel-forms/mw13.sql
+```
+
+- For another site, copy `mw13.json` and fill in its numbers as written on the form
+  (`"16 ft 3 in"`, `"-8 ft 2 in"`), without the names of the people on it.
+- Every piece starts exactly at the form's number (the Start box here). The rest isn't on
+  the form: sizes and places across the tunnel are the standard drawing's, and
+  `length_ft` and `conveyor_end_ft` are set in the JSON. MW13's 150 and 130 ft are
+  placeholders until someone measures them. Equipment the form doesn't list (dryers,
+  roller down, equipment room, vacuums) is left off.
+- The SQL is one transaction. It stops, changing nothing, if the site already has a
+  tunnel 1 in either place, links each shape to the site's machine of that type (machines
+  before components, retired ones skipped), and ends by listing what it saved.
+
 ## Taking it into Maintenance Inventory
 
 The frame, units and width match the Tunnel tab's drawings, so a layout becomes an
@@ -96,7 +118,7 @@ miTunnel.save({
 ```
 
 - Text pieces are kind `label` and areas `room`, as there.
-- Kinds the Tunnel tab has no drawing for yet: `pay_station`, `gate_arm`, `correlator`,
+- Kinds the Tunnel tab has no drawing for yet: `pay_station`, `gate_arm`,
   `wheel_blaster`, `mitter`, `vac_station`. `shapeFor` draws them as plain equipment
   until `shapes.tsx` (and a 3D builder) gets them, or map them to `equipment`.
 - Linking shapes to machines (`asset_id`, `match_type`) is the Tunnel tab's job, as is

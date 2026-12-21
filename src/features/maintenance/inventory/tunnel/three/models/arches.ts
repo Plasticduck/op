@@ -50,7 +50,7 @@ type ArchStyle = 'presoak' | 'protectant' | 'ro' | 'spotfree' | 'rinse'
 
 function archStyle(text: string | null | undefined): ArchStyle | null {
   const s = (text ?? '').toLowerCase()
-  if (/protect|wax|seal|ceramic|triple|tri[\s-]?foam|lava|rain|polish|shield|glaze|clear\s?coat/.test(s)) return 'protectant'
+  if (/protect|wax|seal|ceramic|graphene|triple|tri[\s-]?foam|lava|rain|polish|shield|glaze|clear\s?coat/.test(s)) return 'protectant'
   if (/soak|soap|foam|detergent|chem|pre[\s-]?wash|bug/.test(s)) return 'presoak'
   if (/spot|final/.test(s)) return 'spotfree'
   if (/(^|[^a-z])r\.?\s?o\.?([^a-z]|$)|osmosis/.test(s)) return 'ro'
