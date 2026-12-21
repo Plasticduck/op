@@ -14,10 +14,12 @@ import {
   LayoutGrid,
   List as ListIcon,
   Loader2,
+  Lock,
   Pencil,
   Search,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -28,11 +30,13 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { LibFile, LibFolder } from '@/lib/queries/fileLibrary'
+import type { FolderAccess } from '@/lib/queries/documentLibrary'
 import { LibraryProvider, useLibrary, type Library } from './library'
 import { buildTree } from './tree'
 import { ItemList } from './ItemList'
 import { itemKey, itemName, sortItems, type Item, type MenuAction, type Sort } from './items'
 import { ConflictDialog, MoveDialog, NameDialog, type ConflictChoice } from './dialogs'
+import { AccessDialog } from './AccessDialog'
 import { FileViewer } from './FileViewer'
 import { TrashView } from './TrashView'
 import { UploadPanel, type UploadRow } from './UploadPanel'
@@ -56,7 +60,7 @@ export function FileLibrary({ library }: { library: Library }) {
 }
 
 function Directory({ accountId, userId }: { accountId: string; userId: string }) {
-  const { key, tables, api, title, subtitle, canEdit, alerts } = useLibrary()
+  const { key, tables, api, title, subtitle, canEdit, alerts, sharing } = useLibrary()
   const layoutKey = `operator.${key}.layout`
   const [params, setParams] = useSearchParams()
   const view: View = params.get('view') === 'recent' ? 'recent' : canEdit && params.get('view') === 'trash' ? 'trash' : 'files'
@@ -67,6 +71,8 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
   const q = query.trim()
 
   const [folders, setFolders] = useState<LibFolder[] | null>(null)
+  // What this person can do in each folder, where folders can be restricted.
+  const [access, setAccess] = useState<Map<string, FolderAccess>>(new Map())
   const [listing, setListing] = useState<{ key: string; files: LibFile[] } | null>(null)
   // Bumped to load everything again: after a change here, or someone else's.
   const [nonce, setNonce] = useState(0)
@@ -75,9 +81,11 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 1 })
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [extraFile, setExtraFile] = useState<LibFile | null>(null)
+  const [lostFile, setLostFile] = useState<string | null>(null)
 
   const [naming, setNaming] = useState<{ mode: 'new' } | { mode: 'rename'; item: Item } | null>(null)
   const [moving, setMoving] = useState<Item[] | null>(null)
+  const [sharingId, setSharingId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
   const [uploads, setUploads] = useState<UploadRow[]>([])
   const [dragging, setDragging] = useState(false)
@@ -87,6 +95,11 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
 
   const tree = useMemo(() => buildTree(folders ?? [], title), [folders, title])
   const folderId = folderParam && folders && tree.byId.has(folderParam) && !tree.hidden(folderParam) ? folderParam : null
+  // A link to a folder that's gone, or that isn't theirs to open.
+  const lostFolder = view === 'files' && !q && !!folderParam && !!folders && !folderId
+  // Whether they can change what's in a folder (null = the top level).
+  const canEditIn = (id: string | null) => canEdit && (!sharing || id === null || !!access.get(id)?.can_edit)
+  const canChange = (i: Item) => canEditIn(i.type === 'folder' ? i.folder.id : i.file.folder_id)
   // Which list is on screen. A folder link waits for the folders, to know the folder is there.
   const listKey = q ? `search:${q}` : view !== 'files' ? view : folderParam && !folders ? null : `files:${folderId ?? ''}`
   const files = listing && listing.key === listKey ? listing.files : []
@@ -124,15 +137,17 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
 
   useEffect(() => {
     let live = true
-    void api.folders().then(({ data, error }) => {
+    void Promise.all([api.folders(), sharing?.access()]).then(([list, mine]) => {
       if (!live) return
-      setFolders(data)
+      setFolders(list.data)
+      if (mine) setAccess(mine.data)
+      const error = list.error ?? mine?.error
       if (error) setError(error)
     })
     return () => {
       live = false
     }
-  }, [api, nonce])
+  }, [api, sharing, nonce])
 
   useEffect(() => {
     if (listKey === null) return
@@ -172,12 +187,24 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
     }
   }, [accountId, key, tables.folders, tables.files])
 
+  // Being taken off a folder's list doesn't reach the page by itself (the change is hidden from
+  // them, as the folder is), so it looks again whenever they come back to it.
+  useEffect(() => {
+    if (!sharing) return
+    const look = () => setNonce((n) => n + 1)
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [sharing])
+
   // A file opened by link (?file=) that isn't in the list on screen.
   useEffect(() => {
     if (!openParam || files.some((f) => f.id === openParam)) return
     let live = true
     void api.file(openParam).then(({ data }) => {
-      if (live) setExtraFile(data && !data.trashed_at ? data : null)
+      if (!live) return
+      const there = data && !data.trashed_at ? data : null
+      setExtraFile(there)
+      setLostFile(there ? null : openParam)
     })
     return () => {
       live = false
@@ -273,7 +300,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
           : await api.updateFile(i.file.id, { folder_id: target }, userId)
       if (err) {
         refresh()
-        return `${itemName(i)}: ${err}`
+        return `${itemName(i)}: ${i.type === 'folder' ? explain(err, target, itemName(i)) : err}`
       }
     }
     setSelected(new Set())
@@ -290,6 +317,42 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
     }
   }
 
+  // A name can be taken by a folder they can't see.
+  const explain = (err: string | null, parent: string | null, name: string) =>
+    err && sharing && /already something called/.test(err) && !tree.children(parent).some((f) => f.name.toLowerCase() === name.trim().toLowerCase())
+      ? `${err} It may be a folder only certain people can open, so pick another name.`
+      : err
+
+  const createFolder = async (name: string, restrict: boolean): Promise<string | null> => {
+    const { data, error } = await api.createFolder({ accountId, parentId: folderId, name, userId })
+    if (!data) return explain(error, folderId, name)
+    if (restrict && sharing) {
+      const err = await sharing.save({ folderId: data.id, restricted: true, people: [], seen: data.access_at })
+      if (err) {
+        // Never left there open when it was meant to be restricted.
+        await api.deleteFolderForever(data.id)
+        refresh()
+        return err
+      }
+      setSharingId(data.id)
+    }
+    refresh()
+    return null
+  }
+
+  // Moving between open and restricted folders changes who can open something.
+  const moveNote = (target: string | null): string | null => {
+    const gates = (id: string | null) => tree.path(id).filter((f) => f.restricted)
+    const ids = (id: string | null) => gates(id).map((f) => f.id).join()
+    const list = moving ?? []
+    if (list.every((i) => ids(i.type === 'folder' ? i.folder.parent_id : i.file.folder_id) === ids(target))) return null
+    const gate = gates(target).at(-1)
+    if (gate) return `Only the people who can open "${gate.name}" will be able to open what you move here.`
+    const own = list.filter((i) => i.type === 'folder' && i.folder.restricted).length
+    if (own === list.length) return own === 1 ? 'It keeps its own list of people.' : 'They keep their own lists of people.'
+    return `Everyone in the company will be able to open what you move here.${own ? ' Restricted folders keep their own list of people.' : ''}`
+  }
+
   const actionsFor = (i: Item): MenuAction[] => {
     const out: MenuAction[] = []
     if (i.type === 'folder') out.push({ label: 'Open', icon: Eye, onClick: () => openItem(i) })
@@ -302,7 +365,12 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
       const parent = i.type === 'folder' ? i.folder.parent_id : i.file.folder_id
       out.push({ label: 'Show in folder', icon: Folders, onClick: () => goFolder(parent) })
     }
-    if (!canEdit) return out
+    if (sharing && i.type === 'folder') {
+      const { id, restricted } = i.folder
+      if (access.get(id)?.can_manage) out.push({ label: 'Manage access', icon: Users, onClick: () => setSharingId(id) })
+      else if (restricted) out.push({ label: 'See who has access', icon: Users, onClick: () => setSharingId(id) })
+    }
+    if (!canChange(i)) return out
     out.push({ label: 'Rename', icon: Pencil, onClick: () => setNaming({ mode: 'rename', item: i }) })
     out.push({ label: 'Move to…', icon: FolderInput, onClick: () => setMoving([i]) })
     out.push({ label: 'Delete', icon: Trash2, onClick: () => void trash([i]), danger: true })
@@ -339,7 +407,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
         if (hit) parent = hit.id
         else {
           const { data, error } = await api.createFolder({ accountId, parentId: parent, name, userId })
-          if (!data) throw new Error(error ?? `Couldn't make the folder "${name}".`)
+          if (!data) throw new Error(explain(error, parent, name) ?? `Couldn't make the folder "${name}".`)
           known = [...known, data]
           parent = data.id
         }
@@ -433,11 +501,14 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
     void upload(await fromDrop(e.dataTransfer))
   }
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files')
-  const canDrop = canEdit && view === 'files' && !q
+  const canDrop = canEditIn(folderId) && !lostFolder && view === 'files' && !q
 
   // ---------------------------------------------------------------- render
   const crumbs = tree.path(folderId)
   const empty = !loading && items.length === 0
+  // The nearest restricted folder this one is, or is in.
+  const gate = crumbs.filter((f) => f.restricted).at(-1)
+  const canManageHere = !!sharing && !!folderId && !!access.get(folderId)?.can_manage
 
   return (
     <div
@@ -524,7 +595,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
       {selectedItems.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
           <span className="font-medium text-ink">{selectedItems.length} selected</span>
-          {canEdit && (
+          {selectedItems.every(canChange) && (
             <Button size="sm" variant="secondary" onClick={() => setMoving(selectedItems)}>
               <FolderInput className="size-4" /> Move to…
             </Button>
@@ -534,7 +605,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
               <Download className="size-4" /> Download
             </Button>
           )}
-          {canEdit && (
+          {selectedItems.every(canChange) && (
             <Button size="sm" variant="secondary" className="text-danger" onClick={() => void trash(selectedItems)}>
               <Trash2 className="size-4" /> Delete
             </Button>
@@ -553,9 +624,15 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
               <ChevronRight className="size-4 text-ink-subtle" />
               <Crumb onClick={() => goFolder(f.id)} current={n === crumbs.length - 1}>
                 {f.name}
+                {f.restricted && <Lock className="size-3.5 text-ink-muted" aria-label="Restricted" />}
               </Crumb>
             </span>
           ))}
+          {canManageHere && (
+            <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setSharingId(folderId)}>
+              <Users className="size-4" /> Manage access
+            </Button>
+          )}
         </nav>
       ) : (
         <p className="min-h-9 py-1.5 text-sm text-ink-muted">
@@ -564,6 +641,25 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
       )}
 
       {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+      {sharing && (lostFolder || (openParam && !openFile && lostFile === openParam)) && (
+        <p className="rounded-md bg-warn-soft px-3 py-2 text-sm text-ink">
+          That link goes to a {lostFolder ? 'folder' : 'file'} that was deleted, or that only certain people can open. If someone sent it to you, ask them to give you access.
+        </p>
+      )}
+      {gate && view === 'files' && !q && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-card px-3 py-2 text-sm text-ink-muted">
+          <Lock className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            Only certain people can open {gate.id === folderId ? 'this folder' : `"${gate.name}" and what's in it`}.
+            {canEdit && !canEditIn(folderId) ? ' You can view it, not change it.' : ''}
+          </span>
+          {!(canManageHere && gate.id === folderId) && (
+            <button type="button" onClick={() => setSharingId(gate.id)} className="font-medium text-accent hover:underline">
+              See who has access
+            </button>
+          )}
+        </div>
+      )}
 
       {view === 'trash' && !q ? (
         <TrashView tree={tree} files={files} loading={loading} onChanged={refresh} onError={setError} />
@@ -575,7 +671,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
         <EmptyState
           icon={q ? Search : view === 'recent' ? Clock : Folders}
           title={q ? 'Nothing matches that' : view === 'recent' ? 'No files yet' : folderId ? 'This folder is empty' : 'No files yet'}
-          description={q ? 'Try part of the name.' : view === 'recent' || !canEdit ? 'Files show here once they are added.' : 'Drag files or folders here, or use Upload.'}
+          description={q ? 'Try part of the name.' : view === 'recent' || !canEditIn(folderId) ? 'Files show here once they are added.' : 'Drag files or folders here, or use Upload.'}
         />
       ) : (
         <ItemList
@@ -629,13 +725,19 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
         title={naming?.mode === 'rename' ? 'Rename' : 'New folder'}
         initial={naming?.mode === 'rename' ? itemName(naming.item) : 'New folder'}
         confirmLabel={naming?.mode === 'rename' ? 'Rename' : 'Create'}
+        isNew={naming?.mode === 'new'}
+        restrictHint={
+          sharing && naming?.mode === 'new'
+            ? `Leave this off and everyone who can open ${folderId ? `"${tree.byId.get(folderId)?.name}"` : title} can open it. Turn it on and you pick the people next.`
+            : undefined
+        }
         isFile={naming?.mode === 'rename' && naming.item.type === 'file'}
         onClose={() => setNaming(null)}
-        onSubmit={async (name) => {
+        onSubmit={async (name, restrict) => {
           if (!naming) return null
+          if (naming.mode === 'new') return createFolder(name, restrict)
           let err: string | null
-          if (naming.mode === 'new') err = (await api.createFolder({ accountId, parentId: folderId, name, userId })).error
-          else if (naming.item.type === 'folder') err = await api.updateFolder(naming.item.folder.id, { name }, userId)
+          if (naming.item.type === 'folder') err = explain(await api.updateFolder(naming.item.folder.id, { name }, userId), naming.item.folder.parent_id, name)
           else err = await api.updateFile(naming.item.file.id, { name }, userId)
           if (!err) refresh()
           return err
@@ -648,9 +750,23 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
         count={moving?.length ?? 0}
         exclude={moveExclude}
         startAt={moving?.length ? (moving[0].type === 'folder' ? moving[0].folder.parent_id : moving[0].file.folder_id) : null}
+        canMoveTo={canEditIn}
+        note={moveNote}
         onMove={(target) => moveTo(moving ?? [], target)}
         onClose={() => setMoving(null)}
       />
+
+      {sharing && (
+        <AccessDialog
+          folderId={sharingId}
+          userId={userId}
+          onClose={() => setSharingId(null)}
+          onSaved={(text) => {
+            refresh()
+            setToast({ text })
+          }}
+        />
+      )}
 
       <ConflictDialog
         name={conflict?.name ?? null}
@@ -669,6 +785,7 @@ function Directory({ accountId, userId }: { accountId: string; userId: string })
           siblings={viewerFiles.some((f) => f.id === openFile.id) ? viewerFiles : [openFile]}
           where={tree.label(openFile.folder_id)}
           userId={userId}
+          canEdit={canEditIn(openFile.folder_id)}
           versionsOpen={versionsOpen}
           onVersionsOpen={(o) => setParam({ versions: o ? '1' : null }, true)}
           onClose={() => setParam({ file: null, versions: null })}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Folder, FolderOpen, Home } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, Home, Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -12,8 +12,12 @@ type NameProps = {
   title: string
   initial: string
   confirmLabel: string
+  // Something being made, so the name it opens with is fine to keep.
+  isNew?: boolean
   isFile?: boolean
-  onSubmit: (name: string) => Promise<string | null>
+  // For a new folder: what to say beside "Restrict who can open it". Left out, it isn't offered.
+  restrictHint?: string
+  onSubmit: (name: string, restrict: boolean) => Promise<string | null>
   onClose: () => void
 }
 
@@ -28,8 +32,9 @@ export function NameDialog(props: NameProps) {
   )
 }
 
-function NameForm({ initial, confirmLabel, isFile, onSubmit, onClose }: NameProps) {
+function NameForm({ initial, confirmLabel, isNew, isFile, restrictHint, onSubmit, onClose }: NameProps) {
   const [name, setName] = useState(initial)
+  const [restrict, setRestrict] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -45,9 +50,9 @@ function NameForm({ initial, confirmLabel, isFile, onSubmit, onClose }: NameProp
   const submit = async () => {
     const bad = badName(name)
     if (bad) return setError(bad)
-    if (name.trim() === initial) return onClose()
+    if (!isNew && name.trim() === initial) return onClose()
     setBusy(true)
-    const err = await onSubmit(name.trim())
+    const err = await onSubmit(name.trim(), restrict)
     setBusy(false)
     if (err) setError(err)
     else onClose()
@@ -62,6 +67,17 @@ function NameForm({ initial, confirmLabel, isFile, onSubmit, onClose }: NameProp
       className="flex flex-col gap-3"
     >
       <Input ref={input} value={name} onChange={(e) => setName(e.target.value)} invalid={!!error} aria-label="Name" maxLength={255} />
+      {restrictHint && (
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border px-3 py-2.5">
+          <input type="checkbox" checked={restrict} onChange={(e) => setRestrict(e.target.checked)} className="mt-0.5" />
+          <span className="min-w-0">
+            <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
+              <Lock className="size-3.5" /> Restrict who can open it
+            </span>
+            <span className="block text-xs text-ink-muted">{restrictHint}</span>
+          </span>
+        </label>
+      )}
       {error && <p className="text-sm text-danger">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>
@@ -83,6 +99,8 @@ export function MoveDialog({
   count,
   exclude,
   startAt,
+  canMoveTo,
+  note,
   onMove,
   onClose,
 }: {
@@ -91,6 +109,9 @@ export function MoveDialog({
   count: number
   exclude: Set<string>
   startAt: string | null
+  canMoveTo: (folderId: string | null) => boolean
+  // What to know about moving there, if anything.
+  note: (folderId: string | null) => string | null
   onMove: (folderId: string | null) => Promise<string | null>
   onClose: () => void
 }) {
@@ -98,6 +119,7 @@ export function MoveDialog({
   const [openIds, setOpenIds] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const warning = open && target !== startAt ? note(target) : null
 
   useEffect(() => {
     if (!open) return
@@ -119,10 +141,11 @@ export function MoveDialog({
     const kids = tree.children(id).filter((f) => !exclude.has(f.id))
     const expanded = id === null || openIds.has(id)
     const chosen = target === id
+    const allowed = canMoveTo(id)
     return (
       <li key={id ?? 'root'}>
         <div
-          className={cn('flex items-center gap-1 rounded-md pr-2 text-sm', chosen ? 'bg-accent-soft text-accent' : 'text-ink hover:bg-content')}
+          className={cn('flex items-center gap-1 rounded-md pr-2 text-sm', chosen ? 'bg-accent-soft text-accent' : allowed ? 'text-ink hover:bg-content' : 'text-ink-subtle')}
           style={{ paddingLeft: depth * 16 }}
         >
           {id !== null && kids.length > 0 ? (
@@ -132,9 +155,16 @@ export function MoveDialog({
           ) : (
             <span className="w-6" />
           )}
-          <button type="button" onClick={() => setTarget(id)} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left">
+          <button
+            type="button"
+            onClick={() => setTarget(id)}
+            disabled={!allowed}
+            title={allowed ? undefined : 'You can view this folder, not change it'}
+            className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+          >
             {id === null ? <Home className="size-4 shrink-0" /> : chosen ? <FolderOpen className="size-4 shrink-0 text-amber-500" /> : <Folder className="size-4 shrink-0 text-amber-500" />}
             <span className="truncate">{name}</span>
+            {id !== null && tree.byId.get(id)?.restricted && <Lock className="size-3.5 shrink-0 text-ink-muted" aria-label="Restricted" />}
           </button>
         </div>
         {expanded && kids.length > 0 && <ul>{kids.map((k) => row(k.id, k.name, depth + 1))}</ul>}
@@ -146,13 +176,14 @@ export function MoveDialog({
     <Modal open={open} onClose={onClose} title={count === 1 ? 'Move 1 item' : `Move ${count} items`} description="Pick the folder to move to." size="md">
       <div className="flex flex-col gap-3">
         <ul className="max-h-[50vh] overflow-y-auto rounded-md border border-border p-1">{row(null, tree.root, 0)}</ul>
+        {warning && <p className="rounded-md bg-warn-soft px-3 py-2 text-sm text-ink">{warning}</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button
-            disabled={busy || target === startAt}
+            disabled={busy || target === startAt || !canMoveTo(target)}
             onClick={async () => {
               setBusy(true)
               const err = await onMove(target)

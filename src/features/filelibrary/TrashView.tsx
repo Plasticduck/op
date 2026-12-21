@@ -13,7 +13,8 @@ import type { Tree } from './tree'
 type Row = { item: Item; trashedAt: string; from: string | null }
 
 // What's been deleted: restore it where it was, or delete it for good. Something whose folder
-// is gone (or still in the trash) comes back at the top level, so it can be seen again.
+// is gone (or still in the trash) comes back at the top level, so it can be seen again. Not out
+// of a restricted folder, though: the top level is open to everyone.
 export function TrashView({
   tree,
   files,
@@ -44,6 +45,12 @@ export function TrashView({
 
   const restore = async (row: Row) => {
     const key = keyOf(row)
+    const above = tree.path(row.from)
+    if (tree.hidden(row.from) && above.some((f) => f.restricted)) {
+      const trashed = above.find((f) => f.trashed_at)
+      onError(`Restore the folder "${trashed?.name ?? ''}" first. "${nameOf(row)}" was in it, and only certain people can open it.`)
+      return
+    }
     setBusy(key)
     onError(null)
     // Back where it was if that folder is still around; otherwise at the top.

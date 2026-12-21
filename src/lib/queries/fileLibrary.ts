@@ -47,6 +47,7 @@ function says(err: { message?: string; code?: string } | null | undefined, name?
   if (err.code === '23505') return name ? `There's already something called "${name}" here.` : 'That name is already taken here.'
   if (err.code === '23514' && /inside itself/.test(err.message ?? '')) return "A folder can't go inside itself."
   if (/payload too large|exceeded the maximum allowed size|413/i.test(err.message ?? '')) return 'That file is larger than Operator accepts.'
+  if (/row-level security/i.test(err.message ?? '')) return "You don't have permission to change that."
   return err.message ?? 'Something went wrong.'
 }
 

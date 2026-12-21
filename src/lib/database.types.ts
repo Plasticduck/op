@@ -3354,14 +3354,73 @@ export type Database = {
           },
         ]
       }
+      doc_folder_members: {
+        Row: {
+          account_id: string
+          added_at: string
+          added_by: string | null
+          can_edit: boolean
+          folder_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          added_at?: string
+          added_by?: string | null
+          can_edit?: boolean
+          folder_id: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          added_at?: string
+          added_by?: string | null
+          can_edit?: boolean
+          folder_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "doc_folder_members_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folder_members_added_by_fkey"
+            columns: ["added_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folder_members_folder_id_fkey"
+            columns: ["folder_id"]
+            isOneToOne: false
+            referencedRelation: "doc_folders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "doc_folder_members_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       doc_folders: {
         Row: {
+          access_at: string
           account_id: string
           created_at: string
           created_by: string | null
           id: string
           name: string
           parent_id: string | null
+          restricted: boolean
           trashed_at: string | null
           trashed_by: string | null
           updated_at: string
@@ -3369,24 +3428,28 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          access_at?: string
           account_id: string
           created_at?: string
           created_by?: string | null
           id?: string
           name: string
           parent_id?: string | null
+          restricted?: boolean
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
+          access_at?: string
           account_id?: string
           created_at?: string
           created_by?: string | null
           id?: string
           name?: string
           parent_id?: string | null
+          restricted?: boolean
           trashed_at?: string | null
           trashed_by?: string | null
           updated_at?: string
@@ -20052,8 +20115,30 @@ export type Database = {
       }
       dev_folder_objects: { Args: { p_folder: string }; Returns: string[] }
       dev_reader: { Args: Record<PropertyKey, never>; Returns: boolean }
-      doc_carried_object: { Args: { p_name: string }; Returns: boolean }
+      doc_folder_access: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          can_edit: boolean
+          can_manage: boolean
+          id: string
+        }[]
+      }
+      doc_folder_blocked: { Args: { p_folder: string }; Returns: boolean }
       doc_folder_objects: { Args: { p_folder: string }; Returns: string[] }
+      doc_folder_people: { Args: { p_folder: string }; Returns: Json }
+      doc_folder_share: {
+        Args: {
+          p_folder: string
+          p_people: Json
+          p_restricted: boolean
+          p_seen: string
+        }
+        Returns: string
+      }
+      doc_object_access: {
+        Args: { p_name: string; p_owner: string }
+        Returns: string
+      }
       employee_card_availability_ok: { Args: { a: Json }; Returns: boolean }
       employee_has_pin: { Args: { p_employee_id: string }; Returns: boolean }
       ensure_checklist_instance: {

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { FileLibrary } from '@/lib/queries/fileLibrary'
+import type { documentSharing } from '@/lib/queries/documentLibrary'
 
 // Which file directory the page is showing, for the lists, viewers and dialogs inside it.
 export type Library = {
@@ -7,10 +8,15 @@ export type Library = {
   key: 'development' | 'documents'
   tables: { folders: string; files: string }
   api: FileLibrary
+  // Where the page is, for links to its folders.
+  path: string
   title: string
   subtitle: string
   // False for people who can look and download but not change anything.
   canEdit: boolean
+  // Folders that only some people can open, and changing who. Left out where everyone who can
+  // open the page can open every folder.
+  sharing?: typeof documentSharing
   // Tells people about files added or deleted. Left out where nobody is told.
   alerts?: {
     added: (fileIds: string[]) => Promise<{ error: unknown }>

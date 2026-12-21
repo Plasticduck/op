@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, EllipsisVertical, Folder } from 'lucide-react'
+import { ArrowDown, ArrowUp, EllipsisVertical, Folder, Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { timeAgo } from '@/lib/format'
 import { renderPdfThumb } from '@/lib/pdfThumb'
@@ -62,7 +62,10 @@ function List({ items, sort, onSort, selected, onSelect, onSelectAll, onOpen, ac
                   <button type="button" onClick={() => onOpen(i)} className="flex w-full min-w-0 items-center gap-2.5 text-left">
                     <ItemIcon item={i} className="size-5 shrink-0" />
                     <span className="min-w-0">
-                      <span className="block truncate font-medium text-ink group-hover:underline">{itemName(i)}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium text-ink group-hover:underline">{itemName(i)}</span>
+                        <LockMark item={i} />
+                      </span>
                       <span className="block truncate text-xs text-ink-muted sm:hidden">
                         {timeAgo(v.updated_at)}
                         {i.type === 'file' ? ` · ${fileSize(i.file.size)}` : ''}
@@ -126,8 +129,11 @@ function Grid({ items, selected, onSelect, onOpen, actions, where }: ListProps) 
             </button>
             <div className="flex items-start gap-1 px-2 py-1.5">
               <button type="button" onClick={() => onOpen(i)} className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-sm font-medium text-ink" title={itemName(i)}>
-                  {itemName(i)}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-ink" title={itemName(i)}>
+                    {itemName(i)}
+                  </span>
+                  <LockMark item={i} />
                 </span>
                 <span className="block truncate text-xs text-ink-muted">{where ? where(i) : timeAgo((i.type === 'folder' ? i.folder : i.file).updated_at)}</span>
               </button>
@@ -144,6 +150,15 @@ function Grid({ items, selected, onSelect, onOpen, actions, where }: ListProps) 
         )
       })}
     </div>
+  )
+}
+
+function LockMark({ item }: { item: Item }) {
+  if (item.type !== 'folder' || !item.folder.restricted) return null
+  return (
+    <span title="Only certain people can open this folder" className="shrink-0 text-ink-muted">
+      <Lock className="size-3.5" aria-label="Restricted" />
+    </span>
   )
 }
 

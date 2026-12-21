@@ -25,6 +25,7 @@ Run `npm run dev` and work through these.
 - [ ] Checklists → create with items → open detail → tap items → Mark complete → appears in history + "done today".
 - [ ] Closeouts → submit today → locked → unlock with reason (History button shows the audit row).
 - [ ] Documents → new folder → upload → open it in the page → delete → Undo → delete → Trash → restore. No email or text goes out. As an employee: view and download only.
+- [ ] Documents → New folder → leave "Restrict who can open it" off: everyone can open it. Turn it on → Manage access → add someone who can view and someone who can edit → Save. A lock shows on the folder. Signed in as each: view only, edit and share. As an Admin not on the list: no folder, no files, not in search, and its link says only certain people can open it. Manage access → Everyone in the company → it opens back up.
 - [ ] Contacts / Supplies → CRUD + status pipeline.
 
 ## People

@@ -103,7 +103,7 @@ export const VIEW_AS_READ_FUNCTIONS = new Set([
 // Database functions that only read: STABLE in Postgres, plus
 // biometric_consent_status (a plain select). The rest can write and are refused.
 export const VIEW_AS_READ_RPCS = new Set([
-  'ai_search_conversations', 'biometric_consent_status', 'checklist_site_rms', 'currently_working',
+  'ai_search_conversations', 'biometric_consent_status', 'checklist_site_rms', 'currently_working', 'doc_folder_access', 'doc_folder_people',
   'esign_verify_pdf', 'get_invitation_info', 'interior_cars_washed', 'it_find_duplicates', 'it_overview',
   'it_resolve_tag', 'it_search', 'mcp_status', 'msa_pitch_dashboard', 'msa_transcript_dashboard',
   'site_audit_v2_rms', 'site_daily_bounds', 'site_daily_totals', 'site_ttaf_ytd', 'subs_sites',

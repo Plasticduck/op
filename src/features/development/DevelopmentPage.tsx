@@ -8,6 +8,7 @@ const LIBRARY: Library = {
   key: 'development',
   tables: { folders: 'dev_folders', files: 'dev_files' },
   api: development,
+  path: '/app/development',
   title: 'Development',
   subtitle: 'Shared files for the team. Click any file to see it here, no download needed.',
   canEdit: true,

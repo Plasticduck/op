@@ -17,6 +17,7 @@ export function FileViewer({
   siblings,
   where,
   userId,
+  canEdit,
   versionsOpen,
   onVersionsOpen,
   onClose,
@@ -27,13 +28,15 @@ export function FileViewer({
   siblings: LibFile[]
   where: string
   userId: string
+  // Whether they can change this file: it can depend on the folder it's in.
+  canEdit: boolean
   versionsOpen: boolean
   onVersionsOpen: (open: boolean) => void
   onClose: () => void
   onOpen: (f: LibFile) => void
   onChanged: () => void
 }) {
-  const { api, canEdit } = useLibrary()
+  const { api } = useLibrary()
   const [viewing, setViewing] = useState<LibVersion | null>(null)
   const [failed, setFailed] = useState<{ path: string; why: string } | null>(null)
   const kind = kindOf(file.name, file.mime)
@@ -118,6 +121,7 @@ export function FileViewer({
           <VersionsPanel
             file={file}
             userId={userId}
+            canEdit={canEdit}
             viewing={shown}
             onView={(v) => setViewing(v.version === file.version ? null : v)}
             onClose={() => onVersionsOpen(false)}
@@ -223,6 +227,7 @@ const SOURCE_LABEL: Record<string, string> = {
 function VersionsPanel({
   file,
   userId,
+  canEdit,
   viewing,
   onView,
   onClose,
@@ -230,12 +235,13 @@ function VersionsPanel({
 }: {
   file: LibFile
   userId: string
+  canEdit: boolean
   viewing: LibVersion | null
   onView: (v: LibVersion) => void
   onClose: () => void
   onChanged: () => void
 }) {
-  const { api, canEdit } = useLibrary()
+  const { api } = useLibrary()
   const [rows, setRows] = useState<{ fileId: string; version: number; list: LibVersion[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {

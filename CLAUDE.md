@@ -237,7 +237,11 @@ src/
                             (library.ts) over lib/queries/fileLibrary.ts with its own tables and access: Development (/app/development,
                             five people, dev_* tables, migration 0294, emails and texts on changes) and Documents (/app/documents,
                             everyone in the company reads, Admins, managers and technicians change, doc_* tables, 0301, and nobody
-                            is emailed or texted: Kevan's call). The old per-site public.documents rows are kept but unused
+                            is emailed or texted: Kevan's call). A Documents folder is open to the company unless someone restricts
+                            it to a list of people who can view or edit (doc_folder_members, 0302; AccessDialog.tsx): everything in it
+                            follows, versions and stored files too, and other Admins aren't let in, only the super admin. Its creator or an
+                            Admin can restrict a folder, then whoever can edit shares it. The database decides: doc_folder_access() is what
+                            RLS and the page both read, and only doc_folder_share() writes. Development has none of this. The old per-site public.documents rows are kept but unused
     maintenance/            Chemicals, Maintenance Orders, inventory/ (Maintenance Inventory) and log/ (Maintenance Log), see docs/maintenance-inventory
                             (its Tunnel tab's 3D view, plain three.js: docs/maintenance-inventory/TUNNEL.md)
                             tunnelconfig/: Tunnel Configuration (/app/tunnel-configuration), each site's tunnel laid out on the
@@ -315,7 +319,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0301.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0302.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides
