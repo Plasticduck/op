@@ -1,6 +1,6 @@
 // deno test --no-lock --node-modules-dir=none supabase/functions/operator-mcp/oauth_test.ts
 import { assert, assertEquals, assertNotEquals } from 'jsr:@std/assert@1'
-import { CLAUDE_CALLBACKS, RESOURCE, appIn, authorize, callback, callbackUrl, emailIn, forThisConnector, mayConnect, register, resourceMetadata, seal, sealKey, serverMetadata, token, unseal, type Clients, type Reply, type TokenDeps } from './oauth.ts'
+import { APPS, CLAUDE_CALLBACKS, RESOURCE, appIn, authorize, callback, callbackUrl, emailIn, forThisConnector, mayConnect, register, resourceMetadata, seal, sealKey, serverMetadata, token, unseal, type Clients, type Reply, type TokenDeps } from './oauth.ts'
 
 const secret = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const jwt = (email: string, client_id?: string) => `h.${btoa(JSON.stringify({ sub: 'u1', email, client_id })).replace(/=+$/, '')}.s`
@@ -43,12 +43,12 @@ Deno.test('metadata: Claude checks the resource address exactly', () => {
 })
 
 Deno.test('who may connect', () => {
-  // Claude: every login. ChatGPT: the list.
-  assert(mayConnect('claude', 'someone@mighty-wash.com'))
-  assert(!mayConnect('claude', null))
-  assert(!mayConnect('claude', ''))
-  assert(mayConnect('chatgpt', 'Kevan@WashLyfe.com'))
-  assert(!mayConnect('chatgpt', 'someone@mighty-wash.com'))
+  // Every login, as shipped.
+  for (const app of ['claude', 'chatgpt'] as const) {
+    assert(mayConnect(app, 'someone@mighty-wash.com'))
+    assert(!mayConnect(app, null))
+    assert(!mayConnect(app, ''))
+  }
   // A list limits it to the people on it.
   assert(mayConnect('claude', 'Kevan@WashLyfe.com', ['kevan@washlyfe.com']))
   assert(!mayConnect('claude', 'someone@mighty-wash.com', ['kevan@washlyfe.com']))
@@ -180,9 +180,15 @@ Deno.test('ChatGPT: there and back, and the code only works from where it was as
   const badAsks: Record<string, string>[] = [{ code_challenge_method: 'plain' }, { code_challenge: '' }, { redirect_uri: 'https://evil.test' }, { client_id: 'x' }, { resource: '' }]
   for (const bad of badAsks) assertEquals((await authorize(ask(bad), d) as Reply).status, 400)
 
-  // Someone not on ChatGPT's list gets nothing.
-  const other = await token(form(), await deps({ status: 200, body: { access_token: jwt('someone@mighty-wash.com', 'gid'), refresh_token: 'r' } }))
-  assertEquals(other.body.error, 'access_denied')
+  // Any login can connect; one that is not on a list, while there is one, gets nothing.
+  const someone = await deps({ status: 200, body: { access_token: jwt('someone@mighty-wash.com', 'gid'), refresh_token: 'r' } })
+  assertEquals((await token(form(), someone)).status, 200)
+  APPS.chatgpt.emails = ['kevan@washlyfe.com']
+  try {
+    assertEquals((await token(form(), someone)).body.error, 'access_denied')
+  } finally {
+    APPS.chatgpt.emails = null
+  }
 })
 
 Deno.test('which app a token is for', () => {

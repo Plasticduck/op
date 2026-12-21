@@ -36,7 +36,7 @@ export type AppId = 'claude' | 'chatgpt'
 // keeps the same setting (src/features/auth/connectorApps.ts): change both.
 export const APPS: Record<AppId, { name: string; emails: string[] | null; returnsTo: (uri: string) => boolean }> = {
   claude: { name: 'Claude', emails: null, returnsTo: (uri) => CLAUDE_CALLBACKS.includes(uri) },
-  chatgpt: { name: 'ChatGPT', emails: ['kevan@washlyfe.com'], returnsTo: (uri) => CHATGPT_CALLBACK.test(uri) },
+  chatgpt: { name: 'ChatGPT', emails: null, returnsTo: (uri) => CHATGPT_CALLBACK.test(uri) },
 }
 const APP_IDS = Object.keys(APPS) as AppId[]
 

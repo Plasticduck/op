@@ -4,7 +4,7 @@
 export type ConnectorApp = { name: string; site: string; emails: string[] | null }
 
 const CLAUDE: ConnectorApp = { name: 'Claude', site: 'claude.ai', emails: null }
-const CHATGPT: ConnectorApp = { name: 'ChatGPT', site: 'chatgpt.com', emails: ['kevan@washlyfe.com'] }
+const CHATGPT: ConnectorApp = { name: 'ChatGPT', site: 'chatgpt.com', emails: null }
 
 // ChatGPT's sign-ins go back through the connector, which sends them on to ChatGPT.
 const CHATGPT_RETURN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/operator-mcp/callback`

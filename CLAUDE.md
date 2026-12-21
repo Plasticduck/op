@@ -151,8 +151,8 @@ but not what RLS allows. See **Access control** below.
   back through the function's own `/callback`. A Supabase token is a full login, writes included, so
   the app is given an encrypted copy that only this function can open (`operator-mcp/oauth.ts`); never
   hand it the real one. `vercel.json` sends /mcp and the /.well-known/oauth-* addresses to the
-  function. Who may connect each app is a list of emails in both `oauth.ts` and `features/auth/connectorApps.ts`
-  (null = everyone): Claude everyone, ChatGPT kevan@washlyfe.com only. Both read the database through `operator_ask_sql`, which refuses anything that
+  function. Both apps are open to every login; a list of emails per app in both `oauth.ts` and
+  `features/auth/connectorApps.ts` would limit one again (null = everyone). Both read the database through `operator_ask_sql`, which refuses anything that
   could change who a query runs as and needs a signed-in caller (0303): keep both when changing it.
 - **Payments:** Stripe — subscription billing (embedded pricing table on the
   Billing page, Checkout from the BillingGate lock screen, Customer Portal,
