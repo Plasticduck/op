@@ -60,6 +60,7 @@ Run `npm run dev` and work through these.
 6. Connected as a manager, ask Claude for hourly cars at a site that isn't theirs. It says they can't see that site.
 
 7. As someone on the Development page, ask Claude "What files are on the Development page?", then to open one. It reads the words (or shows the picture) and gives a link that opens the file in Operator. Another login's Claude says it has no such files.
+8. Ask Claude "What does our SDS say to do if soap gets in someone's eyes?" It finds the file on the Documents page, reads it and links to it. A file in a restricted folder is found only by the people on that folder's list.
 
 ## ChatGPT connector (every login)
 
@@ -67,3 +68,4 @@ Run `npm run dev` and work through these.
 2. Install it and connect. Operator's approval page says "Connect ChatGPT to Operator". Allow returns to ChatGPT, connected.
 3. In a new chat type `@`, pick Operator and ask how many cars each site did yesterday. The numbers match Operator AI.
 4. Connected as a manager, it answers only for what that login can see in Operator AI.
+5. Ask it to open a file from the Documents page, and (as someone on it) the Development page. It gives what the file says and a link.

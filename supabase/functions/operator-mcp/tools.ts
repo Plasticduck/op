@@ -1,7 +1,7 @@
 // The lookups the connector offers Claude and ChatGPT: Operator AI's own, run as the person who
 // connected, so what each one can see is decided in the same places (row-level
-// security, the other functions' checks, site_data.ts). All of them only read. The
-// Development page's files (files.ts) are the one thing Operator AI doesn't have.
+// security, the other functions' checks, site_data.ts). All of them only read. Opening
+// the Documents and Development pages' files (files.ts) is the one thing Operator AI can't do.
 //
 // Left out on purpose: Operator AI's pickers and PDF reports (they draw on its page;
 // the apps make their own), its past conversations, and CoreNav (which has its own
@@ -19,11 +19,9 @@ import { NO_ISOLVED_HOURS_NOTE, siteWatchHoursRefusal, withoutHours } from '../a
 import { MEMBERSHIPS_NOTE, MEMBERSHIPS_TOOL, activeMemberships } from '../ask-operator/memberships.ts'
 import { PERF_TOOL, QUERY_DASHBOARD_TOOL, RUN_SQL_TOOL, SCHEMA, buildPerf, dashboardQuery, loadPerfFeed, siteNum, type DataAccess } from '../ask-operator/site_data.ts'
 import { isLaborPlanner, STAFFING_NOTE, STAFFING_TOOL, staffingPlan } from '../ask-operator/staffing.ts'
-import { developmentTools } from './files.ts'
-import type { AppId } from './oauth.ts'
+import { DOCUMENTS, developmentTools, documentTools } from './files.ts'
 
 export type Ctx = {
-  app: AppId
   svc: SupabaseClient
   userClient: SupabaseClient
   uid: string
@@ -84,6 +82,15 @@ const FLEX_LIST_TOOL = {
   inputSchema: { type: 'object', properties: {} },
 }
 
+// The super admin's own setting for the page (page_access): the person's, else their role's.
+async function documentsOpen({ userClient, uid, email }: Ctx): Promise<boolean> {
+  if (email.trim().toLowerCase() === 'kevan@washlyfe.com') return true
+  const { data, error } = await userClient.from('page_access').select('user_id, allowed').eq('page', DOCUMENTS.path)
+  if (error) return false
+  const rows = (data ?? []) as { user_id: string | null; allowed: boolean }[]
+  return (rows.find((r) => r.user_id === uid) ?? rows.find((r) => !r.user_id))?.allowed ?? true
+}
+
 export async function toolsFor(ctx: Ctx): Promise<ConnectorTool[]> {
   const { svc, userClient, uid, access } = ctx
   const { profile, isManagerPlus, perfAvailable, allowedNumbers, flexAccess } = access
@@ -94,9 +101,9 @@ export async function toolsFor(ctx: Ctx): Promise<ConnectorTool[]> {
   const lube = isManagerPlus && mightyWash
   const staffing = mightyWash && !officeLogin && isLaborPlanner(ctx.email)
   const flex = flexAccess ? new FlexWash(svc, flexAccess) : null
-  // The five people on the Development page (or anyone Kevan has granted it). Claude only:
-  // these are deal documents, and Kevan asked for it there (2026-12-21).
-  const { data: devReader } = ctx.app === 'claude' && !officeLogin ? await userClient.rpc('dev_reader') : { data: false }
+  // Documents is for every login, unless Kevan has blocked that page for them or their role.
+  // Development is for the people dev_reader() names (or anyone Kevan has granted it).
+  const [{ data: devReader }, documents] = await Promise.all([officeLogin ? { data: false } : userClient.rpc('dev_reader'), documentsOpen(ctx)])
   const development = devReader === true
   const isolvedCtx = { userClient, svc, uid, accountId: profile.account_id, roleCategory: profile.role_category ?? null }
 
@@ -119,8 +126,9 @@ ${perfAvailable ? `- get_site_performance: cars, cars per hour, sales, labor %, 
 ` : ''}${isolved ? `- isolved_labor and isolved_on_the_clock: labor hours, cost, punches, who is working.
 ` : ''}${flex ? `- flexwash_endpoints, then flexwash_call: anything inside the FlexWash point of sale.
 ` : ''}${staffing ? `- staffing_plan: how many people a site needs.
+` : ''}${documents ? `- document_files, then read_document: the files on the Documents page (SOPs, safety data sheets, policies, forms) and what they say.
 ` : ''}${development ? `- development_files, then read_development_file: the files on the Development page (site development documents).
-` : ''}- run_sql: everything else (work orders, equipment, inventory, checklists, staff, invoices, audits, violations, tips, weather, documents).`,
+` : ''}- run_sql: everything else (work orders, equipment, inventory, checklists, staff, invoices, audits, violations, tips, weather).`,
       `RUN_SQL RULES
 - One SELECT (or WITH ... SELECT). It runs read only and returns at most 1000 rows.
 - Every table is already limited to this person's company and sites. Never filter by account_id.
@@ -194,6 +202,7 @@ ${perfAvailable ? `- get_site_performance: cars, cars per hour, sales, labor %, 
       from(HOUSE_ACCOUNTS_TOOL, 'House accounts', async (input) => clip((await houseAccounts(input, userClient)).text)),
     )
   }
+  if (documents) tools.push(...documentTools(userClient, MAX_CHARS))
   if (development) tools.push(...developmentTools(userClient, MAX_CHARS))
   if (staffing) tools.push(from(STAFFING_TOOL, 'Staffing plan', async (input) => clip(await staffingPlan(input, userClient))))
   if (flex) {

@@ -138,7 +138,7 @@ Deno.serve(async (req) => {
     const svc = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
     const [access] = await Promise.all([loadAccess(svc, who.user.id), loadFlexCatalog(svc)])
     if (!access) return json({ error: 'forbidden', message: 'This login has no Operator profile.' }, 403)
-    const ctx: Ctx = { app, svc, userClient, uid: who.user.id, email: who.user.email ?? '', access }
+    const ctx: Ctx = { svc, userClient, uid: who.user.id, email: who.user.email ?? '', access }
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     await mcpServer(await toolsFor(ctx)).connect(transport)

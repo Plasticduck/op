@@ -7,7 +7,7 @@ import { MAX_CHARS, fitRows, toolsFor, type Ctx } from './tools.ts'
 // deno-lint-ignore no-explicit-any
 type Any = any
 const calls: { fn: string; body: Any }[] = []
-const client = (rpc: Record<string, Any> = {}, fns: Record<string, Any> = {}): Any => ({
+const client = (rpc: Record<string, Any> = {}, fns: Record<string, Any> = {}, pageAccess: Any = { data: [], error: null }): Any => ({
   rpc: (name: string, args: Any) => {
     calls.push({ fn: `rpc:${name}`, body: args })
     return Promise.resolve(rpc[name] ?? { data: null, error: null })
@@ -18,10 +18,9 @@ const client = (rpc: Record<string, Any> = {}, fns: Record<string, Any> = {}): A
       return Promise.resolve({ data: fns[name] ?? {}, error: null })
     },
   },
-  from: () => ({ select: () => ({ maybeSingle: () => Promise.resolve({ data: { label: 'v9', last_closed_month: '2026-11-01', info: null } }) }) }),
+  from: () => ({ select: () => ({ eq: () => Promise.resolve(pageAccess), maybeSingle: () => Promise.resolve({ data: { label: 'v9', last_closed_month: '2026-11-01', info: null } }) }) }),
 })
 const ctx = (over: Partial<DataAccess['profile']> = {}, access: Partial<DataAccess> = {}, email = 'kevan@washlyfe.com', userClient = client()): Ctx => ({
-  app: 'claude',
   svc: client(),
   userClient,
   uid: 'u1',
@@ -41,7 +40,7 @@ Deno.test('the super admin gets every lookup, each described', async () => {
   const tools = await toolsFor(ctx())
   assertEquals(tools.map((t) => t.name), [
     'operator_guide', 'run_sql', 'get_site_performance', 'query_dashboard', 'hourly_cars', 'isolved_labor', 'isolved_on_the_clock',
-    'active_memberships', 'house_accounts', 'staffing_plan', 'flexwash_endpoints', 'flexwash_describe', 'flexwash_call',
+    'active_memberships', 'house_accounts', 'document_files', 'read_document', 'staffing_plan', 'flexwash_endpoints', 'flexwash_describe', 'flexwash_call',
   ])
   for (const t of tools) assert(t.title && t.description.length > 30 && t.inputSchema.type === 'object' && /^[a-z_]{1,64}$/.test(t.name), t.name)
 })
@@ -50,10 +49,10 @@ Deno.test('other logins get what Operator AI would give them', async () => {
   assert(!(await names(ctx({ role: 'manager' }, {}, 'someone@mighty-wash.com'))).includes('staffing_plan'))
   const office = await names(ctx({ role: 'manager', role_category: 'corporate_display' }))
   assert(!office.includes('isolved_labor') && !office.includes('staffing_plan'))
-  assertEquals(await names(ctx({ role: 'employee', account_id: 'other' }, { isManagerPlus: false, perfAvailable: false, flexAccess: null })), ['operator_guide', 'run_sql'])
+  assertEquals(await names(ctx({ role: 'employee', account_id: 'other' }, { isManagerPlus: false, perfAvailable: false, flexAccess: null })), ['operator_guide', 'run_sql', 'document_files', 'read_document'])
 })
 
-Deno.test("the Development page's files: only for its people, and only in Claude", async () => {
+Deno.test("the Development page's files: only for its people", async () => {
   const dev = client({ dev_reader: { data: true, error: null } })
   const both = ['development_files', 'read_development_file']
   const has = async (c: Ctx) => (await names(c)).filter((n) => both.includes(n))
@@ -61,8 +60,15 @@ Deno.test("the Development page's files: only for its people, and only in Claude
   assert((await (await toolsFor(ctx({}, {}, 'kevan@washlyfe.com', dev)))[0].run({}) as string).includes('development_files'))
   assertEquals(await has(ctx({}, {}, 'someone@mighty-wash.com')), [])
   assertEquals(await has(ctx({}, {}, 'x@x.com', client({ dev_reader: { data: null, error: { message: 'down' } } }))), [])
-  assertEquals(await has({ ...ctx({}, {}, 'kevan@washlyfe.com', dev), app: 'chatgpt' }), [])
   assertEquals(await has(ctx({ role: 'manager', role_category: 'corporate_display' }, {}, 'o@x.com', dev)), [])
+})
+
+Deno.test('Documents: every login, unless Kevan blocked the page', async () => {
+  const has = async (rows: Any, email = 'e@x.com', error: Any = null) => (await names(ctx({ role: 'employee' }, {}, email, client({}, {}, { data: rows, error })))).includes('document_files')
+  const mine = (allowed: boolean) => ({ user_id: 'u1', allowed })
+  const role = (allowed: boolean) => ({ user_id: null, allowed })
+  assertEquals([await has([]), await has([mine(false)]), await has([role(false)]), await has([role(false), mine(true)]), await has([role(true), mine(false)])], [true, false, false, true, false])
+  assertEquals([await has(null, 'e@x.com', { message: 'down' }), await has([mine(false)], 'kevan@washlyfe.com')], [false, true])
 })
 
 Deno.test('the guide names only the tools this person has', async () => {

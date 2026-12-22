@@ -3,7 +3,7 @@ import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1'
 import { PDFDocument, StandardFonts } from 'npm:pdf-lib@1.17.1'
 import { strToU8, zipSync } from 'npm:fflate@0.8.4'
 import * as XLSX from 'npm:xlsx@0.18.5'
-import { developmentTools, folderPaths } from './files.ts'
+import { developmentTools, documentTools, folderPaths } from './files.ts'
 import { kindOf, readFile } from './read_file.ts'
 import type { Content } from './tools.ts'
 
@@ -87,7 +87,7 @@ const FILES = [row(1, 'b', 'Sign permit.txt'), row(2, null, 'Top.pdf'), row(3, '
 const downloads: Any[] = []
 const client: Any = {
   from: (t: string) => {
-    let rows: Any[] = t === 'dev_folders' ? FOLDERS : t === 'dev_files' ? FILES : []
+    let rows: Any[] = t === 'dev_folders' ? FOLDERS : t === 'dev_files' ? FILES : t === 'doc_folders' ? [F('s', null, 'SDS')] : t === 'doc_files' ? [row(8, 's', 'Soap SDS.txt'), row(9, 'secret', 'In a folder they cannot see.txt')] : []
     const q: Any = {
       select: () => q, order: () => q, is: (c: string, v: null) => ((rows = rows.filter((r) => r[c] === v)), q), eq: (c: string, v: string) => ((rows = rows.filter((r) => r[c] === v)), q),
       range: (a: number, b: number) => Promise.resolve({ data: rows.slice(a, b + 1), error: null }), maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
@@ -125,4 +125,16 @@ Deno.test('opening: words, a picture, or a link when neither will do', async () 
   // In the trash, inside a trashed folder, unknown, or not an id at all.
   for (const bad of [id(4), id(3), id(9), 'x', '', undefined]) await assertRejects(async () => { await open.run({ file_id: bad }) }, Error, 'There is no file')
   assertEquals(downloads.filter((d) => d[0] !== 'development' || ['acc/3', 'acc/4', 'acc/7'].includes(d[1])), [])
+})
+
+Deno.test("Documents has its own files, storage and links, and never Development's", async () => {
+  const [find, open] = documentTools(client, 60_000)
+  assertEquals([find.name, open.name], ['document_files', 'read_document'])
+  assert(![find, open].some((t) => /development/i.test(t.description + JSON.stringify(t.inputSchema))))
+  const d = JSON.parse(await find.run({}) as string)
+  assertEquals(d.files.map((f: Any) => [f.name, f.folder, f.open_in_operator]), [['Soap SDS.txt', 'SDS', `https://operator.washlyfe.com/app/documents?file=${id(8)}`]])
+  downloads.length = 0
+  assert(((await open.run({ file_id: id(8) })) as Any)[1].text.includes('Approved.'))
+  assertEquals(downloads, [['documents', 'acc/8', false]])
+  for (const bad of [id(1), id(9)]) await assertRejects(async () => { await open.run({ file_id: bad }) }, Error, 'on the Documents page')
 })

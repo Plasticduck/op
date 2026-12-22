@@ -101,7 +101,9 @@ export default function ConnectAppPage() {
     <AuthLayout title={`Connect ${app.name} to Operator`} subtitle={`Signed in as ${email}`}>
       <ul className="flex flex-col gap-3 text-sm text-ink">
         <Point ok>{app.name} can look up anything you can see in Operator AI: site performance, labor hours, memberships, work orders, invoices and more.</Point>
-        {app.developmentFiles && DEVELOPMENT_EMAILS.includes(email?.toLowerCase() ?? '') && <Point ok>{app.name} can open the files on the Development page.</Point>}
+        <Point ok>
+          {app.name} can open the files you can open on the Documents {DEVELOPMENT_EMAILS.includes(email?.toLowerCase() ?? '') ? 'and Development pages' : 'page'}.
+        </Point>
         <Point>{app.name} can&apos;t add, change or delete anything.</Point>
       </ul>
       <p className="mt-4 text-sm text-ink-muted">
