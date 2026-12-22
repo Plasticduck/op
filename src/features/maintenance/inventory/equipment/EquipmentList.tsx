@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { format } from 'date-fns'
 import {
-  ArrowDown, ArrowUp, Bookmark, Check as CheckIcon, Columns3, Download, Factory, Layers, ListFilter, Loader2, MapPin, Plus, Printer,
+  ArrowDown, ArrowUp, Bookmark, CalendarDays, Check as CheckIcon, Columns3, Download, Factory, Layers, ListFilter, Loader2, MapPin, Plus, Printer,
   RefreshCw, ScanLine, Search, ShieldAlert, SquareCheck, Sticker, Trash2, Archive, X,
 } from 'lucide-react'
 import { Field } from '@/components/forms/Field'
@@ -312,6 +312,7 @@ export function EquipmentList() {
             <span className="mr-1 text-sm font-medium text-ink">{selected.size} selected</span>
             <Button size="sm" onClick={() => setBulk('status')}><RefreshCw className="size-4" /> Status</Button>
             <Button size="sm" variant="secondary" onClick={() => setBulk('zone')}><Layers className="size-4" /> Zone</Button>
+            <Button size="sm" variant="secondary" onClick={() => setBulk('installed')}><CalendarDays className="size-4" /> Install date</Button>
             <Button size="sm" variant="secondary" onClick={() => setBulk('crit')}><ShieldAlert className="size-4" /> Criticality</Button>
             <Button size="sm" variant="secondary" onClick={() => printFor(selectedRows)}><Printer className="size-4" /> Stickers</Button>
             {me.rank >= 4 && <Button size="sm" variant="secondary" onClick={() => setBulk('site')}><MapPin className="size-4" /> Move site</Button>}

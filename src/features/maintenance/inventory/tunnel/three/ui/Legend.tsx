@@ -25,7 +25,7 @@ type Row = [keyof typeof SWATCH, string]
 // In the status view a running machine keeps its real colors and gets no mark at all:
 // only the ones that are down are flagged.
 const ROWS: Record<ColorBy, { title: string; rows: Row[] }> = {
-  status: { title: 'Status', rows: [['danger', 'Broken down'], ['warn', 'Down for maintenance'], ['none', 'Running: no mark']] },
+  status: { title: 'Status', rows: [['danger', 'Broken down'], ['warn', 'Down for maintenance, or a part is down'], ['none', 'Running: no mark']] },
   wos: { title: 'Open work orders', rows: [['quiet', 'No open work orders'], ['warn', 'One open'], ['danger', 'Two or more']] },
   sticker: { title: 'Sticker', rows: [['ok', 'Sticker printed'], ['warn', 'Tag made, not printed'], ['danger', 'No sticker']] },
   usage: { title: 'Use count', rows: [['few', 'Fewer cars'], ['most', 'Most cars since its start date'], ['quiet', 'No start date']] },

@@ -7,6 +7,7 @@ Parts, tools, stock counts, transfers, purchase orders and reorder suggestions a
 - [MAINTENANCE_LOG.md](MAINTENANCE_LOG.md): the Maintenance Log page, schedules and parts forecast built on this data
 - [EQUIPMENT.md](EQUIPMENT.md): machines, laid out like IT Inventory: list, history, use counter, stickers, audits, import, public problem reports
 - [TUNNEL.md](TUNNEL.md): top-down tunnel diagrams linked to real machines, templates and the editor
+- [WORK_ORDERS.md](WORK_ORDERS.md): work orders that take a machine down and bring it back, MaintainX, car counts, setup progress
 
 ## Giving someone access
 

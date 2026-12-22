@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- an entry point: nothing imports it, and a change to it reloads the page */
-import { StrictMode, useCallback, useMemo, useRef, useState } from 'react'
+import { StrictMode, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useNavigate, useParams } from 'react-router-dom'
 import '@/index.css'
@@ -7,7 +7,10 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { cn } from '@/lib/utils'
 import { MiContext, type MiCtx } from '../../../context'
 import { EquipmentDetailPage } from '../../../equipment/EquipmentDetail'
+import { EquipmentList } from '../../../equipment/EquipmentList'
 import { SectionNav } from '../../../SectionNav'
+import SetupPage from '../../../SetupPage'
+import WorkOrdersTab from '../../../WorkOrdersTab'
 import { TemplatesCard } from '../../TemplatesCard'
 import TunnelPage from '../../TunnelPage'
 import type { Tunnel3DProps } from '../../view3d'
@@ -132,6 +135,12 @@ function TunnelSection() {
   )
 }
 
+// The work order screens, the equipment list and setup progress, over the same sample data:
+// a work order that takes a machine down shows on the tunnel.
+function Section({ children }: { children: ReactNode }) {
+  return <div className={PAGE}><SectionNav rank={rank} /><div className="mt-5">{children}</div></div>
+}
+
 // Settings > Tunnel diagrams: the other place sites are set up from a template.
 function Settings() {
   return <div className={PAGE}><TemplatesCard /></div>
@@ -161,6 +170,10 @@ const router = createBrowserRouter([{
     // (so links from a machine's page land on it).
     { path: location.pathname, element: <TunnelSection /> },
     { path: `${BASE}/tunnel`, element: <TunnelSection /> },
+    { path: `${BASE}/work-orders`, element: <Section><WorkOrdersTab /></Section> },
+    { path: `${BASE}/work-orders/:id`, element: <Section><WorkOrdersTab /></Section> },
+    { path: `${BASE}/setup`, element: <Section><SetupPage /></Section> },
+    { path: `${BASE}/equipment`, element: <Section><EquipmentList /></Section> },
     { path: `${BASE}/equipment/:id`, element: <Machine /> },
     { path: `${BASE}/settings`, element: <Settings /> },
     { path: '*', element: <Elsewhere /> },

@@ -44,6 +44,9 @@ export function UsageCard({ d, onChanged, compact }: { d: EquipmentDetail; onCha
           <Stat label="Last 12 months" value={cars(u.cars_12m)} />
         </dl>
       )}
+      {counting && u.since && u.data_from && u.since < u.data_from && (
+        <p className="mt-2 rounded-md bg-warn-soft px-2 py-1.5 text-xs text-warn">Car counts for this site start {day(u.data_from)}, so cars washed before then aren't in this number.</p>
+      )}
       {counting && !compact && (
         <p className="mt-2 text-[11px] text-ink-subtle">
           Every car washed at {d.asset.site_name} (DRB less test cars, plus FlexWash), counted by day through {day(u.data_through)}.

@@ -21298,6 +21298,7 @@ export type Database = {
         Args: {
           p_asset?: string
           p_description?: string
+          p_machine_state?: string
           p_parts?: Json
           p_priority?: string
           p_site: string
@@ -22047,6 +22048,8 @@ export type Database = {
         Args: { p_instance: string; p_item: string; p_note?: string }
         Returns: Json
       }
+      mi_setup_progress: { Args: Record<PropertyKey, never>; Returns: Json }
+      mi_work_order_set: { Args: { p: Json; p_wo: string }; Returns: Json }
       mi_work_orders_list: {
         Args: { p_q?: string; p_site?: string; p_status?: string }
         Returns: Json

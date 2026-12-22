@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BarChart3, CheckCircle2, EllipsisVertical, Plus, ScanLine, Settings, Sticker, Upload, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, BarChart3, CheckCircle2, EllipsisVertical, ListChecks, Plus, ScanLine, Settings, Sticker, Upload, X, type LucideIcon } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Select'
@@ -40,6 +40,7 @@ const PosTab = lazy(() => import('./PosTab'))
 const TransfersTab = lazy(() => import('./TransfersTab'))
 const CountsTab = lazy(() => import('./CountsTab'))
 const ReportsTab = lazy(() => import('./ReportsTab'))
+const SetupPage = lazy(() => import('./SetupPage'))
 const SettingsTab = lazy(() => import('./SettingsTab'))
 
 const BASE = '/app/maintenance-inventory'
@@ -60,7 +61,7 @@ const SUBTITLE: Record<Exclude<Section, 'overview'>, string> = {
   parts: "Every part, where it's stocked, and what's running low.",
   tools: "Who has each tool, where it lives, and when it's due back.",
   stock: 'Moving parts between sites, counting them, and buying more.',
-  'work-orders': 'Maintenance work orders at your sites and the parts they use.',
+  'work-orders': 'Maintenance work orders at your sites, the machines they\'re about and the parts they use.',
 }
 
 function screenFor(pathname: string, rank: number): Screen {
@@ -75,6 +76,8 @@ function screenFor(pathname: string, rank: number): Screen {
       return { kind: 'tool', back: { to: `${BASE}/equipment`, label: 'Equipment' }, title: 'Import equipment', subtitle: 'Add or update machines and components from a spreadsheet.' }
     case 'reports':
       return { kind: 'tool', back: HOME, title: 'Reports', subtitle: 'Stock value, parts used per car washed, fill rate and dead stock.' }
+    case 'setup':
+      return { kind: 'tool', back: HOME, title: 'Setup progress', subtitle: 'How close each site is to having every machine, its car count and its work orders in one place.' }
     case 'settings':
       return {
         kind: 'tool', back: HOME, title: 'Maintenance Inventory settings',
@@ -207,6 +210,7 @@ export default function MaintenanceInventoryPage() {
         <Route path="pos" element={<PosTab />} />
         <Route path="pos/:id" element={<PosTab />} />
         <Route path="reports" element={<ReportsTab />} />
+        <Route path="setup" element={<SetupPage />} />
         <Route path="settings" element={<SettingsTab />} />
         <Route path="settings/tunnels/:id" element={<TemplateEditorPage />} />
         <Route path="*" element={<OverviewPage />} />
@@ -217,7 +221,7 @@ export default function MaintenanceInventoryPage() {
   const more: MenuItem[] = [
     ...(screen.kind === 'section' && screen.section !== 'equipment' ? [{ to: `${BASE}/stickers`, icon: Sticker, label: 'Stickers' }] : []),
     ...(screen.kind === 'section' && screen.section === 'equipment' && rank >= 4 ? [{ to: `${BASE}/import`, icon: Upload, label: 'Import from a spreadsheet' }] : []),
-    ...(rank >= 2 ? [{ to: `${BASE}/reports`, icon: BarChart3, label: 'Reports' }, { to: `${BASE}/settings`, icon: Settings, label: 'Settings' }] : []),
+    ...(rank >= 2 ? [{ to: `${BASE}/setup`, icon: ListChecks, label: 'Setup progress' }, { to: `${BASE}/reports`, icon: BarChart3, label: 'Reports' }, { to: `${BASE}/settings`, icon: Settings, label: 'Settings' }] : []),
   ]
 
   let body: ReactNode

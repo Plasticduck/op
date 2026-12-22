@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { useMi } from '../context'
 import { day, errText } from '../format'
 import { ErrorNote } from '../ui'
-import { cars, EQUIPMENT_BASE, shortName, STATUS } from '../equipment/format'
+import { cars, EQUIPMENT_BASE, shortName } from '../equipment/format'
 import { ApplyTemplateDialog } from './ApplyTemplateDialog'
 import { expressTemplate } from './expressTemplate'
 import type { Orientation } from './geometry'
@@ -22,7 +22,7 @@ import { Tunnel3DHost } from './Tunnel3DHost'
 import { DiagramLegend, ToneSquare, TunnelDiagram } from './TunnelDiagram'
 import { TunnelEditor } from './TunnelEditor'
 import { TunnelPanel } from './TunnelPanel'
-import { HEAT_TONES, heatStep, maxCarsOf, toneFor, type ColorBy, type Tone } from './tones'
+import { HEAT_TONES, heatStep, maxCarsOf, stateOf, toneFor, type ColorBy, type Tone } from './tones'
 import type { Draft } from './useEditorState'
 import { useTunnelMoves, type TunnelMoves } from './useTunnelMoves'
 import type { Tunnel3DFail } from './view3d'
@@ -66,7 +66,7 @@ function useNarrow() {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const isDown = (a: TunnelAsset | undefined) => a?.status === 'offline_planned' || a?.status === 'offline_unplanned'
+const isDown = (a: TunnelAsset | undefined) => a?.status === 'offline_planned' || a?.status === 'offline_unplanned' || (a?.status === 'online' && !!a.parts_down)
 // Entrance to exit, driver's side first: the order the diagram tabs through.
 const tunnelOrder = (a: TunnelItem, b: TunnelItem) => Number(a.x_ft) - Number(b.x_ft) || Number(a.y_ft) - Number(b.y_ft)
 
@@ -615,7 +615,7 @@ function Showroom({ templateId }: { templateId: string | null }) {
 // Color-by in the list: each row gets a square painted as its shape is in the diagram
 // (the diagram's own ToneSquare), named for a screen reader.
 const TONE_SAYS: Record<ColorBy, Partial<Record<Tone, string>>> = {
-  status: { ok: 'Running', warn: 'Down for maintenance', danger: 'Broken down' },
+  status: { ok: 'Running', warn: 'Down for maintenance, or a part is down', danger: 'Broken down' },
   wos: { neutral: 'No open work orders', warn: 'One open work order', danger: 'Two or more open work orders' },
   sticker: { ok: 'Sticker printed', warn: 'Tag made, not printed', danger: 'No sticker' },
   usage: { neutral: 'No start date' },
@@ -667,7 +667,7 @@ function ListView({ items, assets, colorBy, selectedId, onSelect }: { items: Tun
                     </span>
                   </td>
                   <td className="px-2 py-2">{a ? shortName(a.name) : <span className="text-ink-subtle">Not linked</span>}</td>
-                  <td className="px-2 py-2">{a && <Badge tone={STATUS[a.status]?.tone ?? 'neutral'}>{STATUS[a.status]?.short ?? a.status}</Badge>}</td>
+                  <td className="px-2 py-2">{a && <Badge tone={stateOf(a).tone}>{stateOf(a).short}</Badge>}</td>
                   <td className="px-2 py-2 text-right tabular-nums text-ink-muted">{a?.cars_since != null ? cars(a.cars_since) : '–'}</td>
                   <td className={cn('px-2 py-2 text-right tabular-nums', a?.open_wos ? 'font-medium text-warn' : 'text-ink-subtle')}>{a?.open_wos || '–'}</td>
                 </tr>

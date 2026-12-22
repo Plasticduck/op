@@ -1,5 +1,5 @@
-import type { AssetRow, LabelSetup, MiMe, MiRefs } from '@/lib/queries/maintenanceInventory'
-import type { EquipmentDetail, EquipmentInput, EquipmentStatus } from '@/lib/queries/miEquipment'
+import type { AssetRow, LabelSetup, MachineState, MiMe, MiRefs, SetupProgress, WoDetail, WoRow, WoSet } from '@/lib/queries/maintenanceInventory'
+import type { EquipmentDetail, EquipmentInput, EquipmentList, EquipmentStatus } from '@/lib/queries/miEquipment'
 import { PHOTO_LIMITS, type ApplyReport, type PhotoProposal, type PhotoProposalItem, type PhotosRequest, type TemplateList, type TunnelAsset, type TunnelData, type TunnelItem, type TunnelLayout, type TunnelSave, type TunnelSide } from '@/lib/queries/miTunnel'
 import { supabase } from '@/lib/supabase'
 import { conveyorType } from '../../conveyorType'
@@ -42,8 +42,11 @@ const EXTRA: Array<{ type: string; status: EquipmentStatus; area: string }> = [
 type Answer = { data: unknown; error: { message: string } | null }
 type Rpc = (name: string, args?: Record<string, unknown>) => PromiseLike<Answer>
 
-type WorkOrder = { id: string; number: number; title: string; status: string; priority: string }
-type Machine = TunnelAsset & { site: string; wos: WorkOrder[] }
+type WorkOrder = {
+  id: string; number: number; title: string; status: string; priority: string; description: string | null
+  site: string | null; asset: string | null; state: MachineState | null; maintainx: boolean
+}
+type Machine = TunnelAsset & { site: string }
 type Drawing = { layout: TunnelLayout; items: TunnelItem[] }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -95,6 +98,7 @@ function jpegSize(b64: string): { width: number; height: number } | null {
 
 export function installFakeBackend(opts: FakeOptions) {
   const machines = new Map<string, Machine>()
+  const orders = new Map<string, WorkOrder>()
   const drawings = new Map<string, Drawing>()
   const calls: Array<{ name: string; args: Record<string, unknown>; error: string | null }> = []
   let serial = 0
@@ -104,6 +108,12 @@ export function installFakeBackend(opts: FakeOptions) {
   let failLoad: string | null = null
   const fresh = () => uid('ee', ++serial)
   const stamp = () => new Date().toISOString()
+  const order = (o: Partial<WorkOrder> & Pick<WorkOrder, 'title' | 'site'>): WorkOrder => {
+    const wo: WorkOrder = { id: fresh(), number: ++woNumber, status: 'open', priority: 'medium', description: null, asset: null, state: null, maintainx: false, ...o }
+    orders.set(wo.id, wo)
+    return wo
+  }
+  const isOpen = (w: WorkOrder) => w.status === 'open' || w.status === 'in_progress' || w.status === 'on_hold'
 
   // ---- Sample data ------------------------------------------------------------------
   // Every site has the standard machines; the first also has them drawn (unless empty).
@@ -115,14 +125,26 @@ export function installFakeBackend(opts: FakeOptions) {
       const down = s === 0 ? a : { ...a, status: 'online' as EquipmentStatus, open_wos: 0 }
       machines.set(id, {
         ...down, id, name: a.name.replace('#07', `#${String(site.site_number).padStart(2, '0')}`), site: site.id,
-        wos: Array.from({ length: down.open_wos }, (_, k) => ({ id: fresh(), number: ++woNumber, title: `${k ? 'Follow up on' : 'Check'} ${a.type ?? 'it'}`, status: 'open', priority: k ? 'medium' : 'high' })),
       })
+      for (let k = 0; k < down.open_wos; k++) {
+        order({ title: `${k ? 'Follow up on' : 'Check'} ${a.type ?? 'it'}`, site: site.id, asset: id, priority: k ? 'medium' : 'high', state: k || down.status === 'online' ? null : down.status === 'offline_unplanned' ? 'broken' : 'maintenance' })
+      }
+    }
+    // A component, to see a part down on a machine that still runs.
+    const blower = [...machines.values()].find((m) => m.site === site.id && m.type === 'Blower Assembly')
+    if (blower) {
+      const id = uid(s === 0 ? 'a2' : 'b2', 1)
+      machines.set(id, { id, name: `${blower.name.slice(0, 3)} - Blower Motor 3`, type: 'Blower Motor', status: 'online', open_wos: 0, children: 0, parent_id: blower.id, site: site.id })
+    }
+    // As they come in from the field: no machine named.
+    for (const [title, description] of [['Ps wheel bos', null], ['wheelboss', 'Neither one spins up'], ['2nd top brush', 'needs new cloth'], ['Break room', 'Ceiling tile fell'], ['3 blowers out', null]] as Array<[string, string | null]>) {
+      order({ title, description, site: site.id, maintainx: true })
     }
     for (let k = 0; k < (opts.unplaced ?? 0); k++) {
       const e = EXTRA[k % EXTRA.length]
       const type = k < EXTRA.length ? e.type : `${e.type} ${Math.floor(k / EXTRA.length) + 1}`
       const id = uid(s === 0 ? 'a1' : 'b1', k)
-      machines.set(id, { id, name: `#${String(site.site_number).padStart(2, '0')} - ${type}`, type, status: e.status, area_name: e.area, open_wos: 0, children: 0, site: site.id, wos: [] })
+      machines.set(id, { id, name: `#${String(site.site_number).padStart(2, '0')} - ${type}`, type, status: e.status, area_name: e.area, open_wos: 0, children: 0, site: site.id })
     }
     if (s === 0 && !opts.empty) {
       const layout: TunnelLayout = {
@@ -132,6 +154,7 @@ export function installFakeBackend(opts: FakeOptions) {
       drawings.set(layout.id, { layout, items: sample.items.map((i, k) => ({ ...i, id: uid('10', k), asset_id: i.asset_id ? assetId(i.asset_id) : null })) })
     }
   })
+  order({ title: 'MW#12 Air Regulator', site: null, maintainx: true })
   if (opts.templates) {
     const t = expressTemplate()
     drawings.set(uid('7e', 1), {
@@ -152,9 +175,11 @@ export function installFakeBackend(opts: FakeOptions) {
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   const num = (v: unknown, fallback: number) => (v == null || v === '' || Number.isNaN(Number(v)) ? fallback : Number(v))
   const asAsset = (m: Machine): TunnelAsset => {
-    const a: Partial<Machine> = { ...m, open_wos: m.wos.length }
+    const kids = [...machines.values()].filter((x) => x.parent_id === m.id && x.status !== 'retired')
+    const down = kids.filter((x) => x.status !== 'online').sort((x, y) => Number(y.status === 'offline_unplanned') - Number(x.status === 'offline_unplanned'))
+    const a: Partial<Machine> = { ...m, open_wos: [...orders.values()].filter((w) => isOpen(w) && (w.asset === m.id || kids.some((x) => x.id === w.asset))).length, children: Math.max(m.children, kids.length) }
     delete a.site
-    delete a.wos
+    if (down.length) Object.assign(a, { parts_down: down.length, part_down: down[0].name, part_down_status: down[0].status })
     return a as TunnelAsset
   }
 
@@ -330,7 +355,7 @@ export function installFakeBackend(opts: FakeOptions) {
         site_number: site.site_number, can_move_site: opts.rank >= 4,
       },
       children: [], ancestors: [], bom: [],
-      open_work_orders: m.wos,
+      open_work_orders: [...orders.values()].filter((w) => isOpen(w) && w.asset === m.id).map(({ id, number, title, status, priority }) => ({ id, number, title, status, priority })),
       service_history: [], parts_cost: 0, parts_used: [],
       usage: {
         asset_id: m.id, basis: m.usage_basis ?? 'all_cars', since: m.usage_since ?? null, since_source: m.usage_since ? 'install' : null, cars_since: m.cars_since ?? null,
@@ -364,20 +389,86 @@ export function installFakeBackend(opts: FakeOptions) {
     }
     const site = siteOf(p.location_id).id
     if (!text(p.name)) return refuse('Give the machine a name.')
-    const m = fields({ id: uid('c0', ++serial), name: '', status: 'online', open_wos: 0, children: 0, site, wos: [] })
+    const m = fields({ id: uid('c0', ++serial), name: '', status: 'online', open_wos: 0, children: 0, site })
     machines.set(m.id, m)
     return { id: m.id, name: m.name }
   }
 
   function createWorkOrder(a: Record<string, unknown>) {
-    const wo: WorkOrder = { id: fresh(), number: ++woNumber, title: String(a.p_title ?? 'Work order'), status: 'open', priority: String(a.p_priority ?? 'medium') }
-    machines.get(String(a.p_asset))?.wos.push(wo)
+    const wo = order({ title: String(a.p_title ?? 'Work order'), site: siteOf(a.p_site).id, priority: String(a.p_priority ?? 'medium'), description: text(a.p_description), asset: text(a.p_asset), state: text(a.p_machine_state) as MachineState | null })
+    settle(wo.asset)
     return { id: wo.id, number: wo.number }
   }
+
+  // As migration 0304: a machine's open work orders say whether it's down.
+  const takesDown = (w: WorkOrder) => isOpen(w) && (w.state === 'broken' || w.state === 'maintenance')
+  function settle(asset: string | null, keepDown = false) {
+    const m = asset ? machines.get(asset) : null
+    if (!m) return
+    const why = [...orders.values()].filter((w) => w.asset === asset && takesDown(w))
+    if (why.length) m.status = why.some((w) => w.state === 'broken') ? 'offline_unplanned' : 'offline_planned'
+    else if (!keepDown) m.status = 'online'
+  }
+  const woRow = (w: WorkOrder): WoRow => {
+    const m = w.asset ? machines.get(w.asset) : null
+    return {
+      id: w.id, number: w.number, title: w.title, status: w.status, priority: w.priority, site_name: w.site ? siteOf(w.site).name : 'Unassigned', asset_name: m?.name ?? null, created_at: stamp(),
+      parts_lines: 0, parts_cost: 0, location_id: w.site ?? 'none', equipment_id: w.asset, asset_status: m?.status ?? null, machine_state: w.state, work_type: 'reactive',
+      maintainx: w.maintainx, unassigned_site: !w.site, description: w.description,
+    }
+  }
+  function workOrderDetail(a: Record<string, unknown>): WoDetail {
+    const w = orders.get(String(a.p_wo)) ?? refuse('Work order not found.')
+    return { work_order: { ...woRow(w), from_maintainx: w.maintainx }, parts: [], parts_cost: 0, bom: [], locations: [] }
+  }
+  function workOrderSet(a: Record<string, unknown>): WoDetail {
+    const w = orders.get(String(a.p_wo)) ?? refuse('Work order not found.')
+    const p = (a.p ?? {}) as WoSet
+    if (w.maintainx && (p.status || p.priority)) refuse(`Work order #${w.number} comes from MaintainX, which keeps its status and priority.`)
+    const was = { asset: w.asset, down: takesDown(w) }
+    if (p.site_id) w.site = siteOf(p.site_id).id
+    if ('asset_id' in p) w.asset = p.asset_id ?? null
+    if (p.machine_state) w.state = p.machine_state
+    if (w.state === 'no_machine') w.asset = null
+    if (p.status) w.status = p.status
+    if (p.priority) w.priority = p.priority
+    if (was.down && (!takesDown(w) || was.asset !== w.asset)) settle(was.asset, !!p.still_down)
+    if (takesDown(w)) settle(w.asset)
+    return workOrderDetail(a)
+  }
+  const workOrders = (a: Record<string, unknown>): WoRow[] => [...orders.values()]
+    .filter((w) => (!a.p_site || w.site === a.p_site) && (a.p_status === 'open' ? isOpen(w) : w.status === a.p_status) && (!text(a.p_q) || w.title.toLowerCase().includes(text(a.p_q)!.toLowerCase())))
+    .sort((x, y) => y.number - x.number).map(woRow)
+  const equipmentList = (): EquipmentList => ({
+    today: TODAY, areas: [], sites: SITES.map((s) => ({ ...s, cars_30d: 14380, data_through: TODAY })),
+    rows: [...machines.values()].filter((m) => m.status !== 'retired').map((m) => ({
+      id: m.id, location_id: m.site, name: m.name, type: m.type, status: m.status, parent_id: m.parent_id, crit_class: m.crit_class, usage_basis: m.usage_basis ?? 'all_cars', tag: m.tag, tag_printed: m.tag_printed,
+      install_date: m.usage_since, usage_since: m.usage_since, cars_since: m.cars_since, children: m.children, bom_lines: 0, open_wos: [...orders.values()].filter((w) => isOpen(w) && w.asset === m.id).length,
+    })),
+  })
+  const setupProgress = (): SetupProgress => ({
+    maintainx_sync: true, unassigned_wos: [...orders.values()].filter((w) => !w.site && isOpen(w)).length,
+    sites: SITES.map((s) => {
+      const here = [...machines.values()].filter((m) => m.site === s.id && m.status !== 'retired')
+      const top = here.filter((m) => !m.parent_id)
+      const wos = [...orders.values()].filter((w) => w.site === s.id && isOpen(w))
+      const d = drawingFor(s.id)
+      const shapes = d?.items.filter((i) => i.match_type || i.asset_id) ?? []
+      return {
+        id: s.id, name: s.name, machines: top.length, components: here.length - top.length, counted: top.length, dated: top.filter((m) => m.usage_since).length, down: here.filter((m) => m.status !== 'online').length,
+        open_wos: wos.length, unlinked: wos.filter((w) => !w.asset && w.state !== 'no_machine').length, drawing: !!d, shapes: shapes.length, linked: shapes.filter((i) => i.asset_id).length, cars_from: '2024-01-01', cars_through: TODAY,
+      }
+    }),
+  })
 
   function equipmentBulk(a: Record<string, unknown>) {
     need(2, 'change machines')
     const hit = ((a.p_ids as string[] | undefined) ?? []).map((id) => machines.get(id)).filter((m): m is Machine => !!m)
+    if (a.p_op === 'installed' || a.p_op === 'installed_blank') {
+      const todo = hit.filter((m) => a.p_op === 'installed' || !m.usage_since)
+      for (const m of todo) { m.usage_since = String(a.p_value); m.cars_since = 12345 }
+      return { changed: todo.length }
+    }
     if (a.p_op !== 'status' && a.p_op !== 'crit') return refuse(`The dev page can't change a machine's ${String(a.p_op)}.`)
     for (const m of hit) {
       if (a.p_op === 'status') m.status = String(a.p_value) as EquipmentStatus
@@ -417,6 +508,12 @@ export function installFakeBackend(opts: FakeOptions) {
     mi_equipment_detail: equipmentDetail,
     mi_assets_list: assetsList,
     mi_create_work_order: createWorkOrder,
+    mi_work_orders_list: workOrders,
+    mi_work_order_detail: workOrderDetail,
+    mi_work_order_set: workOrderSet,
+    mi_setup_progress: setupProgress,
+    mi_equipment_list: equipmentList,
+    mi_asset_detail: () => ({ bom: [] }),
     mi_equipment_bulk: equipmentBulk,
     mi_equipment_save: equipmentSave,
     mi_reset_usage: resetUsage,

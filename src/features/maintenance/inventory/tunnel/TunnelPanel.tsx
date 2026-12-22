@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { ExternalLink, Link2, Link2Off, Loader2, NotebookPen, Pencil, Plus, RefreshCw, Wrench, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -9,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useMi } from '../context'
 import { errText } from '../format'
 import { ErrorNote, Loading, SearchBox } from '../ui'
+import { WorkOrderDialog } from '../WorkOrderDialog'
 import { BulkDialog, type BulkKind } from '../equipment/BulkActions'
 import { EquipmentOverview, useEquipmentDetail } from '../equipment/EquipmentBody'
 import { EquipmentForm, type FormMode } from '../equipment/EquipmentForm'
@@ -54,7 +56,7 @@ function LinkedPanel({ item, assetId, siteId, canEdit, onClose, onChanged }: Pro
   const [form, setForm] = useState<FormMode | null>(null)
   const [bulk, setBulk] = useState<BulkKind | null>(null)
   const [relinking, setRelinking] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [ordering, setOrdering] = useState(false)
 
   if (relinking) return <UnlinkedPanel item={item} siteId={siteId} canEdit={canEdit} onClose={() => setRelinking(false)} onChanged={() => { setRelinking(false); onChanged() }} relink />
   if (error) return <div className="p-3"><Header title={item.label || 'Equipment'} onClose={onClose} /><ErrorNote>{error}</ErrorNote></div>
@@ -64,18 +66,6 @@ function LinkedPanel({ item, assetId, siteId, canEdit, onClose, onChanged }: Pro
   const s = STATUS[a.status]
   const changed = () => { void reload(); onChanged() }
 
-  const openWo = async () => {
-    setBusy(true)
-    try {
-      const w = await mi.createWorkOrder({ site: a.location_id, title: `Work on ${shortName(a.name)}`, asset: a.id, parts: d.bom.map((b) => ({ part_id: b.part_id, qty: Number(b.qty_per) })) })
-      notify(`Work order #${w.number} opened.`)
-      changed()
-    } catch (e) {
-      notify(errText(e), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
   const unlink = async () => {
     try {
       await miTunnel.linkItem(item.id, null)
@@ -101,7 +91,7 @@ function LinkedPanel({ item, assetId, siteId, canEdit, onClose, onChanged }: Pro
         {a.can_manage && a.status !== 'retired' && <Button size="sm" variant="secondary" onClick={() => setBulk('status')}><RefreshCw className="size-3.5" /> Status</Button>}
         {a.can_manage && a.status !== 'retired' && <Button size="sm" variant="secondary" onClick={() => setForm({ mode: 'edit', detail: d })}><Pencil className="size-3.5" /> Edit</Button>}
         <Link to={`/app/maintenance-log?new=1&asset=${a.id}`} className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-3 text-sm text-ink hover:bg-content"><NotebookPen className="size-3.5" /> Log work</Link>
-        {a.status !== 'retired' && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void openWo()}><Wrench className="size-3.5" /> Work order</Button>}
+        {a.status !== 'retired' && <Button size="sm" variant="secondary" onClick={() => setOrdering(true)}><Wrench className="size-3.5" /> Work order</Button>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-4">
@@ -115,8 +105,17 @@ function LinkedPanel({ item, assetId, siteId, canEdit, onClose, onChanged }: Pro
           )}
         </div>
       </div>
-      {form && <EquipmentForm m={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); changed() }} />}
-      {bulk && <BulkDialog kind={bulk} ids={[a.id]} label={shortName(a.name)} areas={[]} onClose={() => setBulk(null)} onDone={(m) => { setBulk(null); notify(m); changed() }} />}
+      {/* On the page itself: the panel is sticky, so from inside it a dialog would sit under
+          the 3D view's own buttons. */}
+      {createPortal(
+        <>
+          {form && <EquipmentForm m={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); changed() }} />}
+          {ordering && (
+            <WorkOrderDialog asset={{ id: a.id, name: a.name, site: a.location_id, parts: d.bom.map((b) => ({ part_id: b.part_id, qty: Number(b.qty_per) })) }}
+              onClose={() => setOrdering(false)} onCreated={(w) => { setOrdering(false); notify(`Work order #${w.number} opened.`); changed() }} />
+          )}
+          {bulk && <BulkDialog kind={bulk} ids={[a.id]} label={shortName(a.name)} areas={[]} onClose={() => setBulk(null)} onDone={(m) => { setBulk(null); notify(m); changed() }} />}
+        </>, document.body)}
     </>
   )
 }
@@ -196,11 +195,10 @@ function UnlinkedPanel({ item, siteId, canEdit, onClose, onChanged, relink }: Pr
           </div>
         )}
       </div>
-      {adding && (
+      {adding && createPortal(
         <EquipmentForm m={{ mode: 'add', siteId, preset: { name: item.label || shape.label, type: item.match_type ?? item.label, area_name: item.zone } }}
           onClose={() => setAdding(false)}
-          onSaved={(s) => { setAdding(false); void link(s.ids[0].id) }} />
-      )}
+          onSaved={(s) => { setAdding(false); void link(s.ids[0].id) }} />, document.body)}
     </>
   )
 }

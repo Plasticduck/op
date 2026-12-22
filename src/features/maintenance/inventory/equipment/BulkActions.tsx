@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { format } from 'date-fns'
 import { Loader2 } from 'lucide-react'
 import { Field } from '@/components/forms/Field'
 import { Button } from '@/components/ui/Button'
@@ -14,7 +15,7 @@ import { CRIT, STATUS } from './format'
 // Changes to several machines at once, from the list's selection or one machine's menu.
 // Each reports what changed in a sentence for the list's banner.
 
-export type BulkKind = 'status' | 'zone' | 'crit' | 'site' | 'retire'
+export type BulkKind = 'status' | 'zone' | 'crit' | 'site' | 'installed' | 'retire'
 
 type Props = { kind: BulkKind; ids: string[]; label: string; areas: MiArea[]; onClose: () => void; onDone: (message: string) => void }
 
@@ -22,6 +23,7 @@ export function BulkDialog({ kind, ids, label, areas, onClose, onDone }: Props) 
   const { refs } = useMi()
   const [value, setValue] = useState('')
   const [note, setNote] = useState('')
+  const [blankOnly, setBlankOnly] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Zone names in use anywhere, so "Dryers" is picked the same way at every site.
@@ -35,7 +37,7 @@ export function BulkDialog({ kind, ids, label, areas, onClose, onDone }: Props) 
         const r = await miEquipment.retire(ids, note)
         onDone(`Retired ${r.retired} (components included). They're under Status: Retired if you need them back.`)
       } else {
-        const r = await miEquipment.bulk(ids, kind, value)
+        const r = await miEquipment.bulk(ids, kind === 'installed' && blankOnly ? 'installed_blank' : kind, value)
         onDone(r.changed === 0 ? 'Nothing needed changing.' : `Changed ${r.changed}.`)
       }
     } catch (e) {
@@ -50,6 +52,7 @@ export function BulkDialog({ kind, ids, label, areas, onClose, onDone }: Props) 
     zone: `Set the zone for ${label}`,
     crit: `Set criticality for ${label}`,
     site: `Move ${label} to another site`,
+    installed: `Set the install date for ${label}`,
     retire: `Retire ${label}?`,
   }
   const ready = kind === 'retire' || kind === 'zone' || kind === 'crit' || !!value
@@ -58,7 +61,8 @@ export function BulkDialog({ kind, ids, label, areas, onClose, onDone }: Props) 
     <Modal open onClose={onClose} title={titles[kind]} size="sm"
       description={kind === 'site' ? 'Components go with their machine. Zones carry over where the new site has one with the same name.'
         : kind === 'retire' ? 'Retired equipment leaves the lists and the tunnel diagram, with its components. Its history stays, and you can restore it.'
-          : undefined}>
+          : kind === 'installed' ? 'Each machine then counts the cars washed at its site since that day.'
+            : undefined}>
       <div className="flex flex-col gap-3">
         {kind === 'status' && (
           <Field label="Status">
@@ -99,6 +103,17 @@ export function BulkDialog({ kind, ids, label, areas, onClose, onDone }: Props) 
               </Select>
             )}
           </Field>
+        )}
+        {kind === 'installed' && (
+          <>
+            <Field label="Installed on" hint="For machines that went in when the site opened, use the opening date.">
+              {(id) => <Input id={id} type="date" min="1990-01-01" max={format(new Date(), 'yyyy-MM-dd')} value={value} onChange={(e) => setValue(e.target.value)} />}
+            </Field>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={blankOnly} onChange={(e) => setBlankOnly(e.target.checked)} className="size-4 rounded border-border text-accent focus:ring-accent" />
+              Leave machines that already have a date alone
+            </label>
+          </>
         )}
         {kind === 'retire' && (
           <Field label="Why (optional)">{(id) => <Input id={id} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Replaced with a new unit" />}</Field>

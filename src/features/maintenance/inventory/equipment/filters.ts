@@ -60,5 +60,6 @@ export const DEFAULT_VIEWS: Array<{ id: string; name: string; params: ViewParams
   { id: 'crit', name: 'Criticality A', params: { crit: 'A', level: 'all' } },
   { id: 'sticker', name: 'Needs a sticker', params: { sticker: 'needs' } },
   { id: 'counting', name: 'Counting cars', params: { usage: 'counted', level: 'all', sort: 'cars', dir: 'desc' } },
+  { id: 'nodate', name: 'No install date', params: { usage: 'unset' } },
   { id: 'components', name: 'Components only', params: { level: 'components' } },
 ]

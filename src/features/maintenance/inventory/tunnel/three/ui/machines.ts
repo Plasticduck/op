@@ -1,6 +1,7 @@
 import type { TunnelAsset, TunnelItem, TunnelLayout } from '@/lib/queries/miTunnel'
-import { shortName, STATUS } from '../../../equipment/format'
+import { shortName } from '../../../equipment/format'
 import { shapeFor } from '../../shapes'
+import { stateOf } from '../../tones'
 
 // The words and the arithmetic the 3D view's overlays share: what a shape is called,
 // the order machines come in, how a nudge moves one.
@@ -24,7 +25,7 @@ export function tunnelOrder(items: TunnelItem[], assets: Record<string, TunnelAs
     })
 }
 
-export const statusOf = (asset: TunnelAsset) => STATUS[asset.status] ?? { label: asset.status, tone: 'neutral' as const, short: asset.status }
+export const statusOf = stateOf
 
 export const openOrders = (n: number): string => `${n} open work order${n === 1 ? '' : 's'}`
 

@@ -73,7 +73,7 @@ export function MachineCard({ machine, canMove, stepper, clearCorner, oneLine, o
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="min-w-0 truncate text-[15px] font-semibold leading-tight text-ink">{name}</h3>
-            {status && <Badge tone={status.tone} className="shrink-0 @max-[520px]:hidden">{status.label}</Badge>}
+            {status && <Badge tone={status.tone} className="shrink-0 @max-[520px]:hidden">{asset?.status === 'online' ? status.short : status.label}</Badge>}
           </div>
           {(sub || status) && (
             <div className="mt-0.5 flex items-center gap-2">
@@ -96,6 +96,8 @@ export function MachineCard({ machine, canMove, stepper, clearCorner, oneLine, o
           <dl className={cn('flex flex-wrap gap-x-4 gap-y-0.5 text-xs @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:gap-y-1', stepper && '@max-[640px]:hidden',
             // Cut off at the right edge, faded so it reads as more to the side.
             oneLine && '@max-[520px]:-mr-3 @max-[520px]:flex-nowrap @max-[520px]:overflow-x-auto @max-[520px]:whitespace-nowrap @max-[520px]:pr-6 @max-[520px]:[mask-image:linear-gradient(to_left,transparent,black_1.5rem)] @max-[520px]:[scrollbar-width:none] @max-[520px]:[&>*]:shrink-0')}>
+            {asset.down_since && <Fact label="Down since" tone="danger">{day(asset.down_since)}</Fact>}
+            {!!asset.parts_down && <Fact label={asset.parts_down > 1 ? `${asset.parts_down} parts down` : 'Part down'} tone="warn">{shortName(asset.part_down ?? '')}{asset.parts_down > 1 ? ' and more' : ''}</Fact>}
             {asset.cars_since != null
               ? <Fact label={asset.usage_since ? `Cars since ${day(asset.usage_since)}` : 'Cars since its start date'}>{cars(asset.cars_since)}</Fact>
               : <Fact label="Cars">{asset.usage_state === 'not_counted' || asset.usage_basis === 'none' ? 'Not counted' : 'No start date yet'}</Fact>}

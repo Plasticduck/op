@@ -162,7 +162,7 @@ export const miEquipment = {
   save: (p: EquipmentInput) => miRpc<{ id: string; name: string }>('mi_equipment_save', { p }),
   clone: (id: string, count: number, withChildren: boolean, names?: string[]) =>
     miRpc<Array<{ id: string; name: string }>>('mi_equipment_clone', { p_asset: id, p_count: count, p_with_children: withChildren, p_names: names ?? null }),
-  bulk: (ids: string[], op: 'status' | 'crit' | 'zone' | 'site', value: string) =>
+  bulk: (ids: string[], op: 'status' | 'crit' | 'zone' | 'site' | 'installed' | 'installed_blank', value: string) =>
     miRpc<{ changed: number }>('mi_equipment_bulk', { p_ids: ids, p_op: op, p_value: value }),
   retire: (ids: string[], note?: string) => miRpc<{ retired: number }>('mi_equipment_retire', { p_ids: ids, p_note: note ?? null }),
   restore: (ids: string[]) => miRpc<{ restored: number }>('mi_equipment_restore', { p_ids: ids }),

@@ -258,6 +258,7 @@ src/
                             Admin can restrict a folder, then whoever can edit shares it. The database decides: doc_folder_access() is what
                             RLS and the page both read, and only doc_folder_share() writes. Development has none of this. The old per-site public.documents rows are kept but unused
     maintenance/            Chemicals, Maintenance Orders, inventory/ (Maintenance Inventory) and log/ (Maintenance Log), see docs/maintenance-inventory
+                            (a work order can take its machine down and bring it back, 0304: docs/maintenance-inventory/WORK_ORDERS.md)
                             (its Tunnel tab's 3D view, plain three.js: docs/maintenance-inventory/TUNNEL.md)
                             tunnelconfig/: Tunnel Configuration (/app/tunnel-configuration), each site's tunnel laid out on the
                             150 ft express template by drag and drop (tunnel_configurations, migration 0284), in the Tunnel tab's
@@ -334,7 +335,7 @@ src/
     scorecard.ts            site letter-grade computation (dashboard)
     punch.ts / push.ts / nativeBridge.ts / tipPoster.ts / fnError.ts / weather.ts ...
 supabase/
-  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0303.
+  migrations/NNNN_name.sql  sequential, append-only. Currently up to 0304.
   tests/*.sql               SQL tests run in a rolled-back transaction (e.g. it_inventory_rls.sql)
   functions/<name>/index.ts Deno edge functions (~80)
   config.toml               per-function verify_jwt overrides

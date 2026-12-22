@@ -49,8 +49,14 @@ export type TunnelAsset = {
   area_name?: string
   tag?: string
   tag_printed?: boolean
+  // Its own open work orders and its components'.
   open_wos: number
   children: number
+  // Components that are down, the worst one named.
+  parts_down?: number
+  part_down?: string
+  part_down_status?: EquipmentStatus
+  down_since?: string
   last_serviced_at?: string
   usage_since?: string
   cars_since?: number

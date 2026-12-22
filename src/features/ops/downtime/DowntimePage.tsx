@@ -108,7 +108,7 @@ function Inner({ locationId }: { locationId: string }) {
                   <td className="px-3 py-2.5 text-right">
                     <div className="flex items-center justify-end gap-1">
                       {!r.ended_at && (
-                        <Button variant="secondary" size="sm" onClick={async () => { await downtime.end(r.id); void load() }}>
+                        <Button variant="secondary" size="sm" onClick={async () => { await downtime.end(r.id); if (r.equipment_id) await equipQ.update(r.equipment_id, { status: 'online' }); void load() }}>
                           Mark resolved
                         </Button>
                       )}
@@ -162,7 +162,7 @@ function LogModal({ locationId, onClose, onSaved }: { locationId: string; onClos
     })
     if (err) return setError(err.message)
     // Mark the equipment as down for visibility.
-    await equipQ.update(equipmentId, { status: 'down' })
+    await equipQ.update(equipmentId, { status: 'offline_unplanned' })
     onSaved()
   }
 

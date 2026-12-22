@@ -200,9 +200,27 @@ export type AssetDetail = {
   parts_used: Array<{ part_id: string; part_name: string; qty: number; cost: number; created_at: string; type: string }>
 }
 
-export type WoRow = { id: string; number: number; title: string; status: string; priority: string; site_name: string; asset_name: string | null; created_at: string; parts_lines: number; parts_cost: number }
+// What a work order says about its machine; 'no_machine': a person said it isn't about one.
+export type MachineState = 'running' | 'broken' | 'maintenance' | 'no_machine'
+export type AssetStatus = 'online' | 'offline_planned' | 'offline_unplanned' | 'retired'
+export type WoRow = {
+  id: string; number: number; title: string; status: string; priority: string; site_name: string; asset_name: string | null; created_at: string; parts_lines: number; parts_cost: number
+  location_id: string; equipment_id: string | null; asset_status: AssetStatus | null; machine_state: MachineState | null; work_type: string
+  // Imported from MaintainX; came in without a site.
+  maintainx: boolean; unassigned_site: boolean; description: string | null
+}
+export type WoSet = { site_id?: string; asset_id?: string | null; machine_state?: MachineState; status?: string; priority?: string; still_down?: boolean }
+export type SetupSite = {
+  id: string; name: string; machines: number; components: number; counted: number; dated: number; down: number; open_wos: number; unlinked: number
+  drawing: boolean; shapes: number; linked: number; cars_from: string | null; cars_through: string | null
+}
+export type SetupProgress = { maintainx_sync: boolean; unassigned_wos: number; sites: SetupSite[] }
 export type WoDetail = {
-  work_order: { id: string; number: number; title: string; description: string | null; status: string; priority: string; location_id: string; equipment_id: string | null; site_name: string; asset_name: string | null }
+  work_order: {
+    id: string; number: number; title: string; description: string | null; status: string; priority: string; location_id: string; equipment_id: string | null; site_name: string; asset_name: string | null
+    // from_maintainx: MaintainX still keeps its status and priority.
+    machine_state: MachineState | null; asset_status: AssetStatus | null; unassigned_site: boolean; from_maintainx: boolean
+  }
   parts: Array<{ id: string; part_id: string | null; part_name: string; qty_planned: number; qty_issued: number; qty_returned: number; quantity: number; unit_cost: number | null; cost: number; location_id: string | null; location_name: string | null }>
   parts_cost: number
   bom: Array<{ part_id: string; part_name: string; qty_per: number }>
@@ -373,8 +391,10 @@ export const mi = {
   },
   workOrders: (o: { site?: string | null; q?: string; status?: string | null }) => miRpc<WoRow[]>('mi_work_orders_list', { p_site: o.site ?? null, p_q: o.q ?? null, p_status: o.status === undefined ? 'open' : o.status }),
   workOrderDetail: (id: string) => miRpc<WoDetail>('mi_work_order_detail', { p_wo: id }),
-  createWorkOrder: (o: { site: string; title: string; asset?: string | null; priority?: string; description?: string; parts?: Array<{ part_id: string; qty: number }> }) =>
-    miRpc<{ id: string; number: number }>('mi_create_work_order', { p_site: o.site, p_title: o.title, p_asset: o.asset ?? null, p_priority: o.priority ?? 'medium', p_description: o.description ?? null, p_parts: o.parts ?? null }),
+  createWorkOrder: (o: { site: string; title: string; asset?: string | null; priority?: string; description?: string; parts?: Array<{ part_id: string; qty: number }>; machineState?: MachineState | null }) =>
+    miRpc<{ id: string; number: number }>('mi_create_work_order', { p_site: o.site, p_title: o.title, p_asset: o.asset ?? null, p_priority: o.priority ?? 'medium', p_description: o.description ?? null, p_parts: o.parts ?? null, p_machine_state: o.machineState ?? null }),
+  setWorkOrder: (id: string, p: WoSet) => miRpc<WoDetail>('mi_work_order_set', { p_wo: id, p }),
+  setupProgress: () => miRpc<SetupProgress>('mi_setup_progress'),
   searchAssets: (q: string) => miRpc<Array<{ id: string; name: string; type: string | null; site_name: string }>>('mi_search_assets', { p_q: q }),
   setChecklistItemAsset: (item: string, asset: string | null) => miRpc<void>('mi_set_checklist_item_asset', { p_item: item, p_asset: asset }),
   checklistAsset: (instance: string, item: string) => miRpc<string | null>('mi_checklist_asset', { p_instance: instance, p_item: item }),

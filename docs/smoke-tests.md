@@ -50,6 +50,15 @@ Run `npm run dev` and work through these.
 - `npm run build` — type-check + production build.
 - `npm run lint` — eslint.
 
+## Work orders and machines (Maintenance Inventory)
+
+1. Work orders > New: pick a site and a machine. Create stays off until "Is it running?" is answered. Choose Broken down.
+2. That machine shows Broken down in Equipment and on its site's Tunnel, and the Downtime page has a new entry.
+3. Open the work order, Mark done, "Yes, it's running". The machine shows Running and the downtime entry has ended.
+4. Work orders > No machine yet: tap a suggested machine. The work order leaves the list and shows on the machine's page. After the next half hour (the MaintainX sync) it's still there.
+5. Equipment > Select, pick a few, Install date. Each now shows cars since that day.
+6. More menu > Setup progress: the numbers move with the steps above.
+
 ## Claude connector (every login)
 
 1. In Claude, open claude.ai/customize/connectors, add a custom connector with `https://operator.washlyfe.com/mcp` (sign-in method OAuth, Automatic registration), then click Connect. On a Team or Enterprise plan an Owner adds it once under Organization settings > Connectors and each person clicks Connect.

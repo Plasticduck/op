@@ -1,4 +1,5 @@
 import type { TunnelAsset, TunnelItem } from '@/lib/queries/miTunnel'
+import { shortName, STATUS } from '../equipment/format'
 
 // What a machine's color says. The 2D diagram and the 3D view both ask here, so the two
 // can never disagree about which machine is fine and which needs someone. Rules only: no
@@ -33,12 +34,26 @@ export function maxCarsOf(items: ReadonlyArray<Pick<TunnelItem, 'asset_id'>>, as
 export function toneFor(asset: TunnelAsset | null | undefined, colorBy: ColorBy, maxCars: number): Tone {
   if (!asset) return 'unlinked'
   if (asset.status === 'retired') return 'retired'
-  if (colorBy === 'status') return asset.status === 'offline_unplanned' ? 'danger' : asset.status === 'offline_planned' ? 'warn' : 'ok'
+  if (colorBy === 'status') return asset.status === 'offline_unplanned' ? 'danger' : asset.status === 'offline_planned' || asset.parts_down ? 'warn' : 'ok'
   if (colorBy === 'wos') return asset.open_wos >= 2 ? 'danger' : asset.open_wos === 1 ? 'warn' : 'neutral'
   if (colorBy === 'sticker') return asset.tag_printed ? 'ok' : asset.tag ? 'warn' : 'danger'
   if (asset.cars_since == null || !maxCars) return 'neutral'
   const step = Math.floor((asset.cars_since / maxCars) * HEAT_TONES.length)
   return HEAT_TONES[Math.min(HEAT_TONES.length - 1, Math.max(0, step))]
+}
+
+// A machine's status in words. One that runs with a component down says so: it still runs
+// on the drawing, and it's flagged like planned downtime.
+export function stateOf(asset: TunnelAsset): { label: string; short: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' } {
+  if (asset.status === 'online' && asset.parts_down) {
+    const part = shortName(asset.part_down ?? '') || 'a part'
+    return {
+      label: asset.parts_down > 1 ? `Running, ${asset.parts_down} parts down` : `Running, ${part} ${asset.part_down_status === 'offline_unplanned' ? 'broken' : 'down for maintenance'}`,
+      short: asset.parts_down > 1 ? `${asset.parts_down} parts down` : 'Part down', tone: 'warn',
+    }
+  }
+  const s = STATUS[asset.status]
+  return s ? { label: s.label, short: s.short, tone: s.tone === 'danger' || s.tone === 'warn' || s.tone === 'ok' ? s.tone : 'neutral' } : { label: asset.status, short: asset.status, tone: 'neutral' }
 }
 
 // Which heat step a tone is (0 to 4), or -1 when it isn't one.

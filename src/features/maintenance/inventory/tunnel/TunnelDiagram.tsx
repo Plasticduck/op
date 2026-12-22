@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import type { TunnelAsset, TunnelItem, TunnelLayout } from '@/lib/queries/miTunnel'
 import { cn } from '@/lib/utils'
-import { cars, shortName, STATUS } from '../equipment/format'
+import { cars, shortName } from '../equipment/format'
 import { conveyorType } from './conveyorType'
 import { groupTransform, itemBox, labelVertical, layoutBox, toScreen, viewBox, type Orientation } from './geometry'
 import { shapeFor } from './shapes'
-import { heatStep, maxCarsOf, toneFor, type ColorBy, type HeatTone, type Tone } from './tones'
+import { heatStep, maxCarsOf, stateOf, toneFor, type ColorBy, type HeatTone, type Tone } from './tones'
 
 // The top-down tunnel. Hovering (or tabbing to) a machine lights up every shape linked
 // to it and dims the rest; clicking or Enter opens it. Shapes are drawn in layout feet
@@ -138,7 +138,7 @@ export function TunnelDiagram({ layout, items, assets, orientation: o, colorBy, 
                 className={cn(toneClass(i), 'outline-none transition-opacity duration-150', dim && 'opacity-35')}
                 role={interactive ? 'button' : undefined}
                 tabIndex={interactive ? 0 : undefined}
-                aria-label={interactive ? `${name}${a ? `, ${STATUS[a.status]?.label ?? a.status}` : ', not linked to a machine'}` : undefined}
+                aria-label={interactive ? `${name}${a ? `, ${stateOf(a).label}` : ', not linked to a machine'}` : undefined}
                 aria-pressed={interactive ? selectedId === i.id : undefined}
                 style={{ cursor: editing ? 'move' : interactive ? 'pointer' : 'default' }}
                 onPointerEnter={(e) => { if (!s.scenery && e.pointerType === 'mouse') showTip(i, e.clientX, e.clientY) }}
@@ -177,8 +177,8 @@ export function TunnelDiagram({ layout, items, assets, orientation: o, colorBy, 
           {tipAsset ? (
             <>
               {hovered.label && shortName(tipAsset.name) !== hovered.label && <div className="truncate text-ink-muted">{shortName(tipAsset.name)}</div>}
-              <div className={cn('mt-1 font-medium', STATUS[tipAsset.status]?.tone === 'danger' ? 'text-danger' : STATUS[tipAsset.status]?.tone === 'warn' ? 'text-warn' : 'text-ok')}>
-                {STATUS[tipAsset.status]?.label ?? tipAsset.status}
+              <div className={cn('mt-1 font-medium', stateOf(tipAsset).tone === 'danger' ? 'text-danger' : stateOf(tipAsset).tone === 'warn' ? 'text-warn' : 'text-ok')}>
+                {stateOf(tipAsset).label}
               </div>
               <div className="mt-0.5 text-ink-muted">
                 {tipAsset.cars_since != null ? `${cars(tipAsset.cars_since)} cars since ${tipAsset.usage_since ? 'its start date' : ''}` : 'No use count start date yet'}

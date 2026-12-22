@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { useMi } from '../context'
 import { errText } from '../format'
 import { LabelsDialog, type LabelItem } from '../LabelsDialog'
+import { WorkOrderDialog } from '../WorkOrderDialog'
 import { BulkDialog, type BulkKind } from './BulkActions'
 import { EquipmentOverview, useEquipmentDetail } from './EquipmentBody'
 import { EquipmentForm, type FormMode } from './EquipmentForm'
@@ -45,7 +46,7 @@ export function EquipmentDetailPage({ id }: { id: string }) {
   const [bulk, setBulk] = useState<BulkKind | null>(null)
   const [labels, setLabels] = useState<LabelItem[] | null>(null)
   const [shortCode, setShortCode] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [ordering, setOrdering] = useState(false)
   const tab: Tab = params.get('tab') === 'timeline' ? 'timeline' : 'overview'
   // The sticker's QR link needs the account's short code (shared with IT Inventory).
   const hasTag = !!d?.asset?.tag
@@ -89,18 +90,6 @@ export function EquipmentDetailPage({ id }: { id: string }) {
     return next
   }, { replace: true })
 
-  const openWo = async () => {
-    setBusy(true)
-    try {
-      const w = await mi.createWorkOrder({ site: a.location_id, title: `Work on ${shortName(a.name)}`, asset: a.id, parts: d.bom.map((b) => ({ part_id: b.part_id, qty: Number(b.qty_per) })) })
-      setFlash(`Work order #${w.number} opened${d.bom.length ? ' with its parts list as planned parts' : ''}.`)
-      void reload()
-    } catch (e) {
-      notify(errText(e), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
   const restore = async () => {
     try {
       const r = await miEquipment.restore([a.id])
@@ -167,7 +156,7 @@ export function EquipmentDetailPage({ id }: { id: string }) {
               <>
                 <Button size="sm" onClick={() => { primeScanSound(); openScan({ asset: { id: a.id, name: a.name, site_id: a.location_id } }) }}><PackageMinus className="size-3.5" /> Consume a part</Button>
                 {canEdit && <Button size="sm" variant="secondary" onClick={() => setBulk('status')}><RefreshCw className="size-3.5" /> Status</Button>}
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => void openWo()}><Wrench className="size-3.5" /> Open a work order</Button>
+                <Button size="sm" variant="secondary" onClick={() => setOrdering(true)}><Wrench className="size-3.5" /> Open a work order</Button>
                 <Button size="sm" variant="secondary" onClick={() => setLabels([{ type: 'asset', id: a.id, name: shortName(a.name), site: a.site_name }])}><Printer className="size-3.5" /> Sticker</Button>
               </>
             )}
@@ -212,6 +201,11 @@ export function EquipmentDetailPage({ id }: { id: string }) {
           if (form.mode === 'edit') { setFlash(r.message); void reload() }
           else navigate(`${EQUIPMENT_BASE}/${r.ids[0].id}`, { state: { flash: r.message } })
         }} />
+      )}
+      {ordering && (
+        <WorkOrderDialog asset={{ id: a.id, name: a.name, site: a.location_id, parts: d.bom.map((b) => ({ part_id: b.part_id, qty: Number(b.qty_per) })) }}
+          onClose={() => setOrdering(false)}
+          onCreated={(w) => { setOrdering(false); setFlash(`Work order #${w.number} opened${d.bom.length ? ' with its parts list as planned parts' : ''}.`); void reload() }} />
       )}
       {bulk && <BulkDialog kind={bulk} ids={[a.id]} label={shortName(a.name)} areas={[]} onClose={() => setBulk(null)} onDone={(m) => { setBulk(null); setFlash(m); void reload() }} />}
       {labels && <LabelsDialog items={labels} onClose={() => { setLabels(null); void reload() }} />}
