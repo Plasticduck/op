@@ -101,6 +101,7 @@ import { PURCHASE_REQUEST_EMAILS } from '@/features/purchasing/access'
 import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
+import { BONUS_NEW_EMAILS } from '@/features/opssuite/bonusnew/access'
 import { DEVELOPMENT_EMAILS } from '@/features/development/access'
 
 type NavItem = {
@@ -249,6 +250,14 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Bonuses',
         icon: BadgeDollarSign,
         roles: ['owner', 'regional_manager', 'executive'],
+        flag: 'gm_bonus',
+      },
+      {
+        to: '/app/bonus-new',
+        label: 'Bonus NEW',
+        icon: BadgeDollarSign,
+        roles: ['owner'],
+        emails: BONUS_NEW_EMAILS, // being built: visible to Kevan only
         flag: 'gm_bonus',
       },
       {

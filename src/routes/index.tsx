@@ -14,6 +14,7 @@ import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
+import { BONUS_NEW_EMAILS } from '@/features/opssuite/bonusnew/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -149,6 +150,7 @@ const FlexwashSalesPage = lz(() => import('@/features/opssuite/FlexwashSalesPage
 const InteriorReportingPage = lz(() => import('@/features/opssuite/InteriorReportingPage'))
 const CamerasPage = lz(() => import('@/features/cameras/CamerasPage'))
 const BonusesPage = lz(() => import('@/features/opssuite/BonusesPage'))
+const BonusNewPage = lz(() => import('@/features/opssuite/bonusnew/BonusNewPage'))
 const CommissionsPage = lz(() => import('@/features/opssuite/CommissionsPage'))
 const MsaTranscriptsPage = lz(() => import('@/features/opssuite/msaTranscripts/MsaTranscriptsPage'))
 const UtilityAccrualsPage = lz(() => import('@/features/utilityaccruals/UtilityAccrualsPage'))
@@ -363,6 +365,7 @@ export const router = createBrowserRouter([
           { path: 'interior-reporting', element: mgr(<InteriorReportingPage />) },
           { path: 'cameras', element: mgr(<CamerasPage />) },
           { path: 'bonuses', element: mgr(<RequireGmBonus><BonusesPage /></RequireGmBonus>) },
+          { path: 'bonus-new', element: <RequireEmails allow={BONUS_NEW_EMAILS}><RequireGmBonus>{s(<BonusNewPage />)}</RequireGmBonus></RequireEmails> },
           { path: 'commissions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<CommissionsPage />)}</RequireEmails> },
           { path: 'msa-transcripts', element: <RequireRole allow={['owner']}><RequireSitePerformance>{s(<MsaTranscriptsPage />)}</RequireSitePerformance></RequireRole> },
           { path: 'utility-accruals', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<UtilityAccrualsPage />)}</RequireEmails> },
