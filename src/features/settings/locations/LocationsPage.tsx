@@ -14,6 +14,7 @@ import { OtherAddresses } from './OtherAddresses'
 import { useAuth } from '@/lib/auth'
 import { useLocations } from '@/lib/locations'
 import { useCompany } from '@/lib/company'
+import { isBillingHidden } from '@/lib/accountFlags'
 import { billing, type AddSiteQuote } from '@/lib/queries/billing'
 import { setSitePlan } from '@/lib/queries/companySettings'
 import { compareLocationName } from '@/lib/utils'
@@ -86,12 +87,15 @@ export function LocationsPage() {
   // Single-site accounts can keep one active location; adding another moves them
   // to Multi-Site (billed per site) as part of adding the second site.
   const activeCount = rows.filter((r) => !r.archived).length
-  const singleLocked = sitePlan === 'single' && activeCount >= 1
+  // Accounts billed outside Operator (Mighty Wash) don't pay per site: no price
+  // to agree to, and nothing to update when their sites change.
+  const billedOutside = isBillingHidden(profile?.account_id)
+  const singleLocked = !billedOutside && sitePlan === 'single' && activeCount >= 1
 
   // Show a priced confirmation before any add that incurs a per-site charge
   // (single -> multi upgrade, or a new site on an existing multi account).
   const startAdd = async () => {
-    if (!singleLocked && sitePlan !== 'multi') {
+    if (billedOutside || (!singleLocked && sitePlan !== 'multi')) {
       setCreating(true)
       return
     }
@@ -129,7 +133,7 @@ export function LocationsPage() {
     await reloadActiveLocations()
     // Keep a per-site subscription's quantity in sync with the location count
     // (best effort; the function no-ops unless the account is on the multi plan).
-    void billing.syncQuantity()
+    if (!billedOutside) void billing.syncQuantity()
   }
 
   const toggleArchive = async () => {
@@ -330,8 +334,8 @@ export function LocationsPage() {
         }
         description={
           archiveTarget?.archived
-            ? 'The location becomes active again and billing resumes.'
-            : 'Data is preserved and billing stops. You can restore it later.'
+            ? `The location becomes active again${billedOutside ? '' : ' and billing resumes'}.`
+            : `Data is preserved${billedOutside ? '' : ' and billing stops'}. You can restore it later.`
         }
         confirmLabel={archiveTarget?.archived ? 'Restore' : 'Archive'}
         destructive={!archiveTarget?.archived}
