@@ -3,6 +3,10 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { ExternalLink, Layers, Link2, Loader2, RotateCw, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/lib/auth'
+import { MIGHTY_WASH_ACCOUNT_ID } from '@/components/layout/Sidebar'
+import { useLocations } from '@/lib/locations'
+import { sitePinHtml, type SitePoint } from '@/lib/sitePoints'
 import { connections } from '@/lib/queries/connections'
 import {
   CoreNavMapError, corenavMap, groupFor,
@@ -13,11 +17,13 @@ import { HeatLayer, type HeatPoint } from './corenav/heat'
 import { RAMP, bbox, classOf, fmtLayer, inside, miles, quintiles, scaled, type GeoPolygon } from './corenav/geo'
 import { ROAD_CLASSES, asPolygon, controlStyle, esc, lineLatLngs, parseGeom, permitPopup, polygonLatLngs, roadStyle } from './corenav/draw'
 import { labelFor, showValue } from './corenav/format'
+import { matchOwnSites } from './corenav/ownSites'
 
 // Operations - Admin > CoreNav Map, on Operator's own map (Leaflet + OpenStreetMap,
 // like Market Explorer). Everything comes through the person's own CoreNav
 // connection (Operator AI > Connections) and is drawn the way CoreNav's own map
-// is set up (its map_config): washes coloured by format, Mighty Wash sites marked,
+// is set up (its map_config): washes coloured by format, Mighty Wash sites marked
+// (Operator's own locations too, when CoreNav doesn't have them yet: ownSites.ts),
 // target tiers ringed, heat layers, demand shading, drive times around the picked
 // site (and the washes inside them), roads and places, and CoreNav's lenses.
 // Tapping a site opens CoreNav's sidebar for it.
@@ -187,8 +193,11 @@ export default function CoreNavMapPage() {
   const overlayGated = useCallback((o: CnOverlay) => o.min_zoom != null && view.zoom < o.min_zoom, [view.zoom])
 
   // Points, the way CoreNav's map setup describes them.
-  const pts = useMemo<Pt[]>(() => {
-    if (!points || !cfg) return []
+  const { sitePoints } = useLocations()
+  const { profile } = useAuth()
+  const isMightyWash = profile?.account_id === MIGHTY_WASH_ACCOUNT_ID
+  const { pts, ownOnly } = useMemo<{ pts: Pt[]; ownOnly: SitePoint[] }>(() => {
+    if (!points || !cfg) return { pts: [], ownOnly: [] }
     const at = (name?: string) => (name ? points.columns.indexOf(name) : -1)
     const iId = at(cfg.id), iEnt = at(cfg.entity), iName = at(cfg.title ?? 'name')
     const iLat = at('lat'), iLng = points.columns.includes('lng') ? at('lng') : at('lon')
@@ -217,8 +226,14 @@ export default function CoreNavMapPage() {
         row: r,
       })
     }
-    return out
-  }, [points, cfg])
+    if (!cfg.mark || !isMightyWash) return { pts: out, ownOnly: [] }
+    const own = matchOwnSites(out, sitePoints)
+    for (const p of out) {
+      const name = own.adopt.get(p.id)
+      if (name) { p.mw = true; if (!p.name.startsWith(name)) p.name = `${name} (${p.name})` }
+    }
+    return { pts: out, ownOnly: own.missing }
+  }, [points, cfg, sitePoints, isMightyWash])
 
   const colorOf = useCallback((g: string) => {
     const grp = cfg?.color?.groups.find((x) => x.id === g)
@@ -229,6 +244,10 @@ export default function CoreNavMapPage() {
   const visible = useCallback((p: Pt) =>
     (showClosed || !p.closed) && (!needle || p.name.toLowerCase().includes(needle) || p.sub.toLowerCase().includes(needle)),
   [showClosed, needle])
+  const ownShown = useMemo(
+    () => ownOnly.filter((p) => !needle || p.name.toLowerCase().includes(needle) || (p.address ?? '').toLowerCase().includes(needle)),
+    [ownOnly, needle],
+  )
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -351,8 +370,14 @@ export default function CoreNavMapPage() {
       for (const p of mw) {
         L.marker([p.lat, p.lng], { icon: mwIcon, zIndexOffset: 1000, title: p.name }).on('click', () => pick(p)).addTo(layer)
       }
+      // CoreNav has no data for these, so a tap names the site and nothing more.
+      for (const p of ownShown) {
+        L.marker([p.lat, p.lng], { icon: mwIcon, zIndexOffset: 1000, title: p.name })
+          .bindPopup(sitePinHtml(p, sitePoints, esc, `<div style="font-size:12px;color:#475569">CoreNav doesn't have this site yet.</div>`))
+          .addTo(layer)
+      }
     }
-  }, [pts, hidden, showMw, showTiers, visible, colorOf, tierValues, accent2, pick, quiet, soft])
+  }, [ownShown, sitePoints, pts, hidden, showMw, showTiers, visible, colorOf, tierValues, accent2, pick, quiet, soft])
 
   // Ring the picked site (on the washes' canvas, so it never covers a tap).
   useEffect(() => {
@@ -637,9 +662,11 @@ export default function CoreNavMapPage() {
   const zoomToMatches = () => {
     const map = mapRef.current
     if (!map || !needle) return
-    const hits = pts.filter((p) => visible(p)).slice(0, 500)
+    const washes = pts.filter((p) => visible(p)).slice(0, 500)
+    const hits = [...washes, ...ownShown]
     if (!hits.length) return
-    if (hits.length === 1) { map.setView([hits[0].lat, hits[0].lng], 14); pick(hits[0]); return }
+    if (hits.length === 1 && !washes.length) { map.setView([hits[0].lat, hits[0].lng], 14); return }
+    if (washes.length === 1 && hits.length === 1) { map.setView([washes[0].lat, washes[0].lng], 14); pick(washes[0]); return }
     map.fitBounds(L.latLngBounds(hits.map((p) => [p.lat, p.lng] as [number, number])), { padding: [40, 40], maxZoom: 14 })
   }
 
