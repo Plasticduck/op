@@ -1531,6 +1531,274 @@ export type Database = {
           },
         ]
       }
+      bonus_departments: {
+        Row: {
+          account_id: string
+          id: string
+          key: string
+          name: string
+          open_question: string
+          reviewer_note: string
+          reviewers: string[]
+          sort: number
+          violation_department: string | null
+          violation_types: string[] | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          id?: string
+          key: string
+          name: string
+          open_question?: string
+          reviewer_note?: string
+          reviewers?: string[]
+          sort?: number
+          violation_department?: string | null
+          violation_types?: string[] | null
+        }
+        Update: {
+          account_id?: string
+          id?: string
+          key?: string
+          name?: string
+          open_question?: string
+          reviewer_note?: string
+          reviewers?: string[]
+          sort?: number
+          violation_department?: string | null
+          violation_types?: string[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_departments_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bonus_log: {
+        Row: {
+          account_id: string
+          action: string
+          at: string
+          by_name: string
+          by_user: string | null
+          details: NonNullable<Json>
+          id: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          action: string
+          at?: string
+          by_name?: string
+          by_user?: string | null
+          details?: NonNullable<Json>
+          id?: never
+        }
+        Update: {
+          account_id?: string
+          action?: string
+          at?: string
+          by_name?: string
+          by_user?: string | null
+          details?: NonNullable<Json>
+          id?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_log_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_log_by_user_fkey"
+            columns: ["by_user"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bonus_marks: {
+        Row: {
+          account_id: string
+          location_id: string
+          marked_at: string
+          marked_by: string | null
+          marked_by_name: string
+          note: string
+          period: string
+          requirement_id: string
+          result: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          location_id: string
+          marked_at?: string
+          marked_by?: string | null
+          marked_by_name?: string
+          note: string
+          period: string
+          requirement_id: string
+          result: string
+        }
+        Update: {
+          account_id?: string
+          location_id?: string
+          marked_at?: string
+          marked_by?: string | null
+          marked_by_name?: string
+          note?: string
+          period?: string
+          requirement_id?: string
+          result?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_marks_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_marks_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_marks_marked_by_fkey"
+            columns: ["marked_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_marks_requirement_id_fkey"
+            columns: ["requirement_id"]
+            isOneToOne: false
+            referencedRelation: "bonus_requirements"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bonus_requirements: {
+        Row: {
+          account_id: string
+          checks: string[]
+          created_at: string
+          department_id: string
+          detail: string
+          ends: string | null
+          id: string
+          open_question: string
+          sort: number
+          starts: string | null
+          text: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          checks?: string[]
+          created_at?: string
+          department_id: string
+          detail?: string
+          ends?: string | null
+          id?: string
+          open_question?: string
+          sort?: number
+          starts?: string | null
+          text: string
+        }
+        Update: {
+          account_id?: string
+          checks?: string[]
+          created_at?: string
+          department_id?: string
+          detail?: string
+          ends?: string | null
+          id?: string
+          open_question?: string
+          sort?: number
+          starts?: string | null
+          text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_requirements_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_requirements_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "bonus_departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bonus_signoffs: {
+        Row: {
+          account_id: string
+          department_id: string
+          period: string
+          signed_at: string
+          signed_by: string | null
+          signed_by_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          department_id: string
+          period: string
+          signed_at?: string
+          signed_by?: string | null
+          signed_by_name?: string
+        }
+        Update: {
+          account_id?: string
+          department_id?: string
+          period?: string
+          signed_at?: string
+          signed_by?: string | null
+          signed_by_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_signoffs_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_signoffs_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "bonus_departments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_signoffs_signed_by_fkey"
+            columns: ["signed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       breaks: {
         Row: {
           created_at: string
@@ -3555,6 +3823,7 @@ export type Database = {
           reason_category: string | null
           reported_by: string | null
           started_at: string
+          work_order_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -3566,6 +3835,7 @@ export type Database = {
           reason_category?: string | null
           reported_by?: string | null
           started_at?: string
+          work_order_id?: string | null
         }
         Update: {
           ended_at?: string | null
@@ -3576,6 +3846,7 @@ export type Database = {
           reason_category?: string | null
           reported_by?: string | null
           started_at?: string
+          work_order_id?: string | null
         }
         Relationships: [
           {
@@ -3597,6 +3868,13 @@ export type Database = {
             columns: ["reported_by"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "downtime_events_work_order_id_fkey"
+            columns: ["work_order_id"]
+            isOneToOne: false
+            referencedRelation: "work_orders"
             referencedColumns: ["id"]
           },
         ]
@@ -12589,6 +12867,7 @@ export type Database = {
           count_tolerance_pct: number
           count_variance_threshold: number
           high_value_photo_cost: number | null
+          maintainx_sync: boolean
           po_limits: NonNullable<Json>
           quiet_end_hour: number
           quiet_start_hour: number
@@ -12606,6 +12885,7 @@ export type Database = {
           count_tolerance_pct?: number
           count_variance_threshold?: number
           high_value_photo_cost?: number | null
+          maintainx_sync?: boolean
           po_limits?: NonNullable<Json>
           quiet_end_hour?: number
           quiet_start_hour?: number
@@ -12622,6 +12902,7 @@ export type Database = {
           count_tolerance_pct?: number
           count_variance_threshold?: number
           high_value_photo_cost?: number | null
+          maintainx_sync?: boolean
           po_limits?: NonNullable<Json>
           quiet_end_hour?: number
           quiet_start_hour?: number
@@ -19156,6 +19437,8 @@ export type Database = {
           estimated_minutes: number | null
           id: string
           location_id: string
+          machine_by_hand: boolean
+          machine_state: string | null
           maintainx_id: number | null
           maintainx_updated_at: string | null
           mi_schedule_id: string | null
@@ -19194,6 +19477,8 @@ export type Database = {
           estimated_minutes?: number | null
           id?: string
           location_id: string
+          machine_by_hand?: boolean
+          machine_state?: string | null
           maintainx_id?: number | null
           maintainx_updated_at?: string | null
           mi_schedule_id?: string | null
@@ -19231,6 +19516,8 @@ export type Database = {
           estimated_minutes?: number | null
           id?: string
           location_id?: string
+          machine_by_hand?: boolean
+          machine_state?: string | null
           maintainx_id?: number | null
           maintainx_updated_at?: string | null
           mi_schedule_id?: string | null
@@ -20037,6 +20324,48 @@ export type Database = {
           revoked_at: string
         }[]
       }
+      bonus__can_review: { Args: { p_department: string }; Returns: boolean }
+      bonus__log: {
+        Args: { p_action: string; p_details: Json }
+        Returns: undefined
+      }
+      bonus_can_open: { Args: Record<PropertyKey, never>; Returns: boolean }
+      bonus_department_save: {
+        Args: {
+          p_department: string
+          p_open_question: string
+          p_reviewer_note: string
+          p_reviewers: string[]
+        }
+        Returns: undefined
+      }
+      bonus_mark: {
+        Args: {
+          p_location: string
+          p_note: string
+          p_period: string
+          p_requirement: string
+          p_result: string
+        }
+        Returns: undefined
+      }
+      bonus_month: { Args: { p_period: string }; Returns: Json }
+      bonus_requirement_save: {
+        Args: {
+          p_department: string
+          p_detail: string
+          p_id: string
+          p_on_list: boolean
+          p_open_question: string
+          p_period: string
+          p_text: string
+        }
+        Returns: string
+      }
+      bonus_signoff: {
+        Args: { p_department: string; p_period: string; p_signed: boolean }
+        Returns: undefined
+      }
       checklist_author_role: {
         Args: { p_location: string; p_user: string }
         Returns: string
@@ -20684,6 +21013,15 @@ export type Database = {
         Args: { p_account: string; p_at: string }
         Returns: string
       }
+      mi__machine_from_work_orders: {
+        Args: {
+          p_account: string
+          p_asset: string
+          p_note: string
+          p_wo: string
+        }
+        Returns: undefined
+      }
       mi__make_count: {
         Args: {
           acct: string
@@ -20870,6 +21208,8 @@ export type Database = {
           estimated_minutes: number | null
           id: string
           location_id: string
+          machine_by_hand: boolean
+          machine_state: string | null
           maintainx_id: number | null
           maintainx_updated_at: string | null
           mi_schedule_id: string | null
@@ -21028,6 +21368,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      mi__wo_site_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       mi_accept_tool_transfer: {
         Args: { p_client_txn_id?: string; p_source?: string; p_tool: string }
         Returns: Json
@@ -21319,6 +21660,8 @@ export type Database = {
           estimated_minutes: number | null
           id: string
           location_id: string
+          machine_by_hand: boolean
+          machine_state: string | null
           maintainx_id: number | null
           maintainx_updated_at: string | null
           mi_schedule_id: string | null
@@ -21911,6 +22254,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      mi_setup_progress: { Args: Record<PropertyKey, never>; Returns: Json }
       mi_ship_transfer: {
         Args: {
           p_client_txn_id?: string
@@ -22024,6 +22368,7 @@ export type Database = {
           count_tolerance_pct: number
           count_variance_threshold: number
           high_value_photo_cost: number | null
+          maintainx_sync: boolean
           po_limits: NonNullable<Json>
           quiet_end_hour: number
           quiet_start_hour: number
@@ -22048,7 +22393,6 @@ export type Database = {
         Args: { p_instance: string; p_item: string; p_note?: string }
         Returns: Json
       }
-      mi_setup_progress: { Args: Record<PropertyKey, never>; Returns: Json }
       mi_work_order_set: { Args: { p: Json; p_wo: string }; Returns: Json }
       mi_work_orders_list: {
         Args: { p_q?: string; p_site?: string; p_status?: string }

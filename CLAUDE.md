@@ -217,6 +217,10 @@ src/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
                             per diem, mileage, event pay, capital requests.
+                            Bonus NEW (/app/bonus-new, bonusnew/, BONUS_NEW_EMAILS): the new GM bonus setup, built step by
+                            step beside the current Bonuses page, which stays as is. Minimum requirements by department
+                            (migration 0305): reviewers mark exceptions, then sign off the finished month; nothing counts
+                            as met before that. All changes go through the bonus_* functions; logic.ts works out who qualifies
                             Commissions (/app/commissions): new memberships from FlexWash and SiteWatch by salesperson,
                             payable on the first paid recharge. The page reads both systems in pieces through
                             flex-commissions (rules + tests in its logic.ts) and adds up the pay in lib/commissions.ts;
