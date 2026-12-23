@@ -16,7 +16,7 @@ export const DEFAULT_REGIONS: NamedRegion[] = [
     name: 'Lubbock Region',
     sites: ['Site 1', 'Site 5', 'Site 7', 'Site 9', 'Site 10', 'Site 11', 'Site 32', 'Site 33', 'Site 34', 'Site 37'],
   },
-  { name: 'Permian Basin - Odessa', sites: ['Site 2', 'Site 8', 'Site 15', 'Site 22', 'Site 25', 'Site 36'] },
+  { name: 'Permian Basin - Odessa', sites: ['Site 2', 'Site 8', 'Site 15', 'Site 22', 'Site 25', 'Site 35', 'Site 36'] },
   {
     name: 'Permian Basin - Midland',
     sites: ['Site 3', 'Site 6', 'Site 12', 'Site 13', 'Site 14', 'Site 24', 'Site 31'],
