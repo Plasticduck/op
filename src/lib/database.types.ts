@@ -22610,6 +22610,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      site_audit_v2_form_ok: { Args: { p_version: number }; Returns: boolean }
       site_audit_v2_respond: {
         Args: {
           p_complete: boolean

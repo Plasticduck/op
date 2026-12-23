@@ -102,6 +102,7 @@ import { MI_EMAILS } from '@/features/maintenance/inventory/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
 import { BONUS_NEW_EMAILS } from '@/features/opssuite/bonusnew/access'
+import { SITE_AUDIT_NEW_EMAILS } from '@/features/opssuite/siteauditnew/access'
 import { DEVELOPMENT_EMAILS } from '@/features/development/access'
 
 type NavItem = {
@@ -314,6 +315,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Site Audits',
         icon: SearchCheck,
         roles: ['owner', 'manager'],
+      },
+      {
+        to: '/app/site-audit-new',
+        label: 'Site Audit NEW',
+        icon: SearchCheck,
+        roles: ['owner'],
+        emails: SITE_AUDIT_NEW_EMAILS, // being tried out: visible to Kevan only
       },
     ],
   },

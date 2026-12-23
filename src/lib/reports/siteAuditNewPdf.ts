@@ -3,30 +3,33 @@ import type { SiteAuditV2 } from '@/lib/queries/siteAuditsV2'
 import type { PdfLogo } from '@/lib/pdfLogo'
 import type { SiteReviewSchema } from '@/features/opssuite/siteReviewSchema'
 import {
-  AUDIT_SECTIONS,
-  SECTION_POINTS,
   fmtPoints,
+  fmtScore,
+  formFor,
   gradeAudit,
   gradeTone,
   itemKey,
   normalizeAnswers,
   normalizeResponses,
   redItems,
+  resultDetail,
+  sectionNote,
 } from '@/features/opssuite/siteauditnew/form'
 import { buildSiteReviewPdf, type PdfAppendix, type PdfTone } from './siteReviewPdf'
 import { dueDay, savedWorkOrders } from '@/lib/queries/siteWorkOrders'
 import { resolveStoragePhotos } from './siteAuditPdf'
 
-// One Site Audit NEW as a PDF: the grade up top, then each section with its
+// One site audit as a PDF, on the form it was taken on: the grade up top, then each section with its
 // result, every item's rating, comments and photos.
 export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | null): Promise<Blob> {
-  const answers = normalizeAnswers(audit.answers)
-  const result = gradeAudit(answers)
+  const form = formFor(audit.form_version)
+  const answers = normalizeAnswers(audit.answers, form)
+  const result = gradeAudit(answers, form)
   const photoImages = await resolveStoragePhotos(Object.values(answers).flatMap((a) => a.photos))
 
   const schema: SiteReviewSchema = {
     version: 1,
-    sections: AUDIT_SECTIONS.map((s, i) => ({
+    sections: form.sections.map((s, i) => ({
       id: s.id,
       title: `${i + 1}. ${s.title}`,
       items: s.items.map((it) => ({ id: itemKey(s, it), label: it.label, type: 'pass_fail' as const })),
@@ -35,7 +38,12 @@ export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | n
 
   const sectionNotes: Record<string, { text: string; tone: PdfTone }> = {}
   for (const r of result.sections) {
-    const pts = `${fmtPoints(r.points)} / ${fmtPoints(SECTION_POINTS)} pts`
+    if (form.itemPoints != null) {
+      const note = sectionNote(r, form)
+      sectionNotes[r.section.id] = { text: note.text.replace(' · ', '  '), tone: note.tone }
+      continue
+    }
+    const pts = `${fmtPoints(r.points)} / ${fmtPoints(form.sectionPoints)} pts`
     sectionNotes[r.section.id] =
       r.status === 'pass' ? { text: `PASS  ${pts}`, tone: 'ok' }
       : r.status === 'fail' ? { text: `FAIL  ${pts}${r.section.failsAudit ? '  (fails the audit)' : ''}`, tone: 'danger' }
@@ -47,8 +55,14 @@ export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | n
   const safetyFailed = audit.safety_failed ?? result.safetyFailed
   const score = audit.score ?? result.points
   const failed = audit.failed_sections?.length ? audit.failed_sections : result.failedSections
-  const passedLine = `${result.sectionsPassed} of ${AUDIT_SECTIONS.length} sections passed (${fmtPoints(Number(score))} of 100 points).`
-  const banner = safetyFailed
+  const passedLine = `${result.sectionsPassed} of ${form.sections.length} sections passed (${fmtPoints(Number(score))} of 100 points).`
+  const banner = form.itemPoints != null
+    ? {
+        title: safetyFailed ? 'FAILED  (Safety)' : `${fmtScore(Number(score), form)}   Grade ${grade}`,
+        detail: `${safetyFailed ? `A Safety item failed, so the whole audit fails. Operational score: ${fmtScore(Number(score), form)}. ` : ''}${resultDetail(result)}`,
+        tone: gradeTone(grade, safetyFailed),
+      }
+    : safetyFailed
     ? {
         title: 'FAILED  (Safety)',
         detail: `A Safety item failed, so the whole audit fails. ${passedLine}${failed.length ? ' Failed: ' + failed.join(', ') + '.' : ''}`,
@@ -63,7 +77,7 @@ export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | n
   const when = audit.submitted_at ?? audit.created_at
   const site = audit.location?.name ?? '-'
   return buildSiteReviewPdf({
-    title: 'Site Audit',
+    title: form.doc,
     siteName: site,
     date: when,
     metaLine: ['Site: ' + site, 'Date: ' + format(new Date(when), 'MMM d, yyyy h:mm a'), 'Auditor: ' + (audit.auditor_name ?? '-')].join('  |  '),
@@ -83,8 +97,8 @@ export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | n
 // Where the audit's follow-up stands: the RM's answer to each red item once it's
 // complete, or that it's still waiting.
 function followUpAppendix(audit: SiteAuditV2): PdfAppendix[] {
-  const answers = normalizeAnswers(audit.answers)
-  const reds = redItems(answers)
+  const form = formFor(audit.form_version)
+  const reds = redItems(normalizeAnswers(audit.answers, form), form)
   if (audit.review_status === 'needs_attention') {
     return [{
       title: 'Follow-up',

@@ -6,7 +6,7 @@ import { dateTime } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { fnErrorMessage } from '@/lib/fnError'
 import { siteAuditsV2, type SiteAuditV2, type SiteRm } from '@/lib/queries/siteAuditsV2'
-import { noRmReason, normalizeAnswers, normalizeResponses, redItems, type RedItem } from './form'
+import { formFor, noRmReason, normalizeAnswers, normalizeResponses, redItems, type RedItem } from './form'
 import { AuditPhotos, GrowTextarea } from './parts'
 
 const FRIENDLY: Record<string, string> = {
@@ -23,8 +23,10 @@ const friendly = (msg: string) => FRIENDLY[msg] ?? msg
 // Audits completed before 2026-11-20 with nothing red skipped this step.
 export function ReviewPanel({ audit, rms, onChanged }: { audit: SiteAuditV2; rms: Map<string, SiteRm> | null; onChanged: () => void }) {
   const { profile } = useAuth()
-  const answers = useMemo(() => normalizeAnswers(audit.answers), [audit.answers])
-  const reds = useMemo(() => redItems(answers), [answers])
+  const reds = useMemo(() => {
+    const form = formFor(audit.form_version)
+    return redItems(normalizeAnswers(audit.answers, form), form)
+  }, [audit.answers, audit.form_version])
   const rm = rms?.get(audit.location_id) ?? null
 
   if (audit.review_status === 'complete') return <CompleteCard audit={audit} reds={reds} />

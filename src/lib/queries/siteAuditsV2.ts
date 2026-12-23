@@ -1,7 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/lib/database.types'
 
-// Site Audit NEW (migration 0244). A row is the auditor's draft from the moment
+// Site audits (migration 0244), on the form form_version says (siteauditnew/form.ts).
+// Form 2 is Kevan's only for now: the database hides it from everyone else (0308). A row is the auditor's draft from the moment
 // they start; submitting it stores the grade and locks it. Photos live in the
 // site-audit-photos bucket (siteAuditPhotos in ./opsSuite) under the audit's id.
 
@@ -20,12 +21,12 @@ export type SiteRm = { location_id: string; region: string | null; user_id: stri
 export type ReviewStatus = 'needs_attention' | 'complete'
 
 export const siteAuditsV2 = {
-  listSubmitted: () =>
-    tbl().select(SEL).eq('status', 'submitted').order('submitted_at', { ascending: false }),
-  listMyDrafts: (userId: string) =>
-    tbl().select(SEL).eq('status', 'draft').eq('auditor_id', userId).order('updated_at', { ascending: false }),
+  listSubmitted: (version: number) =>
+    tbl().select(SEL).eq('form_version', version).eq('status', 'submitted').order('submitted_at', { ascending: false }),
+  listMyDrafts: (userId: string, version: number) =>
+    tbl().select(SEL).eq('form_version', version).eq('status', 'draft').eq('auditor_id', userId).order('updated_at', { ascending: false }),
   get: (id: string) => tbl().select(SEL).eq('id', id).maybeSingle(),
-  start: (row: { account_id: string; location_id: string; auditor_id: string; auditor_name: string | null }) =>
+  start: (row: { form_version: number; account_id: string; location_id: string; auditor_id: string; auditor_name: string | null }) =>
     tbl().insert(row).select('id').single(),
   // Null data means the row is no longer a draft (submitted from another tab) or gone.
   saveDraft: (id: string, patch: Pick<T['Update'], 'answers' | 'location_id'>) =>

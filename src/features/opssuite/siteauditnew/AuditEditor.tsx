@@ -11,8 +11,8 @@ import { useLocations } from '@/lib/locations'
 import { siteAuditsV2, type SiteAuditV2 } from '@/lib/queries/siteAuditsV2'
 import { ItemPhotos, StatusButtons } from '../SiteAuditForm'
 import {
-  AUDIT_SECTIONS,
-  fmtPoints,
+  fmtScore,
+  formFor,
   gradeAudit,
   gradeTone,
   itemKey,
@@ -26,8 +26,6 @@ import { MAINTAINX_ACCOUNT_ID } from '@/lib/queries/workOrders'
 import { useSiteWorkOrders } from './useSiteWorkOrders'
 import { WorkOrdersChip, WorkOrdersDrawer, WorkOrdersSummary } from './WorkOrdersPanel'
 
-const LIST = '/app/site-audits'
-
 type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'gone'
 
 // Taking an audit. The row is already a draft; every change saves to it (photos
@@ -39,9 +37,11 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
   const { locations } = useLocations()
   const sortedLocations = useMemo(() => [...locations].sort((a, b) => compareLocationName(a.name, b.name)), [locations])
 
-  const [answers, setAnswers] = useState<AuditAnswers>(() => normalizeAnswers(audit.answers))
+  const form = formFor(audit.form_version)
+  const LIST = form.path
+  const [answers, setAnswers] = useState<AuditAnswers>(() => normalizeAnswers(audit.answers, form))
   const [locationId, setLocationId] = useState(audit.location_id)
-  const result = useMemo(() => gradeAudit(answers), [answers])
+  const result = useMemo(() => gradeAudit(answers, form), [answers, form])
 
   // The site's open MaintainX work orders, for reference (MaintainX is Mighty Wash's).
   const hasMaintainX = audit.account_id === MAINTAINX_ACCOUNT_ID
@@ -155,7 +155,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
       setShowMissing(true)
       const left = result.total - result.rated
       setError(`${left} item${left === 1 ? '' : 's'} still need${left === 1 ? 's' : ''} a rating. They're marked in red.`)
-      const first = AUDIT_SECTIONS.flatMap((s) => s.items.map((it) => itemKey(s, it))).find((k) => !answers[k]?.value)
+      const first = form.sections.flatMap((s) => s.items.map((it) => itemKey(s, it))).find((k) => !answers[k]?.value)
       if (first) document.getElementById('item-' + first)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
@@ -166,7 +166,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
     setBusy(true)
     closed.current = true
     await chain.current.catch(() => undefined)
-    const r = gradeAudit(answers)
+    const r = gradeAudit(answers, form)
     const { data, error: err } = await siteAuditsV2.submit(audit.id, {
       answers: answers as never,
       location_id: locationId,
@@ -199,7 +199,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
   return (
     <div className="flex flex-col gap-4">
       <button type="button" onClick={() => void leave()} className="inline-flex w-fit items-center gap-1 text-sm font-medium text-ink-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Site Audits
+        <ArrowLeft className="size-4" /> {form.name}
       </button>
 
       <div className="flex flex-col gap-3 rounded-md border border-border bg-card p-4">
@@ -226,9 +226,9 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
             {result.safetyFailed ? (
               <span className="inline-flex items-center gap-1 text-danger"><ShieldAlert className="size-4" /> FAILED on Safety</span>
             ) : result.grade ? (
-              <span className={tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : 'text-danger'}>Grade {result.grade} · {fmtPoints(result.points)} / 100</span>
+              <span className={tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : 'text-danger'}>Grade {result.grade} · {fmtScore(result.points, form)}</span>
             ) : (
-              <>Score so far {fmtPoints(result.points)} / 100</>
+              <>Score so far {fmtScore(result.points, form)}</>
             )}
           </p>
           <div className="flex shrink-0 items-center gap-2">
@@ -256,7 +256,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
         )}
       </div>
 
-      {AUDIT_SECTIONS.map((section, si) => {
+      {form.sections.map((section, si) => {
         const r = result.sections[si]
         return (
           <section key={section.id} className="rounded-md border border-border bg-card px-4 pb-1 pt-3">
@@ -265,7 +265,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
                 <span className="mr-1.5 text-ink-subtle">{si + 1}.</span>
                 {section.title}
               </h2>
-              <SectionChip r={r} />
+              <SectionChip r={r} form={form} />
             </div>
             {section.failsAudit && (
               <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-danger">
@@ -335,7 +335,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
         <Modal open onClose={() => { if (!busy) setConfirming(false) }} title="Submit this audit?" size="sm">
           <div className="flex flex-col gap-4">
             <ResultBox result={result} />
-            <p className="text-sm text-ink-muted">Once it's submitted, the audit can't be changed. It's emailed and texted to leadership and the site's Regional Manager, who acknowledges it.</p>
+            <p className="text-sm text-ink-muted">Once it's submitted, the audit can't be changed. {form.version === 2 ? 'While only you have this page, the email and text go only to you, and you acknowledge it.' : "It's emailed and texted to leadership and the site's Regional Manager, who acknowledges it."}</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Keep editing</Button>
               <Button disabled={busy} onClick={() => void submit()}>{busy ? 'Submitting…' : 'Submit audit'}</Button>

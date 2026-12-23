@@ -2,10 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { siteAuditPhotos } from '@/lib/queries/opsSuite'
 import {
-  AUDIT_SECTIONS,
-  SECTION_POINTS,
+  fmtPercent,
   fmtPoints,
+  fmtScore,
   gradeTone,
+  resultDetail,
+  sectionNote,
+  type AuditForm,
   type AuditResult,
   type Rating,
   type SectionResult,
@@ -34,11 +37,13 @@ export function GradePill({ grade, safetyFailed }: { grade: string | null; safet
   )
 }
 
-export function SectionChip({ r }: { r: SectionResult }) {
-  const cls = 'shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold'
-  if (r.status === 'pass') return <span className={cn(cls, TONE_PILL.ok)}>Pass · {fmtPoints(SECTION_POINTS)} pts</span>
-  if (r.status === 'fail') return <span className={cn(cls, TONE_PILL.danger)}>Fail · 0 pts</span>
-  return <span className={cn(cls, 'bg-content text-ink-muted')}>{r.rated} of {r.section.items.length} rated</span>
+export function SectionChip({ r, form }: { r: SectionResult; form: AuditForm }) {
+  const { text, tone } = sectionNote(r, form)
+  return (
+    <span className={cn('shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold', tone === 'muted' ? 'bg-content text-ink-muted' : TONE_PILL[tone])}>
+      {text}
+    </span>
+  )
 }
 
 const RATING_PILL: Record<Rating, { label: string; tone: Tone }> = {
@@ -120,19 +125,37 @@ export function AuditPhotos({ paths, small }: { paths: string[]; small?: boolean
   )
 }
 
+// What the audit is worth to the site's GM, on the form that decides a bonus.
+function BonusLine({ result }: { result: AuditResult }) {
+  const rule = result.form.bonus
+  if (!rule || result.bonus == null) return null
+  const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 })
+  return (
+    <p className="mt-1 text-sm font-medium text-ink">
+      Audit bonus: {usd(result.bonus)} of {usd(rule.max)}
+      {result.bonus === 0 && !result.safetyFailed && `, because the score is under ${fmtPercent(rule.passing)}`}
+    </p>
+  )
+}
+
 // The audit's result: the grade (or FAILED on Safety), the points, and which
 // sections failed. While items are still unrated it shows the score so far.
 export function ResultBox({ result, className }: { result: AuditResult; className?: string }) {
-  const failed = result.failedSections.length ? `Failed: ${result.failedSections.join(', ')}.` : ''
-  const passed = `${result.sectionsPassed} of ${AUDIT_SECTIONS.length} sections passed`
+  const { form } = result
+  const score = form.itemPoints == null
+    ? <>{fmtScore(result.points, form).replace(' / 100', '')} <span className="text-base font-medium text-ink-muted">/ 100</span></>
+    : fmtScore(result.points, form)
   if (result.safetyFailed) {
     return (
       <div className={cn('rounded-md border px-4 py-3', TONE_BOX.danger, className)}>
         <p className="text-2xl font-bold tracking-tight text-danger">FAILED</p>
         <p className="mt-0.5 text-sm font-medium text-ink">A Safety item failed, so the whole audit fails.</p>
         <p className="mt-1 text-sm text-ink-muted">
-          {passed} ({fmtPoints(result.points)} points). {failed}
+          {form.itemPoints == null
+            ? resultDetail(result).replace(' passed.', ` passed (${fmtPoints(result.points)} points).`)
+            : `Operational score: ${fmtScore(result.points, form)}. ${resultDetail(result)}`}
         </p>
+        <BonusLine result={result} />
       </div>
     )
   }
@@ -141,7 +164,7 @@ export function ResultBox({ result, className }: { result: AuditResult; classNam
       <div className={cn('rounded-md border border-border bg-card px-4 py-3', className)}>
         <p className="text-sm font-medium text-ink-muted">Score so far</p>
         <p className="text-2xl font-bold tracking-tight text-ink">
-          {fmtPoints(result.points)} <span className="text-base font-medium text-ink-muted">/ 100</span>
+          {score}
         </p>
         <p className="mt-0.5 text-sm text-ink-muted">
           {result.rated} of {result.total} items rated. The grade shows once every item is rated.
@@ -155,9 +178,10 @@ export function ResultBox({ result, className }: { result: AuditResult; classNam
       <p className={cn('text-5xl font-bold leading-none tracking-tight', TONE_TEXT[tone])}>{result.grade}</p>
       <div className="min-w-0">
         <p className="text-2xl font-bold tracking-tight text-ink">
-          {fmtPoints(result.points)} <span className="text-base font-medium text-ink-muted">/ 100</span>
+          {score}
         </p>
-        <p className="text-sm text-ink-muted">{passed}. {failed || 'Every section passed.'}</p>
+        <p className="text-sm text-ink-muted">{resultDetail(result)}</p>
+        <BonusLine result={result} />
       </div>
     </div>
   )

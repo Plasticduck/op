@@ -17,7 +17,8 @@
 // final PDF) and a text say so, to the same people. Claims ack_notified_at the same
 // way, so it goes once.
 //
-// Only Mighty Wash's audits are sent: the recipients are theirs.
+// Only Mighty Wash's audits are sent: the recipients are theirs. An audit on form 2
+// (Site Audit NEW, which only Kevan can open) goes only to Kevan, however it's sent.
 //
 // Auth: the audit's auditor, an Admin (owner) of its account, or the service role;
 // for the acknowledged text, also the person who completed it.
@@ -29,7 +30,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Resend } from 'npm:resend@4'
 import { jsPDF } from 'npm:jspdf@4.2.1'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
-import { SECTIONS, fmtPoints, gradeTone, normalizeAnswers, renderAuditNew, sectionStatus, type Answer } from './report.ts'
+import { deductions, fmtPercent, fmtPoints, formFor, gradeTone, itemKey, normalizeAnswers, renderAuditNew, sectionStatus, type Answer } from './report.ts'
 import { openWorkOrdersForSite } from '../_shared/maintainx_site.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -169,15 +170,25 @@ function outcome(audit: Any, answers: Record<string, Answer>): Outcome {
   const safetyFailed = !!audit.safety_failed
   const score = Number(audit.score ?? 0)
   const failed: string[] = audit.failed_sections ?? []
-  const passed = sectionStatus(answers).filter((r) => r.status === 'pass').length
-  const passedLine = `${passed} of ${SECTIONS.length} sections passed (${fmtPoints(score)} of 100 points).`
+  const form = formFor(audit.form_version)
+  const passed = sectionStatus(answers, form).filter((r) => r.status === 'pass').length
+  const passedLine = `${passed} of ${form.sections.length} sections passed (${fmtPoints(score)} of 100 points).`
   const failedItems: string[] = []
   const warnItems: string[] = []
-  for (const s of SECTIONS) {
+  for (const s of form.sections) {
     for (const it of s.items) {
-      const v = answers[`${s.id}.${it.id}`].value
+      const v = answers[itemKey(s, it)].value
       if (v === 'fail') failedItems.push(`${s.title}: ${it.label}`)
       if (v === 'warn') warnItems.push(`${s.title}: ${it.label}`)
+    }
+  }
+  if (form.itemPoints != null) {
+    const pct = fmtPercent(score)
+    return {
+      title: safetyFailed ? 'FAILED  (Safety)' : `${pct}   Grade ${audit.grade}`,
+      detail: `${safetyFailed ? `A Safety item failed, so the whole audit fails. Operational score: ${pct}. ` : ''}${deductions(answers, form)}`,
+      tone: gradeTone(audit.grade, safetyFailed) as Outcome['tone'], failedItems, warnItems,
+      short: safetyFailed ? `FAILED on Safety (operational score ${pct})` : `${pct}, grade ${audit.grade}`,
     }
   }
   if (safetyFailed) {
@@ -198,7 +209,7 @@ function outcome(audit: Any, answers: Record<string, Answer>): Outcome {
 
 // Where the RM's acknowledgement stands, for the PDF (as the app's PDF shows it).
 function followUpFor(audit: Any, answers: Record<string, Answer>) {
-  const reds = SECTIONS.flatMap((s) => s.items.map((it) => ({ key: `${s.id}.${it.id}`, section: s.title, label: it.label })))
+  const reds = formFor(audit.form_version).sections.flatMap((s) => s.items.map((it) => ({ key: itemKey(s, it), section: s.title, label: it.label })))
     .filter((r) => answers[r.key]?.value === 'fail')
   if (audit.review_status === 'needs_attention') {
     return {
@@ -250,6 +261,7 @@ async function buildPdf(svc: Any, audit: Any, answers: Record<string, Answer>, s
   // compress: the logo PNG is stored raw otherwise, about 9 MB.
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true })
   renderAuditNew(doc, {
+    form: formFor(audit.form_version),
     metaLine: ['Site: ' + (site || '-'), 'Date: ' + central(audit.submitted_at ?? audit.created_at), 'Auditor: ' + (audit.auditor_name ?? '-')].join('  |  '),
     logo,
     banner: { title: o.title, detail: o.detail, tone: o.tone },
@@ -424,16 +436,19 @@ Deno.serve(async (req) => {
   // Only Mighty Wash's audits go out: the recipients below are theirs.
   if (a.account_id !== MIGHTY_WASH) return json({ ok: true, skipped: 'not_mighty_wash' }, 200, origin)
 
-  const answers = normalizeAnswers(a.answers)
+  const form = formFor(a.form_version)
+  const answers = normalizeAnswers(a.answers, form)
   const site = String(a.location?.name ?? '').trim()
   const reds = Object.values(answers).filter((x) => x.value === 'fail').length
   const o = outcome(a, answers)
-  const link = `${APP}/app/site-audits/${a.id}`
+  const link = `${APP}${form.path}/${a.id}`
   const who = await recipients(svc, a, site)
-  const emailTo = body.test ? TEST_EMAIL : who.emails
-  const smsTo = body.test ? TEST_SMS : who.sms
+  // Form 2 is Kevan's trial: nobody else hears about it.
+  const onlyKevan = !!body.test || form.version === 2
+  const emailTo = onlyKevan ? TEST_EMAIL : who.emails
+  const smsTo = onlyKevan ? TEST_SMS : who.sms
   const from = Deno.env.get('RESEND_FROM') ?? 'WashLyfe Operator <notifications@washlyfe.com>'
-  const pdfName = `site-audit-${(site || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
+  const pdfName = `${form.doc.toLowerCase().replace(/ /g, '-')}-${(site || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
   // Test sends (only to Kevan) don't claim the audit's real send.
   const claims = !body.resend && !body.test
 
@@ -441,8 +456,8 @@ Deno.serve(async (req) => {
   if (isAck) {
     if (a.review_status !== 'complete' || !a.completed_by) return json({ error: 'not_acknowledged' }, 409, origin)
     const by = `${a.completed_role === 'admin' ? 'Admin' : 'RM'} ${a.completed_by_name ?? 'unknown'}`
-    const text = `Site Audit at ${site || 'site'} has been acknowledged by ${by}. ${reds ? `${reds} red item${reds === 1 ? '' : 's'} answered` : 'Nothing red'}; marked complete. Full PDF report emailed.`
-    const subject = `Site Audit${site ? ': ' + site : ''} · Acknowledged by ${a.completed_by_name ?? 'unknown'}`
+    const text = `${form.doc} at ${site || 'site'} has been acknowledged by ${by}. ${reds ? `${reds} red item${reds === 1 ? '' : 's'} answered` : 'Nothing red'}; marked complete. Full PDF report emailed.`
+    const subject = `${form.doc}${site ? ': ' + site : ''} · Acknowledged by ${a.completed_by_name ?? 'unknown'}`
     if (body.dryRun) return json({ dryRun: true, event: 'acknowledged', email: { to: emailTo, subject }, sms: { to: smsTo, text } }, 200, origin)
     if (claims) {
       const { data: claimed } = await svc.from('site_audits_v2').update({ ack_notified_at: new Date().toISOString() }).eq('id', auditId).is('ack_notified_at', null).select('id')
@@ -456,13 +471,13 @@ Deno.serve(async (req) => {
       let pdfError: string | null = null
       try { pdf = (await buildPdf(svc, a, answers, site, o)).pdf } catch (e) { pdfError = e instanceof Error ? e.message : String(e) }
       const responses = (a.rm_responses ?? {}) as Record<string, string>
-      const answered = SECTIONS.flatMap((s) => s.items.map((it) => ({ key: `${s.id}.${it.id}`, label: `${s.title}: ${it.label}` })))
+      const answered = form.sections.flatMap((s) => s.items.map((it) => ({ key: itemKey(s, it), label: `${s.title}: ${it.label}` })))
         .filter((r) => answers[r.key]?.value === 'fail')
         .map((r) => `<li style="margin:0 0 8px;"><b>${esc(r.label)}</b>${answers[r.key].comments.trim() ? `<br><span style="color:#666;">Auditor: ${esc(answers[r.key].comments.trim())}</span>` : ''}<br>Response: ${esc(responses[r.key] ?? '-')}</li>`)
       const role = a.completed_role === 'admin' ? 'an Admin' : 'the Regional Manager'
       const html = `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111;max-width:560px;margin:0 auto;padding:24px;">
-        <h2 style="margin:0 0 16px;font-size:20px;">Site Audit acknowledged${site ? ': ' + esc(site) : ''}</h2>
+        <h2 style="margin:0 0 16px;font-size:20px;">${form.doc} acknowledged${site ? ': ' + esc(site) : ''}</h2>
         <div style="border:1px solid #15803d;background:#dcfce7;border-radius:6px;padding:12px 16px;margin:0 0 16px;">
           <p style="margin:0;font-size:16px;font-weight:700;color:#15803d;">Complete</p>
           <p style="margin:4px 0 0;font-size:14px;">Acknowledged by ${esc(a.completed_by_name ?? 'unknown')} (${role})${a.completed_at ? ' on ' + esc(central(a.completed_at)) : ''}.</p>
@@ -522,8 +537,8 @@ Deno.serve(async (req) => {
   // No link: carriers filtered the first one that had a link (Twilio 30007), while
   // this sender's link-free texts all deliver. The email has the link.
   const redList = o.failedItems.length ? ` Red: ${o.failedItems.join(', ')}.` : ''
-  const text = `Site Audit: ${site || 'site'}. ${o.short}.${redList}${followUpText} By ${a.auditor_name ?? 'unknown'}. Full PDF report emailed.`
-  const subject = `Site Audit${site ? ': ' + site : ''} · ${o.short}`
+  const text = `${form.doc}: ${site || 'site'}. ${o.short}.${redList}${followUpText} By ${a.auditor_name ?? 'unknown'}. Full PDF report emailed.`
+  const subject = `${form.doc}${site ? ': ' + site : ''} · ${o.short}`
   if (body.dryRun) return json({ dryRun: true, event: 'submitted', email: { to: emailTo, subject }, sms: { to: smsTo, text } }, 200, origin)
 
   // preview: true builds the emailed PDF and returns it, sending nothing (and
@@ -561,7 +576,7 @@ Deno.serve(async (req) => {
     const rows: [string, string][] = [['Site', site || '-'], ['Auditor', a.auditor_name ?? '-'], ['Submitted', central(a.submitted_at)]]
     const html = `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111;max-width:560px;margin:0 auto;padding:24px;">
-        <h2 style="margin:0 0 16px;font-size:20px;">Site Audit${site ? ': ' + esc(site) : ''}</h2>
+        <h2 style="margin:0 0 16px;font-size:20px;">${form.doc}${site ? ': ' + esc(site) : ''}</h2>
         <div style="border:1px solid ${color};background:${bg};border-radius:6px;padding:12px 16px;margin:0 0 16px;">
           <p style="margin:0;font-size:20px;font-weight:700;color:${color};">${esc(o.title.replace(/\s+/g, ' '))}</p>
           <p style="margin:4px 0 0;font-size:14px;">${esc(o.detail)}</p>

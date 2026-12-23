@@ -7,15 +7,13 @@ import { useAuth } from '@/lib/auth'
 import { siteAuditsV2, type SiteAuditV2 } from '@/lib/queries/siteAuditsV2'
 import { openPdfInNewTab } from '@/lib/reports/siteReviewPdf'
 import { loadPdfLogo } from '@/lib/pdfLogo'
-import { AUDIT_SECTIONS, gradeAudit, itemKey, normalizeAnswers, type AuditResult } from './form'
+import { formFor, gradeAudit, itemKey, normalizeAnswers, type AuditResult } from './form'
 import { AuditPhotos, RatingPill, ResultBox, ReviewPill, SectionChip } from './parts'
 import { WorkOrderCard } from './WorkOrdersPanel'
 import { ReviewPanel } from './ReviewPanel'
 import { useSiteRms } from './useSiteRms'
 import { savedWorkOrders } from '@/lib/queries/siteWorkOrders'
 import { useBrandLogoUrl } from '@/lib/brandLogo'
-
-const LIST = '/app/site-audits'
 
 // A submitted audit: the grade, its follow-up (Needs attention or Complete), then
 // every section and item as it was rated.
@@ -24,10 +22,12 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
   const { profile } = useAuth()
   const logoUrl = useBrandLogoUrl()
   const rms = useSiteRms()
-  const answers = useMemo(() => normalizeAnswers(audit.answers), [audit.answers])
+  const form = formFor(audit.form_version)
+  const LIST = form.path
+  const answers = useMemo(() => normalizeAnswers(audit.answers, form), [audit.answers, form])
   // The sections' pass / fail come from the answers; the grade is the one stored at submit.
   const result: AuditResult = useMemo(() => {
-    const r = gradeAudit(answers)
+    const r = gradeAudit(answers, form)
     return {
       ...r,
       points: audit.score != null ? Number(audit.score) : r.points,
@@ -35,7 +35,7 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
       safetyFailed: audit.safety_failed ?? r.safetyFailed,
       failedSections: audit.failed_sections?.length ? audit.failed_sections : r.failedSections,
     }
-  }, [answers, audit])
+  }, [answers, audit, form])
 
   const [pdfBusy, setPdfBusy] = useState(false)
   const openPdf = async () => {
@@ -65,7 +65,7 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
   return (
     <div className="flex flex-col gap-4">
       <Link to={LIST} className="inline-flex w-fit items-center gap-1 text-sm font-medium text-ink-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Site Audits
+        <ArrowLeft className="size-4" /> {form.name}
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -93,14 +93,14 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
 
       <ReviewPanel key={audit.review_status ?? ''} audit={audit} rms={rms} onChanged={onChanged} />
 
-      {AUDIT_SECTIONS.map((section, si) => (
+      {form.sections.map((section, si) => (
         <section key={section.id} className="rounded-md border border-border bg-card px-4 pb-1 pt-3">
           <div className="flex items-center justify-between gap-3 border-b border-border pb-2">
             <h2 className="text-base font-semibold text-ink">
               <span className="mr-1.5 text-ink-subtle">{si + 1}.</span>
               {section.title}
             </h2>
-            <SectionChip r={result.sections[si]} />
+            <SectionChip r={result.sections[si]} form={form} />
           </div>
           {section.failsAudit && result.sections[si].status === 'fail' && (
             <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-danger">

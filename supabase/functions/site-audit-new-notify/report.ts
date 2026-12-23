@@ -1,4 +1,4 @@
-// The emailed Site Audit NEW PDF. Mirrors src/lib/reports/siteAuditNewPdf.ts (on
+// The emailed site audit PDF. Mirrors src/lib/reports/siteAuditNewPdf.ts (on
 // the shared renderer src/lib/reports/siteReviewPdf.ts), so the email and the PDF
 // button in the app show the same thing.
 
@@ -7,9 +7,10 @@ import autoTable from 'npm:jspdf-autotable@5.0.8'
 // deno-lint-ignore no-explicit-any
 type Any = any
 
-// A copy of AUDIT_SECTIONS in src/features/opssuite/siteauditnew/form.ts (ids and
-// labels). Change both together.
-export const SECTIONS: { id: string; title: string; failsAudit?: boolean; items: { id: string; label: string }[] }[] = [
+// A copy of both forms in src/features/opssuite/siteauditnew/form.ts (ids, labels,
+// where answers are stored, and the scoring; see the notes there). Change both together.
+export type Section = { id: string; title: string; failsAudit?: boolean; items: { id: string; label: string; key?: string }[] }
+const SECTIONS_1: Section[] = [
   { id: 'site', title: 'SITE', items: [
     { id: 'lot_cleanliness', label: 'Lot Cleanliness' },
     { id: 'landscaping', label: 'Landscaping' },
@@ -63,16 +64,54 @@ export const SECTIONS: { id: string; title: string; failsAudit?: boolean; items:
     { id: 'eye_wash_stations', label: 'Eye Wash Stations' },
   ] },
 ]
-export const SECTION_POINTS = 100 / SECTIONS.length
+const bySection = (id: string) => SECTIONS_1.find((s) => s.id === id)!
+const at = (section: string, id: string, label: string) => ({ id: `${section}_${id}`, label, key: `${section}.${id}` })
+const SECTIONS_2: Section[] = [
+  { id: 'prep_qc', title: 'PREP / QC', items: [
+    at('prep', 'dress_code', 'Prep - Dress Code (Vest & PPE)'),
+    at('prep', 'positioning', 'Prep - Positioning'),
+    at('prep', 'bam', 'Prep - B.A.M. (Big Arm Movements)'),
+    at('prep', 'pass_off', 'Prep - Pass Off to Loader'),
+    at('prep', 'smile_wave', 'Prep - Smile and Wave'),
+    at('prep', 'under_45_seconds', 'Prep - Under 45 Seconds'),
+    at('qc', 'dress_code', 'QC - Dress Code (Vest & PPE)'),
+    at('qc', 'positioning', 'QC - Positioning'),
+    at('qc', 'smile_wave', 'QC - Smile and Wave'),
+  ] },
+  { id: 'msa', title: 'MSA', items: [
+    { id: 'attended', label: 'Attended at Station' },
+    { id: 'smile_wave', label: 'Smile and Wave' },
+    { id: 'greet', label: 'Greet' },
+    { id: 'dress_code', label: 'Dress Code (Vest Included)' },
+  ] },
+  { ...bySection('site'), items: [...bySection('site').items, { id: 'signage', label: 'Site Signage' }] },
+  bySection('tunnel'),
+  bySection('vacs'),
+  bySection('site_walk'),
+  { ...bySection('safety'), items: bySection('safety').items.map((it) => (it.id === 'first_aid_kits' ? { ...it, label: 'First Aid Kits' } : it)) },
+]
+
+export type Form = {
+  version: number
+  doc: string
+  path: string
+  sections: Section[]
+  itemPoints: number | null // what one red item takes off; null: it loses the whole section
+  sectionPoints: number
+}
+const FORM_1: Form = { version: 1, doc: 'Site Audit', path: '/app/site-audits', sections: SECTIONS_1, itemPoints: null, sectionPoints: 100 / SECTIONS_1.length }
+const FORM_2: Form = { version: 2, doc: 'Site Audit NEW', path: '/app/site-audit-new', sections: SECTIONS_2, itemPoints: 100 / 32, sectionPoints: 100 / 6 }
+export const formFor = (version: unknown): Form => (version === 2 ? FORM_2 : FORM_1)
+export const itemKey = (s: Section, it: Section['items'][number]) => it.key ?? `${s.id}.${it.id}`
 
 export type Answer = { value: 'pass' | 'warn' | 'fail' | null; comments: string; photos: string[] }
 
-export function normalizeAnswers(raw: unknown): Record<string, Answer> {
+export function normalizeAnswers(raw: unknown, form: Form): Record<string, Answer> {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, Any>) : {}
   const out: Record<string, Answer> = {}
-  for (const s of SECTIONS) {
+  for (const s of form.sections) {
     for (const it of s.items) {
-      const k = `${s.id}.${it.id}`
+      const k = itemKey(s, it)
       const a = src[k] && typeof src[k] === 'object' ? src[k] : {}
       out[k] = {
         value: a.value === 'pass' || a.value === 'warn' || a.value === 'fail' ? a.value : null,
@@ -84,13 +123,30 @@ export function normalizeAnswers(raw: unknown): Record<string, Answer> {
   return out
 }
 
-// A red item fails its section; a section passes once every item is rated and none is red.
-export function sectionStatus(answers: Record<string, Answer>) {
-  return SECTIONS.map((s) => {
-    const vals = s.items.map((it) => answers[`${s.id}.${it.id}`]?.value)
-    const status = vals.includes('fail') ? 'fail' : vals.every(Boolean) ? 'pass' : 'open'
-    return { section: s, status, points: status === 'pass' ? SECTION_POINTS : 0 }
+// Form 1: a red item fails its section. Form 2: one red item takes off itemPoints
+// ('item'), two or more lose the section; Safety is worth no points on it.
+export function sectionStatus(answers: Record<string, Answer>, form: Form) {
+  return form.sections.map((s) => {
+    const vals = s.items.map((it) => answers[itemKey(s, it)]?.value)
+    const fails = vals.filter((v) => v === 'fail').length
+    const status = fails >= (form.itemPoints == null || s.failsAudit ? 1 : 2) ? 'fail' : !vals.every(Boolean) ? 'open' : fails ? 'item' : 'pass'
+    const worth = form.itemPoints != null && s.failsAudit ? 0 : form.sectionPoints
+    return { section: s, status, fails, points: status === 'pass' ? worth : status === 'item' ? worth - (form.itemPoints ?? 0) : 0 }
   })
+}
+
+export const fmtPercent = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2)}%`
+
+// Form 2: what took the points off, in a sentence or two (resultDetail in form.ts).
+export function deductions(answers: Record<string, Answer>, form: Form): string {
+  const results = sectionStatus(answers, form)
+  const lost = results.filter((s) => s.status === 'fail' && !s.section.failsAudit).map((s) => s.section.title)
+  const single = results.filter((s) => s.status === 'item').map((s) => s.section.title)
+  if (!lost.length && !single.length) return 'Every operational section passed in full.'
+  return [
+    lost.length ? `${lost.length === 1 ? 'Section' : 'Sections'} lost: ${lost.join(', ')} (-${fmtPercent(form.sectionPoints)}${lost.length > 1 ? ' each' : ''}).` : '',
+    single.length ? `One item failed in ${single.join(', ')} (-${form.itemPoints}%${single.length > 1 ? ' each' : ''}).` : '',
+  ].filter(Boolean).join(' ')
 }
 
 export const fmtPoints = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
@@ -106,12 +162,21 @@ export function gradeTone(grade: string | null, safetyFailed: boolean): Tone {
   return 'danger'
 }
 
+// A section's result on form 2 (sectionNote in form.ts).
+function itemNote(r: ReturnType<typeof sectionStatus>[number], form: Form): { text: string; tone: Tone } {
+  if (r.status === 'open') return { text: 'Not finished', tone: 'muted' }
+  if (r.status === 'pass') return { text: 'Pass', tone: 'ok' }
+  if (r.status === 'item') return { text: `1 failed  -${form.itemPoints}%`, tone: 'warn' }
+  return { text: r.section.failsAudit ? 'Fail  fails the audit' : `${r.fails} failed  section lost, -${fmtPercent(form.sectionPoints)}`, tone: 'danger' }
+}
+
 function drawPhotoPlaceholder(doc: Any, x: number, y: number, w: number, h: number): void {
   doc.setDrawColor(210, 214, 220); doc.setFillColor(240, 242, 245); doc.rect(x, y, w, h, 'FD')
   doc.setFontSize(7); doc.setTextColor(140, 146, 154); doc.text('Photo', x + w / 2, y + h / 2, { align: 'center' })
 }
 
 export type RenderInput = {
+  form: Form
   metaLine: string
   logo: { dataUrl: string; w: number; h: number } | null
   banner: { title: string; detail: string; tone: Tone }
@@ -151,7 +216,7 @@ export function renderAuditNew(doc: Any, input: RenderInput): void {
   const contentWidth = pageWidth - marginX * 2
 
   doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.setTextColor(11, 15, 20)
-  doc.text('Site Audit', marginX, topMargin)
+  doc.text(input.form.doc, marginX, topMargin)
   doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 116, 124)
   doc.text(input.metaLine, marginX, topMargin + 7)
   if (input.logo?.dataUrl) {
@@ -193,14 +258,15 @@ export function renderAuditNew(doc: Any, input: RenderInput): void {
   }
   const labelWidth = contentWidth * 0.42
 
-  const results = sectionStatus(input.answers)
+  const { form } = input
+  const results = sectionStatus(input.answers, form)
   results.forEach((r, si) => {
     const section = r.section
     const rows: string[][] = []
     const rowStatus: (string | null)[] = []
     const rowPhotos: Any[] = []
     for (const it of section.items) {
-      const a = input.answers[`${section.id}.${it.id}`]
+      const a = input.answers[itemKey(section, it)]
       const pf = a.value === 'pass' ? 'Pass' : a.value === 'warn' ? 'Needs attention' : a.value === 'fail' ? 'Fail' : '-'
       rows.push([it.label, pf, a.comments.trim() || '-'])
       rowStatus.push(a.value)
@@ -211,8 +277,8 @@ export function renderAuditNew(doc: Any, input: RenderInput): void {
     ensureSpace(14)
     doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(11, 15, 20)
     doc.text(`${si + 1}. ${section.title}`, marginX, y)
-    const pts = `${fmtPoints(r.points)} / ${fmtPoints(SECTION_POINTS)} pts`
-    const note = r.status === 'pass' ? { text: `PASS  ${pts}`, tone: 'ok' as Tone }
+    const pts = `${fmtPoints(r.points)} / ${fmtPoints(form.sectionPoints)} pts`
+    const note = form.itemPoints != null ? itemNote(r, form) : r.status === 'pass' ? { text: `PASS  ${pts}`, tone: 'ok' as Tone }
       : r.status === 'fail' ? { text: `FAIL  ${pts}${section.failsAudit ? '  (fails the audit)' : ''}`, tone: 'danger' as Tone }
       : { text: `Not finished  ${pts}`, tone: 'muted' as Tone }
     doc.setFontSize(10); doc.setTextColor(...INK[note.tone])

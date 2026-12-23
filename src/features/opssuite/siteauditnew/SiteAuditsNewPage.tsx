@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, CheckCircle2, ClipboardCheck, FileText, MapPin, Plus, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
@@ -19,16 +19,14 @@ import { exportExcel, exportPdf, type ExportColumn } from '@/lib/opsExport'
 import { openPdfInNewTab } from '@/lib/reports/siteReviewPdf'
 import { OpsToolbar } from '../OpsToolbar'
 import { useOpsTable } from '../useOpsTable'
-import { AUDIT_SECTIONS, ITEM_COUNT, SECTION_POINTS, fmtPoints, gradeAudit, normalizeAnswers, redItems, rmShort } from './form'
+import { LIVE_FORM, fmtPercent, fmtPoints, fmtScore, formFor, gradeAudit, normalizeAnswers, redItems, rmShort, type AuditForm } from './form'
 import { GradePill, ReviewPill } from './parts'
 import { AuditEditor } from './AuditEditor'
 import { AuditReport } from './AuditReport'
 import { useSiteRms } from './useSiteRms'
 
-const LIST = '/app/site-audits'
-
 const scoreText = (a: SiteAuditV2) =>
-  a.safety_failed ? 'Failed (Safety)' : a.score != null ? `${fmtPoints(Number(a.score))} / 100` : '—'
+  a.safety_failed ? 'Failed (Safety)' : a.score != null ? fmtScore(Number(a.score), formFor(a.form_version)) : '—'
 
 const EXPORT_COLUMNS: ExportColumn<SiteAuditV2>[] = [
   { header: 'Site', value: (r) => r.location?.name },
@@ -44,12 +42,19 @@ const EXPORT_COLUMNS: ExportColumn<SiteAuditV2>[] = [
 // submitted audit waits in Needs Attention until the site's Regional Manager (or an
 // Admin) acknowledges it, then moves to Complete. It replaced the earlier form on
 // 2026-11-20; those audits are read only at /app/site-audits/older.
+//
+// Site Audit NEW (/app/site-audit-new, SITE_AUDIT_NEW_EMAILS only) is this same page
+// on form 2, the GM bonus program's questions and scoring. Its audits show only there.
 export default function SiteAuditsNewPage() {
-  const { id } = useParams<{ id?: string }>()
-  return id ? <AuditDetail key={id} id={id} /> : <AuditList />
+  return <SiteAudits form={LIVE_FORM} />
 }
 
-function AuditDetail({ id }: { id: string }) {
+export function SiteAudits({ form }: { form: AuditForm }) {
+  const { id } = useParams<{ id?: string }>()
+  return id ? <AuditDetail key={id} id={id} form={form} /> : <AuditList key={form.version} form={form} />
+}
+
+function AuditDetail({ id, form }: { id: string; form: AuditForm }) {
   const { profile } = useAuth()
   const [audit, setAudit] = useState<SiteAuditV2 | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
@@ -72,10 +77,11 @@ function AuditDetail({ id }: { id: string }) {
         icon={ClipboardCheck}
         title="This audit isn't available"
         description="It may have been deleted, or it's another person's draft."
-        action={<Link to={LIST} className="text-sm font-medium text-accent hover:underline">Back to Site Audits</Link>}
+        action={<Link to={form.path} className="text-sm font-medium text-accent hover:underline">Back to {form.name}</Link>}
       />
     )
   }
+  if (audit.form_version !== form.version) return <Navigate to={`${formFor(audit.form_version).path}/${id}`} replace />
   if (audit.status === 'draft' && audit.auditor_id === profile?.id) {
     return <AuditEditor audit={audit} onSubmitted={() => void load()} />
   }
@@ -97,13 +103,17 @@ const EMPTY: Record<TabKey, { title: string; description: string }> = {
 }
 type Col = { header: string; cell: (a: SiteAuditV2) => ReactNode; className?: string }
 
-const redCount = (a: SiteAuditV2) => redItems(normalizeAnswers(a.answers)).length
+const redCount = (a: SiteAuditV2) => {
+  const form = formFor(a.form_version)
+  return redItems(normalizeAnswers(a.answers, form), form).length
+}
 const daysSince = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0)
 const daysText = (n: number) => (n === 0 ? 'Today' : `${n} day${n === 1 ? '' : 's'}`)
 const completedText = (a: SiteAuditV2) =>
   a.completed_by_name ? `${a.completed_by_name} (${a.completed_role === 'admin' ? 'Admin' : 'RM'})` : 'No red items'
 
-function AuditList() {
+function AuditList({ form }: { form: AuditForm }) {
+  const LIST = form.path
   const navigate = useNavigate()
   const { profile } = useAuth()
   const { locations } = useLocations()
@@ -133,14 +143,14 @@ function AuditList() {
 
   const load = useCallback(async () => {
     const [done, mine] = await Promise.all([
-      siteAuditsV2.listSubmitted(),
-      uid ? siteAuditsV2.listMyDrafts(uid) : Promise.resolve({ data: [], error: null }),
+      siteAuditsV2.listSubmitted(form.version),
+      uid ? siteAuditsV2.listMyDrafts(uid, form.version) : Promise.resolve({ data: [], error: null }),
     ])
     setLoadError(done.error?.message ?? mine.error?.message ?? null)
     setRows(done.data ?? [])
     setDrafts(mine.data ?? [])
     setLoading(false)
-  }, [uid])
+  }, [uid, form.version])
   useEffect(() => { void load() }, [load])
 
   const filtered = useMemo(() => {
@@ -172,7 +182,7 @@ function AuditList() {
     { header: tab === 'complete' ? 'Completed by' : 'Regional Manager', value: (r) => (r.review_status === 'complete' ? completedText(r) : rmName(r)) },
     { header: 'Completed', value: (r) => (r.completed_at ? shortDate(r.completed_at) : '') },
   ]
-  const tabTitle = TABS.find((t) => t.key === tab)?.label ?? 'Site Audits'
+  const tabTitle = TABS.find((t) => t.key === tab)?.label ?? form.name
 
   const site: Col = { header: 'Site', cell: (a) => a.location?.name ?? '—', className: 'font-medium text-ink' }
   const submitted: Col = { header: 'Submitted', cell: (a) => shortDate(a.submitted_at) }
@@ -212,7 +222,7 @@ function AuditList() {
       window.alert('Could not discard the audit: ' + error.message)
       return
     }
-    void siteAuditsV2.removePhotos(Object.values(normalizeAnswers(d.answers)).flatMap((a) => a.photos))
+    void siteAuditsV2.removePhotos(Object.values(normalizeAnswers(d.answers, form)).flatMap((a) => a.photos))
     void load()
   }
 
@@ -232,13 +242,17 @@ function AuditList() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Site Audits"
-        subtitle={`Graded audits: ${AUDIT_SECTIONS.length} sections worth ${fmtPoints(SECTION_POINTS)} points each. A red item fails its section, and a red Safety item fails the whole audit. Each one waits for the site's Regional Manager to acknowledge it.`}
+        title={form.name}
+        subtitle={form.itemPoints == null
+          ? `Graded audits: ${form.sections.length} sections worth ${fmtPoints(form.sectionPoints)} points each. A red item fails its section, and a red Safety item fails the whole audit. Each one waits for the site's Regional Manager to acknowledge it.`
+          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page and its audits.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={`${LIST}/older`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-ink hover:bg-content">
-              <Archive className="size-4" /> Older audits
-            </Link>
+            {form.version === 1 && (
+              <Link to={`${LIST}/older`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-ink hover:bg-content">
+                <Archive className="size-4" /> Older audits
+              </Link>
+            )}
             <Button onClick={() => setStarting(true)}><Plus className="size-4" /> Start audit</Button>
           </div>
         }
@@ -251,12 +265,12 @@ function AuditList() {
           </h3>
           <ul className="flex flex-col gap-2">
             {drafts.map((d) => {
-              const r = gradeAudit(normalizeAnswers(d.answers))
+              const r = gradeAudit(normalizeAnswers(d.answers, form), form)
               return (
                 <li key={d.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-ink">{d.location?.name ?? 'Site'}</p>
-                    <p className="text-xs text-ink-muted">{r.rated} of {ITEM_COUNT} rated · Saved {dateTime(d.updated_at)}</p>
+                    <p className="text-xs text-ink-muted">{r.rated} of {r.total} rated · Saved {dateTime(d.updated_at)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <Button size="sm" onClick={() => navigate(`${LIST}/${d.id}`)}>Resume</Button>
@@ -317,8 +331,8 @@ function AuditList() {
 
       <OpsToolbar
         range={table.range} onRange={table.setRange} sort={table.sort} onSort={table.setSort} count={table.rows.length}
-        onExportPdf={() => exportPdf(`Site Audits: ${tabTitle}`, exportColumns, table.rows, { logoUrl })}
-        onExportExcel={() => exportExcel(`site-audits-${tab.replace('_', '-')}`, exportColumns, table.rows)}
+        onExportPdf={() => exportPdf(`${form.name}: ${tabTitle}`, exportColumns, table.rows, { logoUrl })}
+        onExportExcel={() => exportExcel(`${form.version === 1 ? 'site-audits' : 'site-audit-new'}-${tab.replace('_', '-')}`, exportColumns, table.rows)}
       />
 
       {loadError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">Could not load audits: {loadError}</p>}
@@ -377,13 +391,13 @@ function AuditList() {
         </>
       )}
 
-      {starting && <StartAudit onClose={() => setStarting(false)} />}
+      {starting && <StartAudit form={form} onClose={() => setStarting(false)} />}
     </div>
   )
 }
 
 // Pick the site, and the audit is saved as a draft from then on.
-function StartAudit({ onClose }: { onClose: () => void }) {
+function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void }) {
   const navigate = useNavigate()
   const { profile } = useAuth()
   const { locations, activeLocation } = useLocations()
@@ -397,6 +411,7 @@ function StartAudit({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setError(null)
     const { data, error: err } = await siteAuditsV2.start({
+      form_version: form.version,
       account_id: profile.account_id,
       location_id: locationId,
       auditor_id: profile.id,
@@ -407,7 +422,7 @@ function StartAudit({ onClose }: { onClose: () => void }) {
       setError('Could not start the audit: ' + (err?.message ?? 'unknown error'))
       return
     }
-    navigate(`${LIST}/${data.id}`)
+    navigate(`${form.path}/${data.id}`)
   }
 
   return (
