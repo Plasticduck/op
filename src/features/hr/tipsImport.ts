@@ -1,6 +1,10 @@
 import type { FlexSite } from '@/lib/queries/flexwashSales'
+import type { TipReportEmployee } from '@/lib/queries/isolved'
 
-// Tips Import: FlexWash's tips per site per day, from its accounting report (tipAmount, in cents).
+// Tips Import: FlexWash's tips per site per day, from its accounting report (tipAmount, in cents),
+// shared out over iSolved's employees to give the same report as FlexWash's own Tip Pool export.
+// FlexWash's API doesn't have that report, and its people often have no payroll ID, so every
+// employee line comes from iSolved.
 
 export type TipDay = { date: string; cents: number | null } // null = FlexWash didn't give this day
 export type SiteTips = { site: FlexSite; days: TipDay[]; cents: number; missing: string[] }
@@ -87,4 +91,61 @@ export async function loadTips(sites: FlexSite[], start: string, end: string, fe
 export function tipsCsv(rows: SiteTips[]): string {
   const lines = rows.flatMap((r) => r.days.map((d) => `${siteCode(r.site.site_number)},${d.date},${d.cents == null ? 'Not available' : (d.cents / 100).toFixed(2)}`))
   return ['Site,Date,Tips', ...lines].join('\n')
+}
+
+export type Split = 'equal' | 'hours'
+export type TipLine = TipReportEmployee & {
+  shareCents: number
+  tipPerHour: number
+  payPerHour: number | null // base pay (overtime included) + tips, per hour
+}
+
+// Whole cents that always add back up to the pool: the odd cents go to the largest remainders.
+export function splitPool(cents: number, weights: number[]): number[] {
+  const total = weights.reduce((a, w) => a + w, 0)
+  if (total <= 0) return weights.map(() => 0)
+  const exact = weights.map((w) => (cents * w) / total)
+  const out = exact.map(Math.floor)
+  const order = exact.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  const odd = cents - out.reduce((a, c) => a + c, 0)
+  for (let k = 0; k < odd; k++) out[order[k][1]]++
+  return out
+}
+
+// Each site's pool goes to the people who worked at that site.
+export function tipLines(people: TipReportEmployee[], pools: { site: string; cents: number }[], split: Split): TipLine[] {
+  return pools.flatMap(({ site, cents }) => {
+    const here = people.filter((p) => p.site === site)
+    const shares = splitPool(cents, here.map((p) => (split === 'hours' ? p.hours : 1)))
+    return here.map((p, i) => {
+      const tipPerHour = shares[i] / 100 / p.hours
+      return { ...p, shareCents: shares[i], tipPerHour, payPerHour: p.laborCost == null ? null : p.laborCost / p.hours + tipPerHour }
+    })
+  })
+}
+
+// The downloads have FlexWash's own columns in its order. Tip Wage and Top Up stay empty, as in
+// its export, until there is a rule for them.
+const HEADERS = ['Location', 'Employee', 'iSolved Employee ID', 'Wage', 'Tip Wage', 'Paid Hours', 'Labor Cost', 'Tip Share', 'Tip Share / Hour', 'Base Pay + Tips / Hour', 'Top Up']
+const cells = (l: TipLine): (string | number | null)[] => [
+  l.site.replace(/^MW0*/, 'MW #'), l.name, l.employeeId, l.wage, 'Not set', l.hours, l.laborCost, l.shareCents / 100, l.tipPerHour, l.payPerHour, null,
+]
+const HOURS = 5
+
+export function employeesCsv(lines: TipLine[]): string {
+  const text = (v: string | number | null, i: number) => (v == null ? '' : typeof v === 'string' ? v : `${i === HOURS ? '' : '$'}${v.toFixed(2)}`)
+  return [HEADERS, ...lines.map((l) => cells(l).map(text))].map((r) => r.map((c) => `"${c.replaceAll('"', '""')}"`).join(',')).join('\r\n')
+}
+
+// Excel drops an ID's leading zeros when it opens a CSV, so this file holds the IDs as text.
+export async function employeesXlsx(lines: TipLine[]): Promise<Blob> {
+  const XLSX = await import('xlsx')
+  const ws = XLSX.utils.aoa_to_sheet([HEADERS, ...lines.map(cells)])
+  for (const [ref, c] of Object.entries(ws)) {
+    if (!ref.startsWith('!') && c.t === 'n') c.z = XLSX.utils.decode_cell(ref).c === HOURS ? '#,##0.00' : '$#,##0.00'
+  }
+  ws['!cols'] = HEADERS.map((h, i) => ({ wch: i === 1 ? 28 : h.length + 3 }))
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, 'Tip Pool')
+  return new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })])
 }

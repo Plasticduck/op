@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { fnErrorMessage } from '@/lib/fnError'
 
 // iSolved payroll/labor. Timecard hours for a date range, rolled up by site,
 // pay type, and employee. The credentials live server-side in the isolved-labor
@@ -99,6 +100,23 @@ export const tipsHours = (
   end: string,
   opts: { site?: string; excludeSites?: Array<string | number> } = {},
 ) => supabase.functions.invoke<TipsHoursResponse>('tips-hours', { body: { start, end, ...opts } })
+
+// Tips Import: iSolved hours, wage and labor cost, one line per hourly employee per
+// site. Wages, so the edge function only answers Kevan or someone granted the page.
+export type TipReportEmployee = {
+  site: string // MW15, Corporate, Spotless or Unassigned
+  employeeId: string | null // iSolved Employee ID as text, leading zeros kept
+  name: string
+  wage: number | null
+  hours: number
+  overtimeHours: number
+  laborCost: number | null
+}
+export async function tipReportEmployees(start: string, end: string): Promise<TipReportEmployee[]> {
+  const { data, error } = await supabase.functions.invoke<{ employees: TipReportEmployee[] }>('tip-report', { body: { start, end } })
+  if (error || !data) throw new Error(await fnErrorMessage(error, null, 'iSolved did not answer. Try again in a minute.'))
+  return data.employees
+}
 
 // Sync the active iSolved roster into the `employees` table so staff show up as
 // schedulable labor at their site (no manual profiles). Mighty Wash only; the

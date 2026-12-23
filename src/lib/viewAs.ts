@@ -97,7 +97,7 @@ export const VIEW_AS_READ_FUNCTIONS = new Set([
   'flex-commissions', 'flexwash', 'flexwash-chargebacks', 'flexwash-labor', 'gatherup-rating',
   'get-billing-summary', 'google-calendar-events', 'isolved-labor', 'isolved-live', 'labor-plan', 'lube-stats',
   'member-lookup', 'places-search', 'reveal-fleet', 'site-performance', 'site-work-orders',
-  'spot-cameras', 'tips-hours',
+  'spot-cameras', 'tip-report', 'tips-hours',
 ])
 
 // Database functions that only read: STABLE in Postgres, plus

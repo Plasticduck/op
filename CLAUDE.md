@@ -241,7 +241,7 @@ src/
                             timeclock (kiosk + geofence/face), timesheets, reviews, training
                             (+ training/academy: the native Academy, see docs/academy),
                             counseling, injuries, uniforms, time-off, calendar, breaks
-    hr/                     iSolved labor pages: Labor Data, On the Clock, Salaried Labor. Tips Import (Kevan-only) reads
+    hr/                     iSolved labor pages: Labor Data, On the Clock, Salaried Labor. Tips Import (Kevan-only; employee lines with iSolved IDs and wages from the `tip-report` function) reads
                             FlexWash tip totals per site per day (tipsImport.ts); its Tip Pool report by employee is not in the API.
                             On the Clock also has a FlexWash tab (?tab=flexwash): hours + cost
                             by site from FlexWash's time clock via flexwash-labor (FlexWash's API
