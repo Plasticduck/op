@@ -5,7 +5,7 @@ import { estimate } from './pay'
 import type { Site } from './logic'
 
 // The new program on months that already happened, next to what today's formula comes to (pure).
-// Site audits on the current form only started in late November, so earlier months can't be scored:
+// Audits on the program's own form (Site Audit NEW) only started in late December 2026, so earlier months can't be scored:
 // each GM is shown without an audit bonus and with a perfect one, which is the range they'd land in.
 
 export type BacktestData = { periods: { period: string; month: BonusMonth }[]; gmMonths: GmBonusMonth[]; gmBases: GmBonusBase[] }

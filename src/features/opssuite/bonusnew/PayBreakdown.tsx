@@ -23,7 +23,7 @@ export function PayBreakdown({ pay, month, site }: { pay: Estimate; month: Bonus
           {conversion.belowMinimum && <span className="block text-warn">Below {rules.conversion_minimum}%: operational review and coaching.</span>}
         </Part>
         <Part name="Site audit" amount={audit.pay}>
-          {audit.all.length === 0 && 'No audit submitted this month'}
+          {audit.all.length === 0 && 'No Site Audit NEW submitted this month'}
           {audit.all.map(({ audit: a, result: r }) => (
             <div key={a.id} className="[&+&]:mt-2">
               <p>

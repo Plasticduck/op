@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { backtest, type BacktestData, type BacktestRow } from './backtest'
 import { Tile } from './ByGm'
 import type { Site } from './logic'
-import { money, scoreAudit } from './pay'
+import { money, paysBonus } from './pay'
 
 const name = (p: string) => format(parseISO(p), 'MMMM')
 
@@ -35,7 +35,7 @@ export function BacktestView({ sites, load, gmAt }: {
   const months = data.periods.length
   const sum = (f: (r: BacktestRow) => number) => rows.reduce((s, r) => s + f(r), 0)
   const perMonth = (n: number) => `${money(n / months, 0)} a month`
-  const audits = data.periods.flatMap(({ month }) => month.audits.map((a) => scoreAudit(a.ratings, month.rules)))
+  const audits = data.periods.flatMap(({ month }) => month.audits.filter(paysBonus))
   const perGm = (f: (r: BacktestRow) => number) => {
     const each = rows.map((r) => f(r) / r.months).sort((a, b) => a - b)
     return each.length ? `${money(each[0], 0)} to ${money(each[each.length - 1], 0)}` : '–'
@@ -48,7 +48,7 @@ export function BacktestView({ sites, load, gmAt }: {
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-muted">
-        {span}, GMs only. {audits.length === 0 ? 'No site audit' : audits.length === 1 ? 'Only one site audit' : `Only ${audits.length} site audits`} in those months used the current form, so the audit bonus can't be tested yet:
+        {span}, GMs only. {audits.length === 0 ? 'No site audit' : audits.length === 1 ? 'Only one site audit' : `Only ${audits.length} site audits`} in those months used the new form, so the audit bonus can't be tested yet:
         each GM is shown with none of it and with all of it. Nothing is taken off for missed requirements.
       </p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

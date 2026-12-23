@@ -1,45 +1,41 @@
-import { AUDIT_SECTIONS, itemKey } from '@/features/opssuite/siteauditnew/form'
+import { NEW_FORM, itemKey } from '@/features/opssuite/siteauditnew/form'
 import { siteNumber } from '@/lib/queries/sitePerformance'
 import type { BonusMark, BonusMonth, BonusRules, MonthAudit } from '@/lib/queries/bonusNew'
 
 // What a GM's month is worth under the new program (pure): conversion + site audit + recharges.
 //
-// The audit is scored from the ratings already on the live site audit form, under the program's own
-// method: six sections worth a sixth each, 3.125 points off for one failed item, the whole section
-// once two or more fail, and any Safety failure loses the audit bonus. The form's own A to F grade
-// isn't used. Site signage is in the program but not on the form, so it can't be scored yet.
+// The audit is the one taken on Site Audit NEW (Kevan, 2026-12-23), whose form and point values
+// this uses: a sixth for each section, 3.125 points off for one failed item, the whole section once
+// two or more fail, and any Safety failure loses the audit bonus. The live Site Audits don't pay
+// anything here. The most it pays and the passing score come from the pay rules, so changing those
+// also needs NEW_FORM.bonus, which the audit page shows its dollars from.
 
-const GROUPS = [
-  { title: 'Prep and QC', ids: ['prep', 'qc'] },
-  { title: 'MSA', ids: ['msa'] },
-  { title: 'Site', ids: ['site'] },
-  { title: 'Tunnel equipment and cleanliness', ids: ['tunnel'] },
-  { title: 'Vacs', ids: ['vacs'] },
-  { title: 'Site walk', ids: ['site_walk'] },
-]
-export const SECTION_WORTH = 100 / GROUPS.length
-export const ITEM_WORTH = 100 / 32 // 32 items in the program
+const PAY_FORM = NEW_FORM
+export const paysBonus = (a: MonthAudit) => a.form === PAY_FORM.version
+export const SECTION_WORTH = PAY_FORM.sectionPoints
+export const ITEM_WORTH = PAY_FORM.itemPoints ?? 0
+const TITLES: Record<string, string> = {
+  prep_qc: 'Prep and QC', msa: 'MSA', site: 'Site', tunnel: 'Tunnel equipment and cleanliness', vacs: 'Vacs', site_walk: 'Site walk',
+}
 
-const ITEMS = new Map(AUDIT_SECTIONS.flatMap((s) => s.items.map((it) => [itemKey(s, it), { section: s, label: it.label.replace(/ \(.*\)$/, '') }] as const)))
-const POSITIONS: Record<string, string> = { prep: 'Prep', qc: 'QC', msa: 'MSA' } // the same item is rated for each
+const ITEMS = new Map(PAY_FORM.sections.flatMap((s) => s.items.map((it) => [itemKey(s, it), { section: s.id, label: it.label.replace(/ \(.*\)$/, '').replace(' - ', ' ') }] as const)))
 export const auditItemName = (key: string) => {
   const it = ITEMS.get(key)
   if (!it) return key
-  const position = POSITIONS[it.section.id]
-  return position ? `${position} ${it.label}` : it.label
+  return it.section === 'msa' ? `MSA ${it.label}` : it.label // Smile and Wave is rated for prep, QC and the MSA
 }
-const keysOf = (ids: string[]) => [...ITEMS].filter(([, v]) => ids.includes(v.section.id)).map(([k]) => k)
+const keysOf = (section: string) => [...ITEMS].filter(([, v]) => v.section === section).map(([k]) => k)
 
 export type SectionScore = { title: string; failed: string[]; lost: number }
 export type AuditScore = { score: number; sections: SectionScore[]; safety: string[]; attention: string[]; pay: number }
 
 export function scoreAudit(ratings: MonthAudit['ratings'], rules: BonusRules): AuditScore {
   const bad = (k: string) => ratings[k] === 'fail' || (rules.attention_fails === true && ratings[k] === 'warn')
-  const sections = GROUPS.map(({ title, ids }) => {
-    const failed = keysOf(ids).filter(bad)
-    return { title, failed, lost: failed.length >= 2 ? SECTION_WORTH : failed.length * ITEM_WORTH }
+  const sections = PAY_FORM.sections.filter((s) => !s.failsAudit).map((s) => {
+    const failed = keysOf(s.id).filter(bad)
+    return { title: TITLES[s.id] ?? s.title, failed, lost: failed.length >= 2 ? SECTION_WORTH : failed.length * ITEM_WORTH }
   })
-  const safety = keysOf(['safety']).filter(bad)
+  const safety = keysOf('safety').filter(bad)
   const score = 100 - sections.reduce((n, s) => n + s.lost, 0)
   const passed = safety.length === 0 && score >= rules.audit_passing - 1e-9
   return {
@@ -95,7 +91,7 @@ export function estimate(m: BonusMonth, site: { id: string; name: string }, live
     belowMinimum: pct != null && pct < rules.conversion_minimum,
   }
 
-  const all = m.audits.filter((a) => a.location_id === site.id).map((audit) => ({ audit, result: scoreAudit(audit.ratings, rules) }))
+  const all = m.audits.filter((a) => a.location_id === site.id && paysBonus(a)).map((audit) => ({ audit, result: scoreAudit(audit.ratings, rules) }))
   const latest = all.at(-1)
   const low = all.reduce<(typeof all)[number] | undefined>((x, a) => (!x || a.result.pay < x.result.pay || (a.result.pay === x.result.pay && a.result.score < x.result.score) ? a : x), undefined)
   const used = rules.audit_pick === 'lowest' ? low : latest

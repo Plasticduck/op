@@ -21,7 +21,6 @@ const OPEN = [
 const NOT_CONNECTED = [
   'Complaint response and resolution times, including HelloWash',
   'Preventive maintenance checklists',
-  'Site signage, which isn\'t an item on the site audit form',
   'Corpay receipts, GSR uploads and deposits',
   'Safety and promotion training sign-offs, and daily safety meetings',
   'Damage claims and their outcomes',
@@ -93,6 +92,7 @@ export function RulesView({ rules, canEdit, onSave }: { rules: BonusRules; canEd
             {num('audit_passing', 'Score needed to earn any (%)')}
           </div>
           <ul className="list-disc space-y-1 pl-4 text-sm text-ink-muted">
+            <li>Uses audits taken on Site Audit NEW. The live Site Audits don't count toward pay.</li>
             <li>Six sections, 16.67 points each: Prep and QC, MSA, Site, Tunnel, Vacs, Site walk.</li>
             <li>One failed item takes off 3.125 points.</li>
             <li>Two or more in the same section lose the whole section.</li>

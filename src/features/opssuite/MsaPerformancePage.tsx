@@ -14,9 +14,9 @@ const REFRESH_MS = 60_000
 // single-site region on the dashboard but is intentionally excluded here. Sites
 // in none of these regions fall into "Other".
 const REGION_BY_SITE: Record<number, string> = {
-  1: 'Lubbock', 5: 'Lubbock', 7: 'Lubbock', 9: 'Lubbock', 10: 'Lubbock', 11: 'Lubbock', 32: 'Lubbock',
+  1: 'Lubbock', 5: 'Lubbock', 7: 'Lubbock', 9: 'Lubbock', 10: 'Lubbock', 11: 'Lubbock', 32: 'Lubbock', 37: 'Lubbock',
   2: 'Permian Basin - Odessa', 8: 'Permian Basin - Odessa', 15: 'Permian Basin - Odessa',
-  22: 'Permian Basin - Odessa', 25: 'Permian Basin - Odessa',
+  22: 'Permian Basin - Odessa', 25: 'Permian Basin - Odessa', 36: 'Permian Basin - Odessa',
   3: 'Permian Basin - Midland', 6: 'Permian Basin - Midland', 12: 'Permian Basin - Midland',
   13: 'Permian Basin - Midland', 14: 'Permian Basin - Midland', 24: 'Permian Basin - Midland',
   31: 'Permian Basin - Midland',

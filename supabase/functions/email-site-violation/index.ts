@@ -30,8 +30,8 @@ const MW_ACCOUNT_ID = '54f3e299-1f61-4ed2-9921-3d02160b72e6'
 // regional manager.
 const RM_BY_SITE: Record<string, string> = {}
 const addRm = (email: string, sites: string[]) => { for (const s of sites) RM_BY_SITE[s] = email }
-addRm('mcanales@mighty-wash.com', ['MW01', 'MW05', 'MW07', 'MW09', 'MW10', 'MW11', 'MW32', 'MW33', 'MW34'])
-addRm('isabel@mighty-wash.com', ['MW02', 'MW08', 'MW15', 'MW22', 'MW25'])
+addRm('mcanales@mighty-wash.com', ['MW01', 'MW05', 'MW07', 'MW09', 'MW10', 'MW11', 'MW32', 'MW33', 'MW34', 'MW37'])
+addRm('isabel@mighty-wash.com', ['MW02', 'MW08', 'MW15', 'MW22', 'MW25', 'MW36'])
 addRm('djones@mighty-wash.com', ['MW03', 'MW06', 'MW12', 'MW13', 'MW14', 'MW24', 'MW31'])
 addRm('rbreed@mighty-wash.com', ['MW04', 'MW16', 'MW17', 'MW18', 'MW19', 'MW20', 'MW21', 'MW23', 'MW26'])
 

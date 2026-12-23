@@ -245,7 +245,7 @@ function AuditList({ form }: { form: AuditForm }) {
         title={form.name}
         subtitle={form.itemPoints == null
           ? `Graded audits: ${form.sections.length} sections worth ${fmtPoints(form.sectionPoints)} points each. A red item fails its section, and a red Safety item fails the whole audit. Each one waits for the site's Regional Manager to acknowledge it.`
-          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page and its audits.`}
+          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page, and its audits are the ones Bonus NEW uses.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {form.version === 1 && (
