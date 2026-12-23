@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns'
 import { Logo } from '@/components/ui/Logo'
 import { useTheme } from '@/lib/theme'
 import { usePresentationMode } from '@/lib/presentation'
-import { useLocations } from '@/lib/locations'
+import { useLocations, useManagedLocations } from '@/lib/locations'
 import { useCompany } from '@/lib/company'
 import { useSitePerformanceFeed } from '@/lib/useSitePerformanceFeed'
 import { fetchTtafYtd, siteMetrics, siteNumber, type SiteMetrics, type SitePerformanceFeed, type TtafYtd } from '@/lib/queries/sitePerformance'
@@ -141,7 +141,8 @@ export default function PresentationMode() {
   const { active, exit } = usePresentationMode()
   const { resolved, setTheme } = useTheme()
   const dark = resolved === 'dark'
-  const { locations, activeLocation } = useLocations()
+  const { activeLocation } = useLocations()
+  const locations = useManagedLocations()
   const { settings } = useCompany()
   const { feed, error, refresh } = useSitePerformanceFeed(active)
 
@@ -183,7 +184,7 @@ export default function PresentationMode() {
     if (!active) return
     setAutoplay(true)
     setSel(
-      activeLocation
+      activeLocation?.managed
         ? { kind: 'site', id: activeLocation.id }
         : orderedSites[0]
           ? { kind: 'site', id: orderedSites[0].id }

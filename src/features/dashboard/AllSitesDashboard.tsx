@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
 import { useAuth } from '@/lib/auth'
 import { shortName } from '@/lib/rbac'
-import { useLocations } from '@/lib/locations'
+import { useLocations, useManagedLocations } from '@/lib/locations'
 import { useCompany } from '@/lib/company'
 import { Wos } from '@/components/ui/Wos'
 import { groupByRegions, resolveRegions, shortRegionLabel } from '@/lib/regions'
@@ -57,7 +57,7 @@ type ScoredLocation = {
 
 export default function AllSitesDashboard({ regionName }: { regionName?: string }) {
   const { profile } = useAuth()
-  const { locations: allLocations } = useLocations()
+  const allLocations = useManagedLocations()
   const { settings } = useCompany()
 
   // Scope to a single region when one is selected in the dashboard toggle.

@@ -10,7 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
 import { Field } from '@/components/forms/Field'
 import { useAuth } from '@/lib/auth'
-import { useLocations } from '@/lib/locations'
+import { useLocations, useManagedLocations } from '@/lib/locations'
 import { compareLocationName } from '@/lib/utils'
 import { currency } from '@/lib/format'
 import { useCompany } from '@/lib/company'
@@ -35,6 +35,10 @@ const REGION_BONUS: { name: string; pct: number }[] = [
   { name: 'New Mexico Region', pct: 0.28 },
   { name: 'Central Region', pct: 0.42 },
 ]
+
+// Sites that have left a region but still count in the quarters they were part of, so a
+// finished quarter's bonus doesn't change: Spotless, no longer managed (migration 0312).
+const FORMER_SITES = [{ region: 'Central Region', site: 'Spotless', lastQuarter: '2026-07-01' }]
 
 const num = (s: string) => {
   const n = Number(s)
@@ -205,34 +209,35 @@ const quarterLabel = (qStart: string) => {
 export default function BonusesPage() {
   const { profile } = useAuth()
   const { locations } = useLocations()
+  const managed = useManagedLocations()
   const { settings, reload: reloadCompany } = useCompany()
   const sortedLocations = useMemo(
-    () => [...locations].sort((a, b) => compareLocationName(a.name, b.name)),
-    [locations],
+    () => [...managed].sort((a, b) => compareLocationName(a.name, b.name)),
+    [managed],
   )
   // Sites with an absolute Lifetime Value avg-months milestone, keyed by id, so
   // the All Sites and Regional aggregates apply the same rule as the site view.
   const avgGoalById = useMemo(() => {
     const m: Record<string, number> = {}
-    for (const loc of sortedLocations) {
+    for (const loc of locations) {
       const g = lifetimeAvgGoal(loc.name)
       if (g !== null) m[loc.id] = g
     }
     return m
-  }, [sortedLocations])
+  }, [locations])
   // Per-site Lifetime Value growth threshold (default 1), keyed by id, so the
   // aggregates apply the same rule as the site view.
   const avgDeltaById = useMemo(() => {
     const m: Record<string, number> = {}
-    for (const loc of sortedLocations) m[loc.id] = lifetimeAvgDelta(loc.name)
+    for (const loc of locations) m[loc.id] = lifetimeAvgDelta(loc.name)
     return m
-  }, [sortedLocations])
+  }, [locations])
   // Per-site membership tiers (labels + count), keyed by id, for the aggregates.
   const levelsById = useMemo(() => {
     const m: Record<string, LevelDef[]> = {}
-    for (const loc of sortedLocations) m[loc.id] = membershipLevels(loc.name)
+    for (const loc of locations) m[loc.id] = membershipLevels(loc.name)
     return m
-  }, [sortedLocations])
+  }, [locations])
 
   const [mode, setMode] = useState<'gm' | 'regional'>('gm')
   // Regional is owner-only; managers granted Bonuses see GM/AGM only.
@@ -600,6 +605,7 @@ export default function BonusesPage() {
           allMonths={allMonths}
           allBaselines={allBaselines}
           regions={settings.regions ?? []}
+          locations={locations}
           siteManagers={siteManagers}
           rawManagers={settings.regionalManagers}
           onSaveManagers={async (next) => {
@@ -1058,10 +1064,11 @@ function OverrideModal({ site, monthLabel, currentGm, currentAgm, computedGm, co
   )
 }
 
-function RegionalBonuses({ allMonths, allBaselines, regions, siteManagers, rawManagers, onSaveManagers, logoUrl, loading, avgGoalById, avgDeltaById, levelsById }: {
+function RegionalBonuses({ allMonths, allBaselines, regions, locations, siteManagers, rawManagers, onSaveManagers, logoUrl, loading, avgGoalById, avgDeltaById, levelsById }: {
   allMonths: GmBonusMonth[]
   allBaselines: GmBonusBase[]
   regions: RegionDef[]
+  locations: { id: string; name: string }[]
   siteManagers: SiteManagers
   rawManagers: unknown
   onSaveManagers: (next: QuarterManagers) => Promise<void>
@@ -1088,7 +1095,9 @@ function RegionalBonuses({ allMonths, allBaselines, regions, siteManagers, rawMa
     () =>
       REGION_BONUS.map((rb) => {
         const def = regions.find((r) => r.name === rb.name)
-        const siteIds = def?.siteIds ?? []
+        const former = FORMER_SITES.filter((f) => f.region === rb.name && qStart <= f.lastQuarter)
+          .flatMap((f) => locations.filter((l) => l.name === f.site).map((l) => l.id))
+        const siteIds = [...new Set([...(def?.siteIds ?? []), ...former])]
         let combined = 0
         for (const sid of siteIds) {
           for (const m of months) {
@@ -1097,7 +1106,7 @@ function RegionalBonuses({ allMonths, allBaselines, regions, siteManagers, rawMa
         }
         return { region: rb.name, pct: rb.pct, sites: siteIds.length, combined, bonus: combined * rb.pct }
       }),
-    [regions, months, allMonths, allBaselines, siteManagers, avgGoalById, avgDeltaById, levelsById],
+    [regions, locations, qStart, months, allMonths, allBaselines, siteManagers, avgGoalById, avgDeltaById, levelsById],
   )
   const totalCombined = rows.reduce((a, r) => a + r.combined, 0)
   const totalBonus = rows.reduce((a, r) => a + r.bonus, 0)
@@ -1205,6 +1214,7 @@ function RegionalBonuses({ allMonths, allBaselines, regions, siteManagers, rawMa
       <p className="text-xs text-ink-subtle">
         Each regional manager earns their region's percentage of the combined GM monthly bonuses across that region's
         sites for the three months of the quarter. Figures come straight from the GM/AGM Monthly Bonuses.
+        {FORMER_SITES.filter((f) => qStart <= f.lastQuarter).map((f) => ` ${f.region} includes ${f.site}, which it had this quarter.`)}
       </p>
     </div>
   )

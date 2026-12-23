@@ -397,7 +397,7 @@ function ViewToggle({
   const { activeLocation } = useLocations()
   const options = [
     { key: 'all', label: 'All sites' },
-    { key: 'site', label: activeLocation ? activeLocation.name : 'Current site' },
+    ...(activeLocation?.managed === false ? [] : [{ key: 'site', label: activeLocation ? activeLocation.name : 'Current site' }]),
   ]
   return (
     <div className="flex w-fit gap-1 rounded-lg border border-border bg-card p-1">
@@ -420,7 +420,7 @@ function ViewToggle({
 
 export default function DashboardPage() {
   const { profile } = useAuth()
-  const { locations, loading } = useLocations()
+  const { locations, activeLocation, loading } = useLocations()
   const { settings } = useCompany()
   // Selection is driven by the URL so a site card (?view=site) or a region
   // (?region=Name) is shareable and back-navigable.
@@ -431,7 +431,8 @@ export default function DashboardPage() {
   )
   const regionParam = searchParams.get('region')
   const activeRegion = regions.find((r) => r.name === regionParam)?.name ?? null
-  const sel = activeRegion ?? (searchParams.get('view') === 'site' ? 'site' : 'all')
+  // A site no longer managed has no dashboard of its own.
+  const sel = activeRegion ?? (searchParams.get('view') === 'site' && activeLocation?.managed !== false ? 'site' : 'all')
   const select = (v: string) => {
     if (v === 'site') setSearchParams({ view: 'site' }, { replace: true })
     else if (v === 'all') setSearchParams({}, { replace: true })

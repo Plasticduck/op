@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { useCompany } from '@/lib/company'
-import { useLocations } from '@/lib/locations'
+import { useManagedLocations } from '@/lib/locations'
 import { groupByRegions, resolveRegions } from '@/lib/regions'
 import { compareLocationName } from '@/lib/utils'
 import { bonusNew, type BonusMonth } from '@/lib/queries/bonusNew'
@@ -24,7 +24,7 @@ const centralMonth = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).slice(0, 8) + '01'
 
 export default function BonusNewPage() {
-  const { locations } = useLocations()
+  const locations = useManagedLocations()
   const { settings } = useCompany()
   const [lastPeriod] = useState(centralMonth)
   const [period, setPeriod] = useState(lastPeriod < FIRST_PERIOD ? FIRST_PERIOD : lastPeriod)

@@ -27,7 +27,7 @@ export const DEFAULT_REGIONS: NamedRegion[] = [
   },
   {
     name: 'Central Region',
-    sites: ['Site 27', 'Site 28', 'Site 29', 'Site 30', 'Spotless'],
+    sites: ['Site 27', 'Site 28', 'Site 29', 'Site 30'],
   },
 ]
 

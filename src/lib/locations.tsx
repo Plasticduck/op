@@ -23,6 +23,7 @@ export type LocationRow = {
   require_geofence: boolean | null
   require_punch_photo: boolean | null
   tips_enabled: boolean | null
+  managed: boolean // false = in the site list, off the dashboards, display mode and bonuses
 }
 
 type LocationState = {
@@ -60,7 +61,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     const [{ data, error }, more] = await Promise.all([
       supabase
         .from('locations')
-        .select('id, name, timezone, address, latitude, longitude, geofence_radius_m, require_geofence, require_punch_photo, tips_enabled')
+        .select('id, name, timezone, address, latitude, longitude, geofence_radius_m, require_geofence, require_punch_photo, tips_enabled, managed')
         .eq('archived', false),
       locationAddresses.list(),
     ])
@@ -118,4 +119,11 @@ export function useLocations(): LocationState {
   const ctx = useContext(LocationContext)
   if (!ctx) throw new Error('useLocations must be used within <LocationProvider>')
   return ctx
+}
+
+// The sites the company still runs: what the dashboards, display mode and bonuses show.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useManagedLocations(): LocationRow[] {
+  const { locations } = useLocations()
+  return useMemo(() => locations.filter((l) => l.managed), [locations])
 }

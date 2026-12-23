@@ -10523,6 +10523,7 @@ export type Database = {
           latitude: number | null
           longitude: number | null
           maintainx_id: number | null
+          managed: boolean
           name: string
           overtime_threshold_hours: number
           pay_period_type: string
@@ -10551,6 +10552,7 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           maintainx_id?: number | null
+          managed?: boolean
           name: string
           overtime_threshold_hours?: number
           pay_period_type?: string
@@ -10578,6 +10580,7 @@ export type Database = {
           latitude?: number | null
           longitude?: number | null
           maintainx_id?: number | null
+          managed?: boolean
           name?: string
           overtime_threshold_hours?: number
           pay_period_type?: string

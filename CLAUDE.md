@@ -220,6 +220,8 @@ src/
                             Site Audit NEW (/app/site-audit-new, siteauditnew/, SITE_AUDIT_NEW_EMAILS): the Site Audits page on form 2,
                             the bonus program's scoring; both forms in siteauditnew/form.ts + a copy in site-audit-new-notify/report.ts;
                             site_audits_v2.form_version tells them apart, RLS hides form 2 (0308), it emails/texts only Kevan, and Bonus NEW pays on form 2 only (0309);
+                            Dashboards, display mode and both bonus pages list sites with useManagedLocations (locations.managed,
+                            0312: Spotless is false, still in the site list); everything else uses useLocations.
                             Bonus NEW (/app/bonus-new, bonusnew/, BONUS_NEW_EMAILS): the new GM bonus setup, built step by
                             step beside the current Bonuses page, which stays as is. Requirements by department (0305, 0307)
                             run by exception: met unless marked; what Operator finds waits "to review". Only the site's
