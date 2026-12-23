@@ -1,11 +1,12 @@
 import { format, parseISO } from 'date-fns'
 import { siteNumber } from '@/lib/queries/sitePerformance'
-import type { BonusDepartment, BonusMark, BonusMonth, BonusRequirement } from '@/lib/queries/bonusNew'
+import type { BonusDepartment, BonusMark, BonusMonth, BonusRequirement, SiteHours } from '@/lib/queries/bonusNew'
+import { auditItemName } from './pay'
 
 // How a GM stands on the month's minimum requirements (pure).
 //
-// Nothing counts as met until its department signs the month off, so a department that hasn't
-// looked yet never passes anyone. One requirement not met is enough to not qualify.
+// Run by exception: a GM meets a requirement unless someone marks it not met. What Operator finds
+// on its own waits as "to review" until the department marks it not met, excused, or fine.
 
 export type Site = { id: string; name: string; region: string; gm: string | null }
 
@@ -19,10 +20,10 @@ export function gmName(siteManagers: unknown, locationId: string, period: string
   return !name || /^(no gm|n\/?a|none|tbd|vacant)$/i.test(name) ? null : name
 }
 
-export type DeptState = 'missed' | 'met' | 'open'
-export type DeptStatus = { state: DeptState; missed: number; excused: number; total: number; flags: number }
-export type Overall = 'qualified' | 'not_qualified' | 'waiting' | 'no_gm'
-export type GmRow = { site: Site; byDept: Map<string, DeptStatus>; overall: Overall; waitingOn: number; missed: number }
+export type DeptState = 'missed' | 'review' | 'clear'
+export type DeptStatus = { state: DeptState; missed: number; excused: number; total: number; review: number }
+export type Overall = 'clear' | 'review' | 'missed' | 'disqualified' | 'no_gm'
+export type GmRow = { site: Site; byDept: Map<string, DeptStatus>; overall: Overall; review: number; missed: number; fixed: number }
 
 export type Finding = { flag: boolean; text: string }
 
@@ -40,7 +41,7 @@ export function buildBoard(m: BonusMonth) {
   const marks = new Map<string, BonusMark>(m.marks.map((x) => [markKey(x.requirement_id, x.location_id), x]))
   const labor = new Map(m.labor.map((x) => [x.site, x]))
   const cars = new Map(m.no_cars.map((x) => [x.site, x]))
-  const audits = new Map(m.audits.map((x) => [x.location_id, x]))
+  const hours = new Map((m.hours ?? []).map((x) => [x.site, x]))
   const active = m.requirements.filter((r) => !r.parked)
   const reqsOf = (departmentId: string) => active.filter((r) => r.department_id === departmentId)
 
@@ -80,18 +81,20 @@ export function buildBoard(m: BonusMonth) {
         else if (x.dates.length === x.days) out.push({ flag: true, text: 'No cars washed on any day this month' })
         else if (x.dates.length > 0) out.push({ flag: true, text: `No cars washed on ${dayList(x.dates)}` })
         else out.push({ flag: false, text: 'Cars washed every day' })
-      } else if (kind === 'audit') {
-        const a = audits.get(site.id)
-        if (a) {
-          const failed = (a.failed ?? []).includes(arg)
-          out.push({ flag: failed, text: `Site audit ${day(a.date)}: ${sectionName(arg)} ${failed ? 'failed' : 'passed'}` })
+      } else if (kind === 'audit_item') {
+        for (const a of m.audits) {
+          if (a.location_id === site.id && a.ratings[arg] === 'fail') out.push({ flag: true, text: `Site audit ${day(a.date)}: ${auditItemName(arg)} failed` })
         }
+      } else if (kind === 'labor_model') {
+        // Only sent to people with labor access. How far over is too far isn't decided, so it's shown, not flagged.
+        const h = n == null ? undefined : hours.get(n)
+        if (h) out.push({ flag: false, text: laborText(h) })
       }
     }
     return out
   }
 
-  // The department's violations that no single requirement covers.
+  // The department's violations that no single requirement covers: shown, but nothing waits on them.
   function otherReports(site: Site, d: BonusDepartment): Finding[] {
     const covered = new Set(reqsOf(d.id).flatMap((r) => r.checks))
     return violationsFor(site, d)
@@ -111,18 +114,18 @@ export function buildBoard(m: BonusMonth) {
       else if (mark?.result === 'excused') excused++
       if (!mark) for (const f of findings(site, d, r)) if (f.flag) flags.add(f.text)
     }
-    for (const f of otherReports(site, d)) flags.add(f.text)
-    return { state: missed ? 'missed' : d.signed_at || reqs.length === 0 ? 'met' : 'open', missed, excused, total: reqs.length, flags: flags.size }
+    return { state: missed ? 'missed' : flags.size ? 'review' : 'clear', missed, excused, total: reqs.length, review: flags.size }
   }
 
   function row(site: Site): GmRow {
     const byDept = new Map(m.departments.map((d) => [d.id, deptStatus(site, d)]))
     const all = [...byDept.values()]
     const missed = all.reduce((s, x) => s + x.missed, 0)
-    const waitingOn = m.departments.filter((d) => !d.signed_at && reqsOf(d.id).length > 0).length
+    const review = all.reduce((s, x) => s + x.review, 0)
+    const mine = m.marks.filter((x) => x.location_id === site.id && x.result === 'not_met')
     return {
-      site, byDept, missed, waitingOn,
-      overall: !site.gm ? 'no_gm' : missed ? 'not_qualified' : waitingOn ? 'waiting' : 'qualified',
+      site, byDept, missed, review, fixed: mine.filter((x) => x.fixed_on).length,
+      overall: !site.gm ? 'no_gm' : mine.some((x) => x.severity === 'disqualify') ? 'disqualified' : missed ? 'missed' : review ? 'review' : 'clear',
     }
   }
 
@@ -130,5 +133,10 @@ export function buildBoard(m: BonusMonth) {
 }
 export type Board = ReturnType<typeof buildBoard>
 
-const sectionName = (s: string) =>
-  s === 'VACS' ? 'Vacs' : s === 'SAFETY' ? 'Safety' : s === 'TUNNEL EQUIPMENT & CLEANLINESS' ? 'Tunnel equipment' : s
+const whole = (n: number) => Math.round(n).toLocaleString('en-US')
+export function laborText(h: SiteHours): string {
+  const model = h.model_days > 0 && h.model_hours != null && h.hours_on_model_days != null
+    ? `${whole(h.hours_on_model_days)} labor hours against ${whole(h.model_hours)} in the model, over the ${plural(h.model_days, 'day', 'days')} with a plan`
+    : `${whole(h.hours)} labor hours; no plan from the model to compare`
+  return `${model}. ${h.hours > 0 ? (h.cars / h.hours).toFixed(1) : '0'} cars per labor hour.`
+}

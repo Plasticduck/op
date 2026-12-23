@@ -20,7 +20,12 @@
 // DRB from the SiteWatch ledger (tenders + deposits, as on the General Sales
 // Report), FlexWash from get-accounting (cash + card + gift card + fleet unpaid).
 // parts 'ttaf' stores only that (backfill).
-// Body: { start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', maxDays?: number, parts?: 'drb' | 'flex' | 'tests' | 'ttaf' | 'both' }
+//
+// Recharge counts (migration 0306) sit beside the recharge dollars, for Bonus NEW's
+// per-recharge pay: SiteWatch's "ARM Plans Recharged" lines plus FlexWash's rebilled
+// memberships, the same count as the Recharge Timing page. parts 'recharges' stores
+// only those (backfill).
+// Body: { start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', maxDays?: number, parts?: 'drb' | 'flex' | 'tests' | 'ttaf' | 'recharges' | 'both' }
 // Auth: service-role JWT (cron/backfill driver) or a signed-in owner.
 // Secrets: MW_DASHBOARD_URL (optional), MW_DASHBOARD_PASSWORD,
 //          FLEXWASH_CLIENT_ID, FLEXWASH_CLIENT_SECRET.
@@ -109,6 +114,8 @@ type Row = {
   drb_sales?: number | null
   drb_recharge?: number | null
   drb_test_cars?: number
+  drb_recharges?: number
+  flex_recharges?: number
   flex_cars?: number
   flex_sales?: number
   flex_recharge?: number
@@ -182,6 +189,35 @@ async function testCarDays(base: string, cookie: string, start: string, end: str
   return out
 }
 
+// Membership recharges per site per day over [start, end], counted from the SiteWatch
+// ledger 20 days at a time (1,000-row cap). Headquarters' own aren't any site's.
+// Keyed date -> site number; null when a query failed or came back cut off.
+async function rechargeDays(base: string, cookie: string, start: string, end: string): Promise<Map<string, Map<number, number>> | null> {
+  const out = new Map<string, Map<number, number>>()
+  for (let from = start; from <= end; from = addDays(from, 20)) {
+    const to = [addDays(from, 19), end].sort()[0]
+    const sql =
+      'SELECT TRIM(sl.SITENAME), CAST(s.LOGDATE AS DATE), COUNT(*) FROM SALEITEMS si ' +
+      'JOIN SALE s ON s.SITE=si.SITE AND s.OBJID=si.SALEID JOIN ITEM it ON it.OBJID=si.ITEM ' +
+      'JOIN ITEMRPTCATEGORY rc ON rc.OBJID=it.REPORTCATEGORY JOIN SITELIST sl ON sl.ID=s.SITE ' +
+      `WHERE s.LOGDATE>='${from}' AND s.LOGDATE<'${addDays(to, 1)}' AND si.FLAGS>=0 AND rc.BRANCH='001004006' GROUP BY 1, 2`
+    const res = await fetch(`${base}/api/custom_query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'User-Agent': BROWSER_UA },
+      body: JSON.stringify({ sql }),
+      signal: AbortSignal.timeout(90000),
+    })
+    const j = await res.json().catch(() => null) as { rows?: [string, string, number][]; truncated?: boolean; error?: unknown } | null
+    if (!res.ok || !j?.rows || j.error || j.truncated) return null
+    for (const d of daysBetween(from, to)) out.set(d, new Map())
+    for (const [name, date, n] of j.rows) {
+      const m = String(name).match(/^MightyWash (\d+)$/)
+      if (m) out.get(String(date).slice(0, 10))?.set(Number(m[1]), num(n))
+    }
+  }
+  return out
+}
+
 // TTAF per site per day over [start, end] from the SiteWatch ledger: the General
 // Sales Report's "Total To Account For" = minus the tender (001008) and deposit
 // (001005) lines, matching the daily summary email's ledger to the cent. Asked
@@ -249,15 +285,15 @@ async function flexPost(token: string, path: string, body: unknown): Promise<any
 
 // Daily cars / sales / recharge for one car wash over [start, end]. Null when a
 // FlexWash call failed, so the caller doesn't write zeros over good data.
-async function flexDays(token: string, cw: string, start: string, end: string): Promise<Map<string, { cars: number; retail: number; sales: number; recharge: number }> | null> {
+async function flexDays(token: string, cw: string, start: string, end: string): Promise<Map<string, { cars: number; retail: number; sales: number; recharge: number; recharges: number }> | null> {
   const dr = { carWashIds: [cw], dateRange: { start, end } }
   const [wash, rev] = await Promise.all([
     flexPost(token, '/external/wash-and-revenue-stats/get-temporal-wash-stats', { ...dr, interval: 'day' }),
     flexPost(token, '/external/wash-and-revenue-stats/get-temporal-revenue-stats', { ...dr, interval: 'day' }),
   ])
   if (!wash || !rev) return null
-  const out = new Map<string, { cars: number; retail: number; sales: number; recharge: number }>()
-  for (const d of daysBetween(start, end)) out.set(d, { cars: 0, retail: 0, sales: 0, recharge: 0 })
+  const out = new Map<string, { cars: number; retail: number; sales: number; recharge: number; recharges: number }>()
+  for (const d of daysBetween(start, end)) out.set(d, { cars: 0, retail: 0, sales: 0, recharge: 0, recharges: 0 })
   for (const w of wash.washStats ?? []) {
     const d = out.get(String(w.iso8601).slice(0, 10))
     // Retail = single washes (no membership), for Dashboard - NEW against the FP&A forecast.
@@ -272,10 +308,28 @@ async function flexDays(token: string, cw: string, start: string, end: string): 
     const g = await flexPost(token, '/external/revenue-analytics/get-line-items-grouped-by-classification', { carWashIds: [cw], dateRange: { start: day, end: day } })
     if (!g) { failed = true; return }
     let cents = 0
-    for (const c of g.aggregate?.membershipsRebilled ?? []) cents += num(c.totalRevenueInCents)
+    let count = 0
+    for (const c of g.aggregate?.membershipsRebilled ?? []) { cents += num(c.totalRevenueInCents); count += num(c.totalLineItemCount) }
     out.get(day)!.recharge = round2(cents / 100)
+    out.get(day)!.recharges = count
   })
   return failed ? null : out
+}
+
+// Rebilled memberships per site for one day, every car wash in one call (backfill).
+async function flexRechargeDay(token: string, sites: { site_number: number; car_wash_id: string | null }[], day: string): Promise<Map<number, number> | null> {
+  const g = await flexPost(token, '/external/revenue-analytics/get-line-items-grouped-by-classification', { carWashIds: sites.map((s) => s.car_wash_id), dateRange: { start: day, end: day } })
+  if (!Array.isArray(g?.perCarWash)) return null
+  const byId = new Map(sites.map((s) => [String(s.car_wash_id), s.site_number]))
+  const out = new Map(sites.map((s) => [s.site_number, 0]))
+  for (const p of g.perCarWash) {
+    const n = byId.get(String(p.carWash?.id))
+    if (n == null) continue
+    let count = 0
+    for (const c of p.membershipsRebilled ?? []) count += num(c.totalLineItemCount)
+    out.set(n, count)
+  }
+  return out
 }
 
 // Daily TTAF for one car wash over [start, end]: cash + card + gift card + fleet
@@ -351,11 +405,14 @@ Deno.serve(async (req) => {
   const maxDays = Math.max(1, Math.min(60, Math.round(body.maxDays ?? 10)))
   const end = [body.end as string, addDays(start, maxDays - 1)].sort()[0]
   // parts: 'drb' | 'flex' | 'tests' (Test Car counts only) | 'ttaf' (TTAF only)
-  // | both (default). 'drb' and 'flex' store their side's TTAF too.
+  // | 'recharges' (recharge counts only) | both (default). 'drb' and 'flex' store
+  // their side's TTAF too.
   const ttafOnly = body.parts === 'ttaf'
-  const doDrb = !ttafOnly && body.parts !== 'flex' && body.parts !== 'tests'
-  const doTests = !ttafOnly && body.parts !== 'flex'
-  const doFlex = !ttafOnly && body.parts !== 'drb' && body.parts !== 'tests'
+  const rechargesOnly = body.parts === 'recharges'
+  const one = ttafOnly || rechargesOnly
+  const doDrb = !one && body.parts !== 'flex' && body.parts !== 'tests'
+  const doTests = !one && body.parts !== 'flex'
+  const doFlex = !one && body.parts !== 'drb' && body.parts !== 'tests'
   const doDrbTtaf = ttafOnly || doDrb
   const doFlexTtaf = ttafOnly || doFlex
   const days = daysBetween(start, end)
@@ -388,7 +445,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (doDrb || doTests || doDrbTtaf) {
+  if (doDrb || doTests || doDrbTtaf || rechargesOnly) {
     let cookie: string | null = null
     try {
       cookie = await login(base, password)
@@ -408,6 +465,19 @@ Deno.serve(async (req) => {
           for (const n of sites) rows.push({ account_id: MW_ACCOUNT, site_number: n, date: day, updated_at: now, drb_ttaf: bySite.get(n) ?? 0 })
         }
         await saveTtaf(rows)
+      }
+    }
+    if (cookie && (doDrb || rechargesOnly)) {
+      const counts = await rechargeDays(base, cookie, start, end).catch(() => null)
+      if (!counts) errors.push('recharges: SiteWatch ledger query failed')
+      else {
+        const sites = new Set<number>()
+        for (const bySite of counts.values()) for (const n of bySite.keys()) sites.add(n)
+        const rows: Row[] = []
+        for (const [day, bySite] of counts) {
+          for (const n of sites) rows.push({ account_id: MW_ACCOUNT, site_number: n, date: day, updated_at: now, drb_recharges: bySite.get(n) ?? 0 })
+        }
+        await save(rows)
       }
     }
     if (cookie && (doDrb || doTests)) {
@@ -450,13 +520,22 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (doFlex || doFlexTtaf) {
+  if (doFlex || doFlexTtaf || rechargesOnly) {
     const token = await flexToken(svc)
     if (!token) errors.push('flexwash: no token')
     else {
       // Converted sites only, from their cutover day on.
       const active = flex.filter((f) => f.car_wash_id && f.start_date && f.start_date <= end)
-      await pool(active, 3, async (f) => {
+      if (rechargesOnly) {
+        await pool(days, 4, async (day) => {
+          const open = active.filter((f) => f.start_date! <= day)
+          if (!open.length) return
+          const counts = await flexRechargeDay(token, open, day)
+          if (!counts) { errors.push(`flexwash recharges ${day}: request failed`); return }
+          await save([...counts].map(([n, v]) => ({ account_id: MW_ACCOUNT, site_number: n, date: day, updated_at: now, flex_recharges: v })))
+        })
+      }
+      await pool(rechargesOnly ? [] : active, 3, async (f) => {
         const from = f.start_date! > start ? f.start_date! : start
         if (doFlex) {
           const m = await flexDays(token, f.car_wash_id!, from, end)
@@ -464,7 +543,7 @@ Deno.serve(async (req) => {
           else {
             await save([...m.entries()].map(([date, v]) => ({
               account_id: MW_ACCOUNT, site_number: f.site_number, date, updated_at: now,
-              flex_cars: v.cars, flex_retail_cars: v.retail, flex_sales: v.sales, flex_recharge: v.recharge,
+              flex_cars: v.cars, flex_retail_cars: v.retail, flex_sales: v.sales, flex_recharge: v.recharge, flex_recharges: v.recharges,
             })))
           }
         }

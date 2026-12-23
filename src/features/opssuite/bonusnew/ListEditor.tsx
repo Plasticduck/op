@@ -1,23 +1,23 @@
 import { useState } from 'react'
-import { HelpCircle, Pencil, Plus } from 'lucide-react'
+import { Eye, HelpCircle, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Field } from '@/components/forms/Field'
 import type { BonusDepartment, BonusMonth, BonusRequirement, RequirementInput, Reviewer } from '@/lib/queries/bonusNew'
-import { signers } from './signers'
+import { inCharge } from './signers'
 
 type Editing = { kind: 'requirement'; d: BonusDepartment; r: BonusRequirement | null } | { kind: 'department'; d: BonusDepartment }
 
 const AREA = 'w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-accent'
 
-// The requirements themselves, and who signs off for each department.
+// The requirements themselves, and who is in charge of each department.
 export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, onSaveDepartment }: {
   month: BonusMonth
   monthLabel: string
   loadPeople: () => Promise<Reviewer[]>
   onSaveRequirement: (r: RequirementInput) => Promise<void>
-  onSaveDepartment: (id: string, reviewers: string[], note: string, openQuestion: string) => Promise<void>
+  onSaveDepartment: (id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [people, setPeople] = useState<Reviewer[]>([])
@@ -25,13 +25,14 @@ export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, o
     setEditing({ kind: 'department', d })
     if (!people.length) loadPeople().then(setPeople, () => {})
   }
+  const active = month.requirements.filter((r) => !r.parked)
+  const watched = active.filter((r) => r.checks.length > 0).length
   return (
     <div className="space-y-4">
-      {month.can_edit && (
-        <p className="text-sm text-ink-muted">
-          Changes to the list start with {monthLabel}. Earlier months keep the wording they were signed off with.
-        </p>
-      )}
+      <p className="text-sm text-ink-muted">
+        Operator watches for problems on {watched} of these {active.length} requirements. The rest rely on the department to report a miss.
+        {month.can_edit && ` Changes to the list start with ${monthLabel}; earlier months keep their wording.`}
+      </p>
       <div className="grid gap-4 lg:grid-cols-2">
         {month.departments.map((d) => {
           const all = month.requirements.filter((r) => r.department_id === d.id)
@@ -41,10 +42,11 @@ export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, o
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">{d.name}</h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">Signs off: {signers(d)}</p>
+                  <p className="mt-0.5 text-xs text-ink-muted">In charge: {inCharge(d)}</p>
                 </div>
-                {month.can_edit && <Button size="sm" variant="secondary" onClick={() => editDepartment(d)}>Who signs off</Button>}
+                {month.can_edit && <Button size="sm" variant="secondary" onClick={() => editDepartment(d)}>Edit department</Button>}
               </div>
+              {d.guidance && <p className="mt-1.5 text-xs text-ink">{d.guidance}</p>}
               {d.open_question && <Question text={d.open_question} />}
               <ul className="mt-3 divide-y divide-border">
                 {all.filter((r) => !r.parked).map((r) => <Item key={r.id} r={r} canEdit={month.can_edit} onEdit={() => setEditing({ kind: 'requirement', d, r })} />)}
@@ -90,6 +92,7 @@ function Item({ r, canEdit, onEdit }: { r: BonusRequirement; canEdit: boolean; o
       <div className="min-w-0">
         <p className="text-sm text-ink">{r.text}</p>
         {r.detail && <p className="mt-0.5 text-xs text-ink-muted">{r.detail}</p>}
+        {r.checks.length > 0 && !r.parked && <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted"><Eye className="size-3 shrink-0" /> Operator watches this</p>}
         {r.open_question && <Question text={r.open_question} />}
       </div>
       {canEdit && (
@@ -161,14 +164,15 @@ function DepartmentForm({ d, people, onClose, onSave }: {
   d: BonusDepartment
   people: Reviewer[]
   onClose: () => void
-  onSave: (id: string, reviewers: string[], note: string, openQuestion: string) => Promise<void>
+  onSave: (id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) => Promise<void>
 }) {
   const [picked, setPicked] = useState<string[]>(d.reviewers)
   const [note, setNote] = useState(d.reviewer_note)
   const [question, setQuestion] = useState(d.open_question)
+  const [guidance, setGuidance] = useState(d.guidance)
   const { busy, error, save } = useSaver(onClose)
   return (
-    <Modal open onClose={onClose} title={`Who signs off for ${d.name}`} description="They can mark and sign off this department only. They also need this page turned on for them in Team.">
+    <Modal open onClose={onClose} title={d.name} description="Whoever is in charge can mark this department only. They also need this page turned on for them in Team.">
       <div className="space-y-4">
         <ul className="max-h-64 overflow-y-auto rounded-md border border-border">
           {people.map((p) => (
@@ -189,13 +193,16 @@ function DepartmentForm({ d, people, onClose, onSave }: {
         <Field label="Anyone without a login">
           {(id) => <Input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}
         </Field>
+        <Field label="Guidance" hint="Shown to whoever marks this department.">
+          {(id) => <textarea id={id} rows={3} maxLength={1000} value={guidance} onChange={(e) => setGuidance(e.target.value)} className={AREA} />}
+        </Field>
         <Field label="Still to decide" hint="Clear this once it's settled.">
           {(id) => <textarea id={id} rows={2} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} className={AREA} />}
         </Field>
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy} onClick={() => void save(() => onSave(d.id, picked, note, question))}>Save</Button>
+          <Button disabled={busy} onClick={() => void save(() => onSave(d.id, picked, note, question, guidance))}>Save</Button>
         </div>
       </div>
     </Modal>

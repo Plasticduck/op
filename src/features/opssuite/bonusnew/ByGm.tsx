@@ -2,14 +2,8 @@ import { AlertTriangle, Check, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
 import type { BonusDepartment } from '@/lib/queries/bonusNew'
-import type { DeptStatus, GmRow, Overall } from './logic'
-
-const RESULT: Record<Overall, { label: string; tone: 'ok' | 'danger' | 'neutral' }> = {
-  qualified: { label: 'Qualifies', tone: 'ok' },
-  not_qualified: { label: "Doesn't qualify", tone: 'danger' },
-  waiting: { label: 'Waiting', tone: 'neutral' },
-  no_gm: { label: 'No GM named', tone: 'neutral' },
-}
+import type { DeptStatus, GmRow } from './logic'
+import { OverallBadge } from './OverallBadge'
 
 // Every GM against every department.
 export function ByGm({ rows, departments, onOpen }: {
@@ -17,15 +11,15 @@ export function ByGm({ rows, departments, onOpen }: {
   departments: BonusDepartment[]
   onOpen: (siteId: string, departmentId: string | null) => void
 }) {
-  const count = (o: Overall) => rows.filter((r) => r.overall === o).length
+  const count = (o: GmRow['overall'][]) => rows.filter((r) => o.includes(r.overall)).length
   const regions = [...new Set(rows.map((r) => r.site.region))]
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile label="Qualify" value={count('qualified')} tone="text-ok" />
-        <Tile label="Don't qualify" value={count('not_qualified')} tone="text-danger" />
-        <Tile label="Waiting on sign-offs" value={count('waiting')} />
-        <Tile label="No GM named" value={count('no_gm')} />
+        <Tile label="Nothing against them" value={count(['clear'])} tone="text-ok" />
+        <Tile label="Something to review" value={count(['review'])} tone="text-warn" />
+        <Tile label="Requirement not met" value={count(['missed', 'disqualified'])} tone="text-danger" />
+        <Tile label="No GM named" value={count(['no_gm'])} />
       </div>
       <div className="overflow-x-auto rounded-md border border-border bg-card">
         <table className="w-full min-w-[980px] text-sm">
@@ -59,10 +53,8 @@ export function ByGm({ rows, departments, onOpen }: {
                     </td>
                   ))}
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Badge tone={RESULT[r.overall].tone}>{RESULT[r.overall].label}</Badge>
-                    {r.overall === 'waiting' && (
-                      <span className="mt-0.5 block text-xs text-ink-muted">{r.waitingOn} of {departments.length} departments left</span>
-                    )}
+                    <OverallBadge row={r} />
+                    {r.fixed > 0 && <Badge className="ml-1">{r.fixed} fixed</Badge>}
                   </td>
                 </tr>
               ))}
@@ -71,43 +63,36 @@ export function ByGm({ rows, departments, onOpen }: {
         </table>
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted">
-        <li className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-ok" /> Met, signed off</li>
+        <li className="inline-flex items-center gap-1.5"><Check className="size-3.5 text-ok" /> Nothing marked</li>
+        <li className="inline-flex items-center gap-1.5"><AlertTriangle className="size-3.5 text-warn" /> Operator found something to review</li>
         <li className="inline-flex items-center gap-1.5"><X className="size-3.5 text-danger" /> Requirements not met</li>
-        <li className="inline-flex items-center gap-1.5"><AlertTriangle className="size-3.5 text-warn" /> Something on record to look at</li>
-        <li>– Not signed off yet</li>
       </ul>
     </div>
   )
 }
 
-function Tile({ label, value, tone }: { label: string; value: number; tone?: string }) {
+export function Tile({ label, value, tone, note }: { label: string; value: number | string; tone?: string; note?: string }) {
   return (
     <div className="rounded-md border border-border bg-card px-4 py-3">
       <p className="text-xs text-ink-muted">{label}</p>
-      <p className={cn('mt-0.5 text-2xl font-semibold tabular-nums', value > 0 && tone ? tone : 'text-ink')}>{value}</p>
+      <p className={cn('mt-0.5 text-2xl font-semibold tabular-nums', value !== 0 && tone ? tone : 'text-ink')}>{value}</p>
+      {note && <p className="mt-0.5 text-xs text-ink-muted">{note}</p>}
     </div>
   )
 }
 
 function Cell({ s, label, onClick }: { s: DeptStatus; label: string; onClick: () => void }) {
-  const said = s.state === 'missed' ? `${s.missed} not met` : s.state === 'met' ? 'met' : 'not signed off'
+  const said = [s.missed && `${s.missed} not met`, s.review && `${s.review} to review`].filter(Boolean).join(', ') || 'nothing marked'
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={`${label}: ${said}${s.flags ? `, ${s.flags} to look at` : ''}`}
+      aria-label={`${label}: ${said}`}
       className="inline-flex h-9 min-w-12 items-center justify-center gap-1.5 rounded-md px-2 tabular-nums hover:bg-content"
     >
-      {s.state === 'missed' ? (
-        <span className="inline-flex items-center gap-0.5 font-medium text-danger"><X className="size-4" />{s.missed}</span>
-      ) : s.state === 'met' ? (
-        <Check className="size-4 text-ok" />
-      ) : s.flags === 0 ? (
-        <span className="text-ink-subtle">–</span>
-      ) : null}
-      {s.flags > 0 && s.state !== 'met' && (
-        <span className="inline-flex items-center gap-0.5 text-warn"><AlertTriangle className="size-3.5" />{s.flags}</span>
-      )}
+      {s.missed > 0 && <span className="inline-flex items-center gap-0.5 font-medium text-danger"><X className="size-4" />{s.missed}</span>}
+      {s.review > 0 && <span className="inline-flex items-center gap-0.5 text-warn"><AlertTriangle className="size-3.5" />{s.review}</span>}
+      {s.state === 'clear' && <Check className="size-4 text-ok" />}
     </button>
   )
 }

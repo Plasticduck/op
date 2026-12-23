@@ -1534,6 +1534,7 @@ export type Database = {
       bonus_departments: {
         Row: {
           account_id: string
+          guidance: string
           id: string
           key: string
           name: string
@@ -1547,6 +1548,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           account_id: string
+          guidance?: string
           id?: string
           key: string
           name: string
@@ -1559,6 +1561,7 @@ export type Database = {
         }
         Update: {
           account_id?: string
+          guidance?: string
           id?: string
           key?: string
           name?: string
@@ -1628,6 +1631,8 @@ export type Database = {
       bonus_marks: {
         Row: {
           account_id: string
+          fix: string
+          fixed_on: string | null
           location_id: string
           marked_at: string
           marked_by: string | null
@@ -1636,10 +1641,13 @@ export type Database = {
           period: string
           requirement_id: string
           result: string
+          severity: string | null
         }
         ComputedFields: never
         Insert: {
           account_id: string
+          fix?: string
+          fixed_on?: string | null
           location_id: string
           marked_at?: string
           marked_by?: string | null
@@ -1648,9 +1656,12 @@ export type Database = {
           period: string
           requirement_id: string
           result: string
+          severity?: string | null
         }
         Update: {
           account_id?: string
+          fix?: string
+          fixed_on?: string | null
           location_id?: string
           marked_at?: string
           marked_by?: string | null
@@ -1659,6 +1670,7 @@ export type Database = {
           period?: string
           requirement_id?: string
           result?: string
+          severity?: string | null
         }
         Relationships: [
           {
@@ -1745,6 +1757,73 @@ export type Database = {
             columns: ["department_id"]
             isOneToOne: false
             referencedRelation: "bonus_departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bonus_rules: {
+        Row: {
+          account_id: string
+          attention_fails: boolean | null
+          audit_max: number
+          audit_passing: number
+          audit_pick: string | null
+          conversion_minimum: number
+          conversion_target: number
+          conversion_tiers: NonNullable<Json>
+          correction_days: number | null
+          recharge_rate: number
+          routine_cut: number | null
+          serious_cut: number | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          attention_fails?: boolean | null
+          audit_max: number
+          audit_passing: number
+          audit_pick?: string | null
+          conversion_minimum: number
+          conversion_target: number
+          conversion_tiers: NonNullable<Json>
+          correction_days?: number | null
+          recharge_rate: number
+          routine_cut?: number | null
+          serious_cut?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          attention_fails?: boolean | null
+          audit_max?: number
+          audit_passing?: number
+          audit_pick?: string | null
+          conversion_minimum?: number
+          conversion_target?: number
+          conversion_tiers?: NonNullable<Json>
+          correction_days?: number | null
+          recharge_rate?: number
+          routine_cut?: number | null
+          serious_cut?: number | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bonus_rules_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bonus_rules_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -16651,10 +16730,12 @@ export type Database = {
           date: string
           drb_cars: number | null
           drb_recharge: number | null
+          drb_recharges: number | null
           drb_sales: number | null
           drb_test_cars: number | null
           flex_cars: number | null
           flex_recharge: number | null
+          flex_recharges: number | null
           flex_retail_cars: number | null
           flex_sales: number | null
           site_number: number
@@ -16666,10 +16747,12 @@ export type Database = {
           date: string
           drb_cars?: number | null
           drb_recharge?: number | null
+          drb_recharges?: number | null
           drb_sales?: number | null
           drb_test_cars?: number | null
           flex_cars?: number | null
           flex_recharge?: number | null
+          flex_recharges?: number | null
           flex_retail_cars?: number | null
           flex_sales?: number | null
           site_number: number
@@ -16680,10 +16763,12 @@ export type Database = {
           date?: string
           drb_cars?: number | null
           drb_recharge?: number | null
+          drb_recharges?: number | null
           drb_sales?: number | null
           drb_test_cars?: number | null
           flex_cars?: number | null
           flex_recharge?: number | null
+          flex_recharges?: number | null
           flex_retail_cars?: number | null
           flex_sales?: number | null
           site_number?: number
@@ -20333,6 +20418,7 @@ export type Database = {
       bonus_department_save: {
         Args: {
           p_department: string
+          p_guidance?: string
           p_open_question: string
           p_reviewer_note: string
           p_reviewers: string[]
@@ -20341,11 +20427,14 @@ export type Database = {
       }
       bonus_mark: {
         Args: {
+          p_fix?: string
+          p_fixed_on?: string
           p_location: string
           p_note: string
           p_period: string
           p_requirement: string
           p_result: string
+          p_severity?: string
         }
         Returns: undefined
       }
@@ -20362,10 +20451,7 @@ export type Database = {
         }
         Returns: string
       }
-      bonus_signoff: {
-        Args: { p_department: string; p_period: string; p_signed: boolean }
-        Returns: undefined
-      }
+      bonus_rules_save: { Args: { p_rules: Json }; Returns: undefined }
       checklist_author_role: {
         Args: { p_location: string; p_user: string }
         Returns: string
