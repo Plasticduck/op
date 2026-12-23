@@ -20409,7 +20409,7 @@ export type Database = {
           revoked_at: string
         }[]
       }
-      bonus__can_review: { Args: { p_department: string }; Returns: boolean }
+      bonus__can_verify: { Args: { p_location: string }; Returns: boolean }
       bonus__log: {
         Args: { p_action: string; p_details: Json }
         Returns: undefined
@@ -20418,10 +20418,8 @@ export type Database = {
       bonus_department_save: {
         Args: {
           p_department: string
-          p_guidance?: string
+          p_guidance: string
           p_open_question: string
-          p_reviewer_note: string
-          p_reviewers: string[]
         }
         Returns: undefined
       }

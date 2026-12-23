@@ -1,22 +1,20 @@
 import { supabase } from '@/lib/supabase'
 
 // Bonus NEW: each month's requirements for GMs and what their bonus is worked out from
-// (migrations 0305 and 0307). Reads and changes go through the database's own functions, which
+// (migrations 0305, 0307 and 0311). Reads and changes go through the database's own functions, which
 // decide who may do what.
 
 export type BonusDepartment = {
   id: string
   key: string
   name: string
-  reviewers: string[]
-  reviewer_names: string[]
-  reviewer_note: string
   guidance: string
   open_question: string
   violation_department: string | null
   violation_types: string[] | null
-  can_review: boolean
 }
+// Only the site's Regional Manager verifies its GM (and the super admin). No name = no Regional Manager.
+export type Verifier = { location_id: string; name: string | null; can_verify: boolean }
 export type BonusRequirement = {
   id: string
   department_id: string
@@ -72,6 +70,7 @@ export type BonusMonth = {
   can_edit: boolean
   month_over: boolean
   departments: BonusDepartment[]
+  verifiers: Verifier[]
   requirements: BonusRequirement[]
   marks: BonusMark[]
   violations: { location_id: string; department: string | null; type: string; date: string }[]
@@ -84,7 +83,6 @@ export type BonusMonth = {
 }
 
 export type RequirementInput = { id: string | null; departmentId: string; text: string; detail: string; openQuestion: string; onList: boolean }
-export type Reviewer = { id: string; name: string }
 
 const check = (error: { message: string } | null) => {
   if (error) throw new Error(error.message)
@@ -115,17 +113,10 @@ export const bonusNew = {
     })
     check(error)
   },
-  async saveDepartment(id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) {
+  async saveDepartment(id: string, openQuestion: string, guidance: string) {
     const { error } = await supabase.rpc('bonus_department_save', {
-      p_department: id, p_reviewers: reviewers, p_reviewer_note: note, p_open_question: openQuestion,
-      p_guidance: guidance,
+      p_department: id, p_open_question: openQuestion, p_guidance: guidance,
     })
     check(error)
-  },
-  // Who can be put in charge of a department: anyone above an employee login.
-  async people(): Promise<Reviewer[]> {
-    const { data, error } = await supabase.from('users').select('id, name, email, role').in('role', ['owner', 'manager']).order('name')
-    check(error)
-    return (data ?? []).map((u) => ({ id: u.id, name: u.name ? `${u.name} (${u.email})` : (u.email ?? '') }))
   },
 }

@@ -3,11 +3,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { addMonths, format, parseISO } from 'date-fns'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import type { BonusMonth, BonusRules, MarkInput, RequirementInput, Reviewer } from '@/lib/queries/bonusNew'
+import type { BonusMonth, BonusRules, MarkInput, RequirementInput } from '@/lib/queries/bonusNew'
 import type { BacktestData } from './backtest'
 import { BacktestView } from './BacktestView'
 import { BonusTable } from './BonusTable'
-import { ByDepartment } from './ByDepartment'
 import { ByGm } from './ByGm'
 import { GmPanel } from './GmPanel'
 import { ListEditor } from './ListEditor'
@@ -18,15 +17,13 @@ import { RulesView } from './RulesView'
 export type BonusActions = {
   mark: (requirementId: string, locationId: string, m: MarkInput) => Promise<void>
   saveRequirement: (r: RequirementInput) => Promise<void>
-  saveDepartment: (id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) => Promise<void>
+  saveDepartment: (id: string, openQuestion: string, guidance: string) => Promise<void>
   saveRules: (r: BonusRules) => Promise<void>
-  loadPeople: () => Promise<Reviewer[]>
 }
 
 const VIEWS = [
   { key: 'bonus', label: 'Bonus' },
   { key: 'gm', label: 'Requirements' },
-  { key: 'department', label: 'By department' },
   { key: 'list', label: 'The list' },
   { key: 'rules', label: 'Pay rules' },
   { key: 'backtest', label: 'Back-test' },
@@ -50,7 +47,6 @@ export function BonusViews({ month, sites, period, lastPeriod, liveConversion, l
   gmAt: (siteId: string, period: string) => string | null
 }) {
   const [view, setView] = useState<(typeof VIEWS)[number]['key']>('bonus')
-  const [dept, setDept] = useState('')
   const [open, setOpen] = useState<{ siteId: string; departmentId: string | null } | null>(null)
   const board = useMemo(() => (month ? buildBoard(month) : null), [month])
   const rows = useMemo(
@@ -93,23 +89,13 @@ export function BonusViews({ month, sites, period, lastPeriod, liveConversion, l
       ) : view === 'bonus' ? (
         <BonusTable rows={rows} rules={month.rules} monthOver={month.month_over} liveFailed={liveFailed} onOpen={(siteId) => setOpen({ siteId, departmentId: null })} />
       ) : view === 'gm' ? (
-        <ByGm rows={rows} departments={month.departments} onOpen={(siteId, departmentId) => setOpen({ siteId, departmentId })} />
-      ) : view === 'department' ? (
-        <ByDepartment
-          departments={month.departments}
-          sites={sites}
-          board={board}
-          selected={dept}
-          onSelect={setDept}
-          onOpen={(siteId, departmentId) => setOpen({ siteId, departmentId })}
-        />
+        <ByGm rows={rows} departments={month.departments} verifiers={board.verifiers} onOpen={(siteId, departmentId) => setOpen({ siteId, departmentId })} />
       ) : view === 'rules' ? (
         <RulesView rules={month.rules} canEdit={month.can_edit} onSave={actions.saveRules} />
       ) : (
         <ListEditor
           month={month}
           monthLabel={label}
-          loadPeople={actions.loadPeople}
           onSaveRequirement={actions.saveRequirement}
           onSaveDepartment={actions.saveDepartment}
         />

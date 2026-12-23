@@ -1,4 +1,4 @@
--- Bonus NEW (migrations 0305 and 0307): who can open and mark, what a mark needs, that earlier
+-- Bonus NEW (migrations 0305, 0307 and 0311): who can open it, that only the site's Regional Manager verifies, what a mark needs, that earlier
 -- months keep their wording, that hours stay with people who have labor access, and the rules.
 -- Runs in a transaction that is rolled back. Any failure raises "FAIL n"; success ends ALL PASS.
 begin;
@@ -18,14 +18,13 @@ end $$;
 do $$
 declare
   acct uuid := '54f3e299-1f61-4ed2-9921-3d02160b72e6';
-  sup uuid; al uuid; deb uuid; other uuid;
-  fin uuid; safe uuid; r1 uuid; r2 uuid; parked uuid; loc uuid; foreign_loc uuid;
+  sup uuid; al uuid; rm uuid; rm2 uuid; other uuid;
+  fin uuid; safe uuid; r1 uuid; r2 uuid; parked uuid; loc uuid; loc2 uuid; vacant uuid; foreign_loc uuid;
   j jsonb; n int; t timestamptz;
   p date := '2026-12-01'; prev date;
 begin
   select id into sup from users where lower(email) = 'kevan@washlyfe.com';
   select id into al from users where lower(email) = 'arodriguez@mighty-wash.com';
-  select id into deb from users where lower(email) = 'debra@mighty-wash.com';
   select id into other from users where account_id <> acct limit 1;
   select id into fin from bonus_departments where account_id = acct and key = 'finance';
   select id into safe from bonus_departments where account_id = acct and key = 'safety';
@@ -33,6 +32,10 @@ begin
   select id into r2 from bonus_requirements where department_id = safe and sort = 1;
   select id into parked from bonus_requirements where account_id = acct and starts is null limit 1;
   select id into loc from locations where account_id = acct and name = 'MW01';
+  select user_id into rm from site_audit_v2_rm_map(acct) where location_id = loc;
+  select location_id, user_id into loc2, rm2 from site_audit_v2_rm_map(acct) where user_id <> rm limit 1;
+  select m.location_id into vacant from site_audit_v2_rm_map(acct) m where m.name is null limit 1;
+  if rm is null or rm2 is null then raise exception 'FAIL 0: no Regional Managers found'; end if;
   select id into foreign_loc from locations where account_id <> acct limit 1;
   delete from page_access where page = '/app/bonus-new';
 
@@ -42,7 +45,6 @@ begin
   select count(*) into n from bonus_requirements where account_id = acct and starts is not null;
   if n <> 47 then raise exception 'FAIL 1b: % requirements', n; end if;
   if exists (select 1 from bonus_requirements where account_id = acct and starts is not null group by department_id, sort having count(*) > 1) then raise exception 'FAIL 1c'; end if;
-  if (select count(*) from bonus_departments where account_id = acct and reviewers = '{}') <> 1 then raise exception 'FAIL 1d: a reviewer was not found'; end if;
 
   -- 2: the super admin reads it; an Admin without the page doesn't, nor another company
   perform pg_temp.be(sup);
@@ -50,34 +52,59 @@ begin
   if jsonb_array_length(j->'departments') <> 9 or not (j->>'can_edit')::boolean then raise exception 'FAIL 2'; end if;
   if jsonb_array_length(j->'hours') < 20 or jsonb_array_length(j->'recharges') < 25 or jsonb_array_length(j->'audits') < 10
     or (j->'rules'->>'recharge_rate')::numeric <> 0.10 or j->'rules'->'routine_cut' <> 'null' then raise exception 'FAIL 2a'; end if;
+  -- every site once, with its Regional Manager; the super admin can verify them all
+  if jsonb_array_length(j->'verifiers') <> (select count(*) from locations where account_id = acct)
+    or exists (select 1 from jsonb_array_elements(j->'verifiers') v where not (v->>'can_verify')::boolean)
+    or (select v->>'name' from jsonb_array_elements(j->'verifiers') v where v->>'location_id' = loc::text) is distinct from (select name from users where id = rm)
+    or j->'departments'->0 ? 'reviewers' or j->'departments'->0 ? 'can_review' then raise exception 'FAIL 2a2'; end if;
   perform pg_temp.be(al);
   perform pg_temp.fails(format('select bonus_month(%L)', p), '%access%', '2b');
-  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x'), '%own department%', '2c');
+  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x'), '%Regional Manager%', '2c');
+  perform pg_temp.be(rm);
+  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x'), '%Regional Manager%', '2c2: without the page');
   if other is not null then
     perform pg_temp.be(other);
     perform pg_temp.fails(format('select bonus_month(%L)', p), '%access%', '2d');
   end if;
 
-  -- 3: granted the page, he marks his own department and no other
-  insert into page_access (account_id, user_id, page, allowed) values (acct, al, '/app/bonus-new', true), (acct, deb, '/app/bonus-new', true);
+  -- 3: with the page, a Regional Manager verifies every department at their own sites and nowhere
+  -- else; a department head verifies nothing
+  insert into page_access (account_id, user_id, page, allowed) values (acct, al, '/app/bonus-new', true), (acct, rm, '/app/bonus-new', true), (acct, rm2, '/app/bonus-new', true);
   perform pg_temp.be(al);
   j := bonus_month(p);
+  if exists (select 1 from jsonb_array_elements(j->'verifiers') v where (v->>'can_verify')::boolean) then raise exception 'FAIL 3 department head'; end if;
+  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x', 'routine'), '%Regional Manager%', '3 department head marks');
+  perform pg_temp.be(rm2);
+  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x', 'routine'), '%Regional Manager%', '3 another region');
+  perform pg_temp.be(rm);
+  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L,%L)', r1, loc2, p, 'not_met', 'x', 'routine'), '%Regional Manager%', '3 another region 2');
+  j := bonus_month(p);
+  if (select count(*) from jsonb_array_elements(j->'verifiers') v where (v->>'can_verify')::boolean) <> (select count(*) from site_audit_v2_rm_map(acct) where user_id = rm) then raise exception 'FAIL 3 own sites'; end if;
+  perform bonus_mark(r2, loc, p, 'excused', 'Another department');
+  if vacant is not null then
+    perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L,%L)', r1, vacant, p, 'not_met', 'x', 'routine'), '%Regional Manager%', '3 vacant region');
+    perform pg_temp.be(sup);
+    perform bonus_mark(r1, vacant, p, 'not_met', 'No Regional Manager here', 'routine');
+    perform pg_temp.be(rm);
+  end if;
   if (j->>'can_edit')::boolean then raise exception 'FAIL 3'; end if;
   if j->'hours' <> 'null' then raise exception 'FAIL 3a: saw labor hours'; end if;
   perform bonus_mark(r1, loc, p, 'not_met', ' Two receipts missing ', 'routine', 'Upload them');
-  if not exists (select 1 from bonus_marks where requirement_id = r1 and location_id = loc and note = 'Two receipts missing' and marked_by = al) then raise exception 'FAIL 3b'; end if;
-  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r2, loc, p, 'not_met', 'x'), '%own department%', '3c');
+  if not exists (select 1 from bonus_marks where requirement_id = r1 and location_id = loc and note = 'Two receipts missing' and marked_by = rm) then raise exception 'FAIL 3b'; end if;
   perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', ' '), '%reason%', '3d');
   perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'met', 'x'), '%Unknown%', '3e');
   perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, p, 'not_met', 'x'), '%serious%', '3e2');
   perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L,%L,null,%L)', r1, loc, p, 'not_met', 'x', 'routine', current_date + 5), '%future%', '3e3');
   perform pg_temp.fails('select bonus_rules_save(''{}'')', '%owner%', '3e4');
   if foreign_loc is not null then
-    perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, foreign_loc, p, 'not_met', 'x'), '%site%', '3f');
+    perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, foreign_loc, p, 'not_met', 'x'), '%Regional Manager%', '3f');
+    perform pg_temp.be(sup);
+    perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, foreign_loc, p, 'not_met', 'x'), '%site%', '3f2');
+    perform pg_temp.be(rm);
   end if;
   perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,%L,%L)', r1, loc, '2026-11-01', 'not_met', 'x'), '%not on the list%', '3g');
   perform pg_temp.fails(format('select bonus_requirement_save(null,%L,%L,%L,%L,%L,true)', fin, p, 'x', '', ''), '%owner%', '3h');
-  perform pg_temp.fails(format('select bonus_department_save(%L,%L,%L,%L)', fin, '{}', '', ''), '%owner%', '3i');
+  perform pg_temp.fails(format('select bonus_department_save(%L,%L,%L)', fin, '', ''), '%owner%', '3i');
 
   -- 4: no direct writes, whatever the login
   execute 'set local role authenticated';
@@ -103,7 +130,7 @@ begin
   if not (bonus_month(prev)->>'month_over')::boolean then raise exception 'FAIL 6'; end if;
 
   -- 7: changing the list. Earlier months keep their wording.
-  perform pg_temp.be(al);
+  perform pg_temp.be(rm);
   perform bonus_mark(r1, loc, p, 'not_met', 'Kept', 'serious');
   perform pg_temp.be(sup);
   perform bonus_requirement_save(r1, fin, p, 'New words', '', '', true);
@@ -126,20 +153,14 @@ begin
   j := bonus_month(prev);
   if (select count(*) from jsonb_array_elements(j->'requirements') x where x->>'text' like 'Required safety inspections%' and not (x->>'parked')::boolean) <> 1 then raise exception 'FAIL 8c'; end if;
 
-  -- 9: clear, and who handles a department
-  perform pg_temp.be(al);
+  -- 9: clear, and a department's guidance
+  perform pg_temp.be(rm);
   perform bonus_mark(r1, loc, prev, null, null);
   if exists (select 1 from bonus_marks where requirement_id = r1 and period = prev) then raise exception 'FAIL 9'; end if;
   perform pg_temp.be(sup);
-  perform bonus_department_save(fin, array[deb], '', '');
-  perform bonus_department_save(safe, array[deb], '', '', 'New guidance');
+  perform bonus_department_save(safe, '', 'New guidance');
   if (select guidance from bonus_departments where id = safe) <> 'New guidance' then raise exception 'FAIL 9a'; end if;
-  perform pg_temp.be(al);
-  perform pg_temp.fails(format('select bonus_mark(%L,%L,%L,null,null)', r1, loc, prev), '%own department%', '9b');
-  perform pg_temp.be(sup);
-  if other is not null then
-    perform pg_temp.fails(format('select bonus_department_save(%L,%L,%L,%L)', fin, array[other], '', ''), '%not found%', '9c');
-  end if;
+  perform pg_temp.fails(format('select bonus_department_save(%L,%L,%L)', gen_random_uuid(), '', ''), '%not found%', '9c');
 
   -- 9d: the rules: sorted, checked, and an undecided one can go back to undecided
   j := bonus_month(p)->'rules';
@@ -154,7 +175,7 @@ begin
 
   -- 10: nobody signed out can call any of it
   if has_function_privilege('anon', 'public.bonus_month(date)', 'execute')
-    or has_function_privilege('authenticated', 'public.bonus__can_review(uuid)', 'execute') then raise exception 'FAIL 10'; end if;
+    or has_function_privilege('authenticated', 'public.bonus__can_verify(uuid)', 'execute') then raise exception 'FAIL 10'; end if;
 
   raise exception 'ALL PASS';
 end $$;

@@ -67,7 +67,7 @@ export function RulesView({ rules, canEdit, onSave }: { rules: BonusRules; canEd
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink-muted">Departments decide whether a GM qualifies. Conversion, the site audit and recharges decide how much. Changes here apply to every month shown on this page.</p>
+      <p className="text-sm text-ink-muted">The Regional Manager verifies whether a GM qualifies. Conversion, the site audit and recharges decide how much. Changes here apply to every month shown on this page.</p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title="Membership conversion">
           <div className="space-y-2">
@@ -133,7 +133,7 @@ export function RulesView({ rules, canEdit, onSave }: { rules: BonusRules; canEd
           <p className="text-xs text-ink-muted">Questions about one department are on The list.</p>
         </Card>
         <Card title="Not connected to Operator yet">
-          <p className="text-sm text-ink-muted">The department has to report these until there's a feed.</p>
+          <p className="text-sm text-ink-muted">The Regional Manager has to check these until there's a feed.</p>
           <ul className="list-disc space-y-1 pl-4 text-sm text-ink">{NOT_CONNECTED.map((q) => <li key={q}>{q}</li>)}</ul>
         </Card>
       </div>

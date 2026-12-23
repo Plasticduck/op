@@ -1,36 +1,28 @@
 import { useState } from 'react'
 import { Eye, HelpCircle, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Field } from '@/components/forms/Field'
-import type { BonusDepartment, BonusMonth, BonusRequirement, RequirementInput, Reviewer } from '@/lib/queries/bonusNew'
-import { inCharge } from './signers'
+import type { BonusDepartment, BonusMonth, BonusRequirement, RequirementInput } from '@/lib/queries/bonusNew'
 
 type Editing = { kind: 'requirement'; d: BonusDepartment; r: BonusRequirement | null } | { kind: 'department'; d: BonusDepartment }
 
 const AREA = 'w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-accent'
 
-// The requirements themselves, and who is in charge of each department.
-export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, onSaveDepartment }: {
+// The requirements themselves, by department.
+export function ListEditor({ month, monthLabel, onSaveRequirement, onSaveDepartment }: {
   month: BonusMonth
   monthLabel: string
-  loadPeople: () => Promise<Reviewer[]>
   onSaveRequirement: (r: RequirementInput) => Promise<void>
-  onSaveDepartment: (id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) => Promise<void>
+  onSaveDepartment: (id: string, openQuestion: string, guidance: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [people, setPeople] = useState<Reviewer[]>([])
-  const editDepartment = (d: BonusDepartment) => {
-    setEditing({ kind: 'department', d })
-    if (!people.length) loadPeople().then(setPeople, () => {})
-  }
   const active = month.requirements.filter((r) => !r.parked)
   const watched = active.filter((r) => r.checks.length > 0).length
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-muted">
-        Operator watches for problems on {watched} of these {active.length} requirements. The rest rely on the department to report a miss.
+        Operator watches for problems on {watched} of these {active.length} requirements. The rest rely on the Regional Manager to catch a miss.
         {month.can_edit && ` Changes to the list start with ${monthLabel}; earlier months keep their wording.`}
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -40,11 +32,8 @@ export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, o
           return (
             <section key={d.id} className="rounded-md border border-border bg-card p-4">
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">{d.name}</h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">In charge: {inCharge(d)}</p>
-                </div>
-                {month.can_edit && <Button size="sm" variant="secondary" onClick={() => editDepartment(d)}>Edit department</Button>}
+                <h2 className="text-sm font-semibold text-ink">{d.name}</h2>
+                {month.can_edit && <Button size="sm" variant="secondary" onClick={() => setEditing({ kind: 'department', d })}>Edit department</Button>}
               </div>
               {d.guidance && <p className="mt-1.5 text-xs text-ink">{d.guidance}</p>}
               {d.open_question && <Question text={d.open_question} />}
@@ -72,7 +61,7 @@ export function ListEditor({ month, monthLabel, loadPeople, onSaveRequirement, o
         <RequirementForm d={editing.d} r={editing.r} monthLabel={monthLabel} onClose={() => setEditing(null)} onSave={onSaveRequirement} />
       )}
       {editing?.kind === 'department' && (
-        <DepartmentForm d={editing.d} people={people} onClose={() => setEditing(null)} onSave={onSaveDepartment} />
+        <DepartmentForm d={editing.d} onClose={() => setEditing(null)} onSave={onSaveDepartment} />
       )}
     </div>
   )
@@ -160,40 +149,18 @@ function RequirementForm({ d, r, monthLabel, onClose, onSave }: {
   )
 }
 
-function DepartmentForm({ d, people, onClose, onSave }: {
+function DepartmentForm({ d, onClose, onSave }: {
   d: BonusDepartment
-  people: Reviewer[]
   onClose: () => void
-  onSave: (id: string, reviewers: string[], note: string, openQuestion: string, guidance: string) => Promise<void>
+  onSave: (id: string, openQuestion: string, guidance: string) => Promise<void>
 }) {
-  const [picked, setPicked] = useState<string[]>(d.reviewers)
-  const [note, setNote] = useState(d.reviewer_note)
   const [question, setQuestion] = useState(d.open_question)
   const [guidance, setGuidance] = useState(d.guidance)
   const { busy, error, save } = useSaver(onClose)
   return (
-    <Modal open onClose={onClose} title={d.name} description="Whoever is in charge can mark this department only. They also need this page turned on for them in Team.">
+    <Modal open onClose={onClose} title={d.name}>
       <div className="space-y-4">
-        <ul className="max-h-64 overflow-y-auto rounded-md border border-border">
-          {people.map((p) => (
-            <li key={p.id}>
-              <label className="flex items-center gap-2 px-3 py-2 text-sm text-ink hover:bg-content">
-                <input
-                  type="checkbox"
-                  className="size-4"
-                  checked={picked.includes(p.id)}
-                  onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))}
-                />
-                {p.name}
-              </label>
-            </li>
-          ))}
-          {people.length === 0 && <li className="px-3 py-2 text-sm text-ink-muted">Loading people...</li>}
-        </ul>
-        <Field label="Anyone without a login">
-          {(id) => <Input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}
-        </Field>
-        <Field label="Guidance" hint="Shown to whoever marks this department.">
+        <Field label="Guidance" hint="Shown to the Regional Manager with this department's requirements.">
           {(id) => <textarea id={id} rows={3} maxLength={1000} value={guidance} onChange={(e) => setGuidance(e.target.value)} className={AREA} />}
         </Field>
         <Field label="Still to decide" hint="Clear this once it's settled.">
@@ -202,7 +169,7 @@ function DepartmentForm({ d, people, onClose, onSave }: {
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy} onClick={() => void save(() => onSave(d.id, picked, note, question, guidance))}>Save</Button>
+          <Button disabled={busy} onClick={() => void save(() => onSave(d.id, question, guidance))}>Save</Button>
         </div>
       </div>
     </Modal>

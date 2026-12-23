@@ -25,8 +25,10 @@ export function GmPanel({ site, month, monthLabel, departments, board, pay, onMa
   onMark: OnMark
   onClose: () => void
 }) {
+  const verifier = board.verifiers.get(site.id)
+  const by = verifier?.name ? `Regional Manager: ${verifier.name}` : 'No Regional Manager for this site'
   return (
-    <Modal open onClose={onClose} size="lg" title={`${site.name} · ${site.gm ?? 'No GM named'}`} description={monthLabel}>
+    <Modal open onClose={onClose} size="lg" title={`${site.name} · ${site.gm ?? 'No GM named'}`} description={`${monthLabel} · ${by}`}>
       <div className="space-y-6">
         {pay && <PayBreakdown pay={pay} month={month} site={site} />}
         {departments.map((d) => {
@@ -49,7 +51,7 @@ export function GmPanel({ site, month, monthLabel, departments, board, pay, onMa
                       key={`${r.id}|${mark ? JSON.stringify(mark) : ''}`}
                       r={r}
                       mark={mark}
-                      canMark={d.can_review}
+                      canMark={verifier?.can_verify ?? false}
                       waitsOnMaintenance={d.key === 'maintenance'}
                       findings={board.findings(site, d, r)}
                       onMark={(m) => onMark(r.id, site.id, m)}

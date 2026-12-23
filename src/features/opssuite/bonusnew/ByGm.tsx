@@ -1,18 +1,21 @@
 import { AlertTriangle, Check, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
-import type { BonusDepartment } from '@/lib/queries/bonusNew'
+import type { BonusDepartment, Verifier } from '@/lib/queries/bonusNew'
 import type { DeptStatus, GmRow } from './logic'
 import { OverallBadge } from './OverallBadge'
 
-// Every GM against every department.
-export function ByGm({ rows, departments, onOpen }: {
+// Every GM against every department, with the Regional Manager who verifies them.
+export function ByGm({ rows, departments, verifiers, onOpen }: {
   rows: GmRow[]
   departments: BonusDepartment[]
+  verifiers: Map<string, Verifier>
   onOpen: (siteId: string, departmentId: string | null) => void
 }) {
   const count = (o: GmRow['overall'][]) => rows.filter((r) => o.includes(r.overall)).length
   const regions = [...new Set(rows.map((r) => r.site.region))]
+  const managers = (region: string) =>
+    [...new Set(rows.filter((r) => r.site.region === region).map((r) => verifiers.get(r.site.id)?.name).filter(Boolean))].join(', ')
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -36,7 +39,9 @@ export function ByGm({ rows, departments, onOpen }: {
             <tbody key={region}>
               <tr className="bg-content">
                 <th colSpan={departments.length + 2} scope="colgroup" className="px-3 py-1.5 text-left text-xs font-semibold text-ink">
-                  <span className="sticky left-3">{region}</span>
+                  <span className="sticky left-3">
+                    {region} <span className="ml-1 font-normal text-ink-muted">{managers(region) ? `Regional Manager: ${managers(region)}` : 'No Regional Manager'}</span>
+                  </span>
                 </th>
               </tr>
               {rows.filter((r) => r.site.region === region).map((r) => (

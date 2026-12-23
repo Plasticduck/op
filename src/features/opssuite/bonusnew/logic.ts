@@ -6,7 +6,7 @@ import { auditItemName } from './pay'
 // How a GM stands on the month's minimum requirements (pure).
 //
 // Run by exception: a GM meets a requirement unless someone marks it not met. What Operator finds
-// on its own waits as "to review" until the department marks it not met, excused, or fine.
+// on its own waits as "to review" until the site's Regional Manager marks it not met, excused, or fine.
 
 export type Site = { id: string; name: string; region: string; gm: string | null }
 
@@ -42,6 +42,7 @@ export function buildBoard(m: BonusMonth) {
   const labor = new Map(m.labor.map((x) => [x.site, x]))
   const cars = new Map(m.no_cars.map((x) => [x.site, x]))
   const hours = new Map((m.hours ?? []).map((x) => [x.site, x]))
+  const verifiers = new Map(m.verifiers.map((x) => [x.location_id, x]))
   const active = m.requirements.filter((r) => !r.parked)
   const reqsOf = (departmentId: string) => active.filter((r) => r.department_id === departmentId)
 
@@ -129,7 +130,7 @@ export function buildBoard(m: BonusMonth) {
     }
   }
 
-  return { marks, reqsOf, findings, otherReports, deptStatus, row }
+  return { marks, verifiers, reqsOf, findings, otherReports, deptStatus, row }
 }
 export type Board = ReturnType<typeof buildBoard>
 

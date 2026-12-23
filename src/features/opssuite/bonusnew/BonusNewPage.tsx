@@ -17,7 +17,8 @@ import { BonusViews, FIRST_PERIOD, type BonusActions } from './BonusViews'
 
 // Bonus NEW (/app/bonus-new, BONUS_NEW_EMAILS only): the new bonus setup, built
 // here step by step while the current Bonuses page (/app/bonuses) stays as is.
-// The minimum requirements by department (0305) and the pay they qualify a GM for (0307).
+// The minimum requirements by department (0305), verified by the site's Regional Manager (0311),
+// and the pay they qualify a GM for (0307).
 
 const centralMonth = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).slice(0, 8) + '01'
@@ -82,13 +83,12 @@ export default function BonusNewPage() {
       saveRules: (r) => then(bonusNew.saveRules(r)),
       saveRequirement: (r) => then(bonusNew.saveRequirement(period, r)),
       saveDepartment: (...a) => then(bonusNew.saveDepartment(...a)),
-      loadPeople: bonusNew.people,
     }
   }, [load, period])
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Bonus NEW" subtitle="Departments decide who qualifies. Conversion, the site audit and recharges decide how much." />
+      <PageHeader title="Bonus NEW" subtitle="The Regional Manager verifies who qualifies. Conversion, the site audit and recharges decide how much." />
       {error ? (
         <EmptyState
           icon={AlertTriangle}
