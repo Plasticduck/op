@@ -198,6 +198,16 @@ const CLASS_LABEL: Record<string, string> = {
 const CLASS_ORDER = ['membershipsSoldNew', 'membershipsRebilled', 'memberWashes', 'fleetWashes', 'singleWashes', 'otherWashes', 'miscellaneous']
 
 export const flexwashSales = {
+  // FlexWash's accounting report as it comes, per site per day. Used by Tips Import.
+  // A failure carries FlexWash's own words, which say when it's one day it can't report.
+  accounting: async (carWashIds: string[], start: string, end: string): Promise<unknown> => {
+    const body = { path: '/external/accounting/get-accounting', body: { carWashIds, dateRange: { start, end } } }
+    const { data, error } = await supabase.functions.invoke('flexwash', { body })
+    if (!error) return (data as { data?: Any } | null)?.data ?? null
+    const said = error.context instanceof Response ? await error.context.clone().json().catch(() => null) : null
+    throw new Error(said?.data?.error ?? await fnErrorMessage(error, data, 'FlexWash request failed.'))
+  },
+
   // Total tips collected (dollars) for one or more FlexWash sites over a date
   // range, from the accounting endpoint (tipAmount, in cents). Used by Tips NEW.
   tips: async (carWashIds: string[], start: string, end: string): Promise<number> => {

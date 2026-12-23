@@ -23,6 +23,7 @@ import {
   Bolt,
   BookUser,
   Banknote,
+  HandCoins,
   BrainCircuit,
   GraduationCap,
   LifeBuoy,
@@ -532,6 +533,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Wallet,
         roles: ['owner'],
         emails: ['kevan@washlyfe.com'],
+      },
+      {
+        to: '/app/hr/tips-import',
+        label: 'Tips Import',
+        icon: HandCoins,
+        roles: ['owner'],
+        emails: ['kevan@washlyfe.com'], // being built: visible to Kevan only
       },
     ],
   },
