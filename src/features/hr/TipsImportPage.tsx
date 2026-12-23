@@ -98,9 +98,11 @@ export default function TipsImportPage() {
   const downloadCsv = () => {
     if (!report) return
     if (view === 'tips') save(new Blob([tipsCsv(report.rows)], { type: 'text/csv' }), `${fileName('tips')}.csv`)
-    else save(new Blob(['\uFEFF', employeesCsv(lines)], { type: 'text/csv' }), `${fileName('tip-pool')}-${split}.csv`)
+    else save(new Blob(['\uFEFF', employeesCsv(lines, report)], { type: 'text/csv' }), `${fileName('tip-pool')}-${split}.csv`)
   }
-  const downloadExcel = async () => save(await employeesXlsx(lines), `${fileName('tip-pool')}-${split}.xlsx`)
+  const downloadExcel = async () => {
+    if (report) save(await employeesXlsx(lines, report), `${fileName('tip-pool')}-${split}.xlsx`)
+  }
 
   return (
     <div className="space-y-4">

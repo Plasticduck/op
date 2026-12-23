@@ -124,27 +124,33 @@ export function tipLines(people: TipReportEmployee[], pools: { site: string; cen
   })
 }
 
-// The downloads have FlexWash's own columns in its order. Tip Wage and Top Up stay empty, as in
-// its export, until there is a rule for them.
-const HEADERS = ['Location', 'Employee', 'iSolved Employee ID', 'Wage', 'Tip Wage', 'Paid Hours', 'Labor Cost', 'Tip Share', 'Tip Share / Hour', 'Base Pay + Tips / Hour', 'Top Up']
-const cells = (l: TipLine): (string | number | null)[] => [
-  l.site.replace(/^MW0*/, 'MW #'), l.name, l.employeeId, l.wage, 'Not set', l.hours, l.laborCost, l.shareCents / 100, l.tipPerHour, l.payPerHour, null,
+// The downloads have the columns Kevan asked for (FlexWash's own, with the period in front), so
+// the names must not change. External Payroll ID is the iSolved Employee ID. Tip Wage and Top Up
+// stay empty, as in FlexWash's export, until there is a rule for them.
+export type Period = { start: string; end: string }
+const HEADERS = ['Period Start', 'Period End', 'Location', 'Employee', 'External Payroll ID', 'Wage', 'Tip Wage', 'Paid Hours', 'Labor Cost', 'Tip Share', 'Tip Share / Hour', 'Base Pay + Tips / Hour', 'Top Up']
+const cells = (l: TipLine, { start, end }: Period): (string | number | null)[] => [
+  start, end, l.site.replace(/^MW0*/, 'MW #'), l.name, l.employeeId, l.wage, 'Not set', l.hours, l.laborCost, l.shareCents / 100, l.tipPerHour, l.payPerHour, null,
 ]
-const HOURS = 5
+const HOURS = HEADERS.indexOf('Paid Hours')
 
-export function employeesCsv(lines: TipLine[]): string {
+export function employeesCsv(lines: TipLine[], period: Period): string {
   const text = (v: string | number | null, i: number) => (v == null ? '' : typeof v === 'string' ? v : `${i === HOURS ? '' : '$'}${v.toFixed(2)}`)
-  return [HEADERS, ...lines.map((l) => cells(l).map(text))].map((r) => r.map((c) => `"${c.replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  return [HEADERS, ...lines.map((l) => cells(l, period).map(text))].map((r) => r.map((c) => `"${c.replaceAll('"', '""')}"`).join(',')).join('\r\n')
 }
 
 // Excel drops an ID's leading zeros when it opens a CSV, so this file holds the IDs as text.
-export async function employeesXlsx(lines: TipLine[]): Promise<Blob> {
+export async function employeesXlsx(lines: TipLine[], period: Period): Promise<Blob> {
   const XLSX = await import('xlsx')
-  const ws = XLSX.utils.aoa_to_sheet([HEADERS, ...lines.map(cells)])
+  const ws = XLSX.utils.aoa_to_sheet([HEADERS, ...lines.map((l) => cells(l, period))])
   for (const [ref, c] of Object.entries(ws)) {
-    if (!ref.startsWith('!') && c.t === 'n') c.z = XLSX.utils.decode_cell(ref).c === HOURS ? '#,##0.00' : '$#,##0.00'
+    if (ref.startsWith('!')) continue
+    const { c: col, r } = XLSX.utils.decode_cell(ref)
+    // Real dates, as Excel's day count (1970-01-01 is day 25569), so no time zone can shift them.
+    if (r > 0 && col < 2) Object.assign(c, { t: 'n', v: at(c.v) / DAY + 25569, z: 'yyyy-mm-dd' })
+    else if (c.t === 'n') c.z = col === HOURS ? '#,##0.00' : '$#,##0.00'
   }
-  ws['!cols'] = HEADERS.map((h, i) => ({ wch: i === 1 ? 28 : h.length + 3 }))
+  ws['!cols'] = HEADERS.map((h) => ({ wch: h === 'Employee' ? 28 : h.length + 3 }))
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Tip Pool')
   return new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })])
