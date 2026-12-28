@@ -53,8 +53,8 @@ export type BonusRules = {
   attention_fails: boolean | null
   audit_pick: 'latest' | 'lowest' | 'average' | null
 }
-// form: 2 is Site Audit NEW, the one that pays; 1 is the live Site Audits, which only feed the
-// requirements Operator watches. Unofficial audits never come through (0315).
+// Official audits only (0316): unofficial ones and the live Site Audits never come through.
+// form: 2, Site Audit NEW, the only form with Official audits.
 export type MonthAudit = { id: string; form: number; location_id: string; auditor: string | null; date: string; ratings: Record<string, string | null> }
 export type SiteHours = {
   site: number

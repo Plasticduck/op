@@ -17,6 +17,8 @@ begin
  begin update public.site_audits_v2 set official=true where id=b; get diagnostics n=row_count; exception when others then n:=0; end; if n<>0 then raise exception 'FAIL: changed after submit'; end if;
  insert into public.site_audits_v2(form_version,account_id,location_id,auditor_id,auditor_name) values (1,acct,l,k,'T') returning id into a;
  update public.site_audits_v2 set status='submitted',score=100,grade='A',safety_failed=false where id=a; get diagnostics n=row_count; if n<>1 then raise exception 'FAIL: live form'; end if;
+ j := to_jsonb(public.bonus_month(date_trunc('month',now() at time zone 'America/Chicago')::date))->'audits';
+ if j::text like '%'||a||'%' then raise exception 'FAIL: bonus sees a live audit'; end if;
  reset role;
 end $t$; select 'ALL PASS' r;
 rollback;

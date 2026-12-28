@@ -50,7 +50,8 @@ begin
   perform pg_temp.be(sup);
   j := bonus_month(p);
   if jsonb_array_length(j->'departments') <> 9 or not (j->>'can_edit')::boolean then raise exception 'FAIL 2'; end if;
-  if jsonb_array_length(j->'hours') < 20 or jsonb_array_length(j->'recharges') < 25 or jsonb_array_length(j->'audits') < 10
+  if jsonb_array_length(j->'hours') < 20 or jsonb_array_length(j->'recharges') < 25 or exists (select 1 from jsonb_array_elements(j->'audits') x where (x->>'form')::int <> 2) -- Official audits only (0316)
+   
     or (j->'rules'->>'recharge_rate')::numeric <> 0.10 or j->'rules'->'routine_cut' <> 'null' then raise exception 'FAIL 2a'; end if;
   -- every site once, with its Regional Manager; the super admin can verify them all
   if jsonb_array_length(j->'verifiers') <> (select count(*) from locations where account_id = acct)
