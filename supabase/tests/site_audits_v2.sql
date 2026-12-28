@@ -13,6 +13,7 @@ select set_config('t.a', (select id::text from public.accounts where name = 'Was
 select set_config('t.b', (select id::text from public.accounts where name = 'Cruise Car Wash'), true);
 select set_config('t.a_owner', (select id::text from public.users where account_id = current_setting('t.a')::uuid and role = 'owner' limit 1), true);
 select set_config('t.a_mgr', (select id::text from public.users where account_id = current_setting('t.a')::uuid and role = 'manager' limit 1), true);
+update public.users set role_category = 'regional_manager' where id = current_setting('t.a_mgr')::uuid; -- plain Managers don't have the page (0319)
 select set_config('t.a_emp', (select id::text from public.users where account_id = current_setting('t.a')::uuid and role = 'employee' limit 1), true);
 select set_config('t.b_owner', (select id::text from public.users where account_id = current_setting('t.b')::uuid and role = 'owner' limit 1), true);
 -- The manager's own site, and a site of the account that isn't theirs.

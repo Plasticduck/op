@@ -8,6 +8,7 @@
 --   sql.sh supabase/tests/page_access_rls.sql
 
 begin;
+delete from public.page_access; -- count only this test's rows; rolled back with the rest
 
 select set_config('t.acct', '54f3e299-1f61-4ed2-9921-3d02160b72e6', true);
 select set_config('t.super', (select id::text from public.users where lower(email) = 'kevan@washlyfe.com'), true);

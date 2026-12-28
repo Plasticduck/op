@@ -314,7 +314,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/app/site-audits',
         label: 'Site Audits',
         icon: SearchCheck,
-        roles: ['owner', 'manager'],
+        roles: ['owner', 'regional_manager', 'executive'],
       },
     ],
   },

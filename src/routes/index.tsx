@@ -205,6 +205,11 @@ const TipsAdminPage = lz(() => import('@/features/tips/TipsAdminPage'))
 const TipsNewPage = lz(() => import('@/features/tips/TipsNewPage'))
 
 const s = (el: ReactNode) => <Suspense fallback={<RouteProgress />}>{el}</Suspense>
+// Site Audits: Regional Managers (who acknowledge them) and Executives, never plain Managers
+// or store logins (Kevan, 2026-12-28; the database agrees, 0319).
+const audits = (el: ReactNode) => (
+  <RequirePermRole allow={['owner', 'regional_manager', 'executive']}>{s(el)}</RequirePermRole>
+)
 const mgr = (el: ReactNode) => (
   <RequireRole allow={['owner', 'manager']}>{s(el)}</RequireRole>
 )
@@ -329,10 +334,10 @@ export const router = createBrowserRouter([
 
           { path: 'site-reviews', element: <RequirePermRole allow={['owner', 'regional_manager', 'executive']}>{s(<SiteReviewsPage />)}</RequirePermRole> },
           // Audits from before the grading changed on 2026-12-28 are under /old.
-          { path: 'site-audits', element: mgr(<SiteAuditsNewPage />) },
-          { path: 'site-audits/old', element: mgr(<OldSiteAuditsPage />) },
+          { path: 'site-audits', element: audits(<SiteAuditsNewPage />) },
+          { path: 'site-audits/old', element: audits(<OldSiteAuditsPage />) },
           { path: 'site-audits/older', element: <Navigate to="/app/site-audits/old?view=earlier" replace /> },
-          { path: 'site-audits/:id', element: mgr(<SiteAuditsNewPage />) },
+          { path: 'site-audits/:id', element: audits(<SiteAuditsNewPage />) },
           // Site Audits' addresses before each form went live, still in earlier emails.
           { path: 'site-audit-new', element: <Navigate to="/app/site-audits" replace /> },
           { path: 'site-audit-new/:id', element: <SiteAuditNewRedirect /> },

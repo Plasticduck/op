@@ -220,7 +220,8 @@ src/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
                             per diem, mileage, event pay, capital requests.
-                            Site Audits (/app/site-audits, siteauditnew/): form 2, the bonus program's scoring, for everyone since 2026-12-28 (0317);
+                            Site Audits (/app/site-audits, siteauditnew/): form 2, the bonus program's scoring, since 2026-12-28 (0317);
+                            Admins, Regional Managers and Executives only, never plain Managers or store logins (0319: page, tables, files, photos);
                             both forms in siteauditnew/form.ts + a copy in site-audit-new-notify/report.ts, told apart by site_audits_v2.form_version.
                             Old Site Audits (/app/site-audits/old): form 1 (Nov 20 to Dec 28, 2026, can still be acknowledged, none can start) and the
                             earliest form (site_audits), marked "old grading system" on screen and PDF. Bonus NEW pays on Official form 2 audits only;
