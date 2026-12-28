@@ -9,7 +9,7 @@
 // (_shared/staffing.ts); nothing is saved until the manager applies it.
 
 import {
-  dayScheduleWarnings, gmWeekWarnings, headcountBySlot, intervalHours, isoWeekday, SLOT_MIN, toHHMM, toMin, WEEKDAY,
+  dayScheduleWarnings, gmWeekWarnings, headcountBySlot, intervalHours, isoWeekday, QC_ROLE, SLOT_MIN, toHHMM, toMin, WEEKDAY,
   workingIntervals, type Interval, type PlannedShift, type SiteRules, type Slot,
 } from '../_shared/staffing.ts'
 
@@ -129,6 +129,25 @@ export function positionOf(title: string | null, gm: boolean, pay: Person['pay']
   return { position: pay === 'salaried' ? 'AGM' : DEFAULT_POSITION, position_set: false }
 }
 
+// The roster title to schedule someone under: the employee card's role, but their schedule
+// position when it says which side they prep ("D/S Prep"), since the role is only "Prep".
+export function titleFor(jobRole: string | null | undefined, roleTitle: string | null | undefined): string | null {
+  const job = (jobRole ?? '').trim()
+  const pos = (roleTitle ?? '').trim()
+  if (job === 'Prep' && /\bprep\b/i.test(pos)) return pos
+  return job || pos || null
+}
+
+// The floor positions share the same shifts; Wash Attendant is the general one.
+export const FLOOR = 'floor positions (QC, Prep, Tunnel Captain, Wash Attendant)'
+
+// Quality control and passenger side prep are one job on Mighty Wash rosters: position QC
+// with Prep on the card. Two of them at once work as QC (never a third, see _shared/staffing);
+// the rest are labeled for the prep spot.
+export const QC_EXTRA = 'P/S Prep'
+const MAX_QC = 2
+const canPrep = (p: Person) => QC_ROLE.test(p.position) && !!p.card?.also_positions.some((x) => /\bprep\b/i.test(x))
+
 // One day someone worked (or was scheduled), site local. ivs are working time only.
 export type Source = 'isolved' | 'timeclock' | 'schedule'
 export type WorkDay = { person: string; date: string; site: string; ivs: Interval[]; hours: number; source: Source }
@@ -202,7 +221,7 @@ export function shiftMenu(r: SiteRules | null, kind: DayKind, withMsa: boolean):
     ? [
       ['Sunday opener', open, open + h(7.5), 'any position', 'Opener'],
       ['Sunday full day', open, Math.min(close, open + h(10)), 'AGM or Supervisor (the GM is off Sunday)', 'Opener'],
-      ['Sunday mid', custOpen, custOpen + h(6.5), 'Wash Attendant', null],
+      ['Sunday mid', custOpen, custOpen + h(6.5), FLOOR, null],
       ['Sunday closer', close - h(7.5), close, 'any position; management closes', 'Closer'],
     ]
     : [
@@ -210,11 +229,11 @@ export function shiftMenu(r: SiteRules | null, kind: DayKind, withMsa: boolean):
       ['Management opener', open, open + h(9.5), 'AGM, Supervisor', 'Opener'],
       ['GM day', open, open + h(10), 'GM (Tuesday to Saturday)', 'Opener'],
       ...(kind === 'saturday' ? [['Saturday day', open + h(1), open + h(9), 'any position', null] as [string, number, number, string, null]] : []),
-      ['Mid', open + h(2.5), open + h(11), 'Wash Attendant', null],
+      ['Mid', open + h(2.5), open + h(11), FLOOR, null],
       ['Closer', close - h(8.5), close, 'any position; management closes', 'Closer'],
       ['Late closer', close - h(7.5), close, 'any position', 'Closer'],
-      ['Evening', close - h(5), close, 'Wash Attendant, part-time', null],
-      ['Short evening', close - h(4), close, 'Wash Attendant, part-time', null],
+      ['Evening', close - h(5), close, `${FLOOR}, part-time`, null],
+      ['Short evening', close - h(4), close, `${FLOOR}, part-time`, null],
     ]
   if (withMsa) {
     if (kind === 'sunday') list.push(['MSA Sunday', custOpen, custClose, 'MSA', null])
@@ -369,7 +388,7 @@ The input is JSON. Times are 24-hour "HH:MM" in the site's local time.
 - days: the dates to schedule. Each has need (how many people must be actively working in each period; lunch doesn't count) from one of: the labor plan (forecast cars by hour, the site's opening and closing minimums and its triggers), with hours_to_allot (the day's planned paid hours); typical (how many usually worked at once on that weekday in recent weeks); or default (no plan or history: the site is assumed open ${DEFAULT_OPEN} to ${DEFAULT_CLOSE} with at least ${DEFAULT_MIN_PEOPLE} people on). shift_set names the list in standard_shifts to build that day from. skipped lists dates not to schedule.
 - standard_shifts: the shifts this company actually works, by day type, set from this site's hours. They come from a real week at one of its car washes: openers 07:00 to 16:00 (management to 16:30), mids 09:30 to 18:00, closers 12:00 or 13:00 to 20:30, part-time evenings 15:30 or 16:30 to 20:30, MSAs 08:00 to 17:00 and 12:00 to 19:00, Saturday days 08:00 to 16:00, Sundays 11:00 to 18:00, 13:00 to 20:30 and the whole day for management. "for" says which positions usually work each one; label marks the opening and closing shifts.
 - rules: the site's planning rules, when it has them: earliest opener, latest closer, customer hours, the GM's weekly target.
-- people: the roster. position is their job (Wash Attendant, MSA, Supervisor, AGM, GM and so on); position_assumed means the roster doesn't say, so it was guessed from pay. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
+- people: the roster. position is their job (GM, AGM, Supervisor, Tunnel Captain, MSA, QC, Prep, Wash Attendant and so on; D/S Prep is driver's side prep, P/S Prep passenger side); position_assumed means the roster doesn't say, so it was guessed from pay. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
 - card: what the manager entered on the person's employee card, when there is one. Where it and usual disagree, the card wins. available lists only the weekdays they're limited on: "not available", or the hours they can work that day (weekdays not listed are open). week_hours (at_least, at_most) and at_most_days shape their week. employment is full-time or part-time. prefers is the shift they want as their home shift. also_works lists other positions they're trained for. can_open and can_close say whether they can open or close the site (true: they can; false: they can't). notes are the manager's own instructions for scheduling them.
 
 How to build it:
@@ -377,12 +396,12 @@ How to build it:
 2. Coverage. In every period of every day, the people actively working must meet need; a person at lunch is not working. Meet need by choosing which standard shifts to use and how many people on each, not by cutting shifts to fit the curve.
 3. Consistency. Give each person a home shift (opener, mid, closer, evening or an MSA shift) and keep them on it, at the same times, on most of the days they work. Use the same set of shifts Monday to Friday unless need clearly differs. A week a manager can read at a glance beats one that matches need to the half hour.
 4. Weekly shape. Full-time people work about 5 shifts of 8 to 9 hours with two days off; part-time people 3 or 4 shifts of 4 to 7.5 hours. Follow each person's usual pattern where there is one (the weekdays they work, their start and end, their weekly hours). Without history, treat hourly people as full-time until the day's hours run out, then use part-time shifts.
-5. Positions. MSA shifts go only to people whose position is MSA or whose card's also_works has MSA; if no one is, leave those shifts out and say so in notes. Each day needs an opening manager and a closing manager: the GM, a salaried person, a Supervisor, someone whose card says can_open (for opening) or can_close (for closing), or someone who usually opens or closes. Never count on someone whose card says can_open false to open, or can_close false to close.
+5. Positions. MSA shifts go only to people whose position is MSA or whose card's also_works has MSA; if no one is, leave those shifts out and say so in notes. Each day needs an opening manager and a closing manager: the GM, a salaried person, a Supervisor, someone whose card says can_open (for opening) or can_close (for closing), or someone who usually opens or closes. Never count on someone whose card says can_open false to open, or can_close false to close. QC, Prep, Tunnel Captain and Wash Attendant are floor positions: they work the same opener, mid, closer and evening shifts and all count toward need. Spread them so the mix holds all day: where the roster allows, have someone who can prep (position D/S Prep, P/S Prep or Prep, or also_works Prep), a QC and an MSA on in both the morning and the evening, and split Tunnel Captains between opening and closing instead of putting them all on one side of the day.
 6. Employee cards. Never schedule anyone on a weekday their card says they're not available, and keep every shift inside the hours their card gives for that day (a window under 4 hours means no shift that day). Never go over week_hours.at_most or at_most_days. Reach week_hours.at_least when need allows. Give people the shift their card prefers as their home shift when you can, and part-time people part-time weeks. Follow card notes unless one would break a rule here; then say in notes which one you couldn't follow and why.
 7. Lunch: every shift longer than 6 hours gets a one-hour unpaid lunch (lunch_start), roughly mid-shift. Stagger lunches so need still holds while someone is at lunch.
 8. Hourly people: at most 40 paid hours in the week, counting here and booked shifts, or fewer when their card says. Never schedule anyone in two places at once.
 9. The GM works the GM day Tuesday to Saturday, about 45 working hours (07:00 to 17:00 with a one-hour lunch), and is off Sunday and Monday, unless the GM's card says otherwise.
-10. Never more than two people labeled QC at the same time.
+10. Never more than two people working as QC at the same time. A QC whose also_works has Prep also preps the passenger side: Operator labels two at a time QC and the rest P/S Prep, so schedule them by need like anyone on the floor.
 11. Hours: meet need without much labor beyond it, and land near hours_to_allot when it's given. Never go below need to save hours.
 12. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
 
@@ -695,7 +714,49 @@ export function cleanDraft(raw: RawAnswer, ctx: Ctx): { suggestions: Suggestion[
     notes.push(`Left out ${left.length} suggested shift${left.length === 1 ? '' : 's'}: ${left.slice(0, 6).join(' ')}${left.length > 6 ? ` And ${left.length - 6} more.` : ''}`)
   }
   out.sort((x, y) => x.day_index - y.day_index || x.start_time.localeCompare(y.start_time))
-  return { suggestions: out, notes }
+  return { suggestions: labelQc(out, ctx), notes }
+}
+
+// Which of the day's QC / passenger side prep people are labeled QC. First enough of them
+// to keep one QC on all day, then a second wherever that never makes three; the others are
+// labeled for prep. QC shifts already on the schedule, and people who only work QC, count first.
+export function labelQc(list: Suggestion[], ctx: Ctx): Suggestion[] {
+  const who = new Map(ctx.people.map((p) => [p.id, p]))
+  const flexible = (s: Suggestion) => { const p = who.get(s.employee_id); return !!p && canPrep(p) }
+  const span = (s: Suggestion): [number, number] => [toMin(s.start_time), toMin(s.end_time)]
+  const asPrep = new Set<Suggestion>()
+  for (const d of ctx.days) {
+    const flex = list.filter((s) => s.day_index === d.index && flexible(s))
+    if (!flex.length) continue
+    const qc: [number, number][] = [
+      ...ctx.fixed.filter((f) => f.date === d.date && !f.site && !f.lunch && QC_ROLE.test(f.role ?? '')).map((f): [number, number] => {
+        const a = toMin(f.start)
+        const b = toMin(f.end)
+        return [a, b <= a ? b + 1440 : b]
+      }),
+      ...list.filter((s) => s.day_index === d.index && !flexible(s) && QC_ROLE.test(s.role_label ?? '')).map(span),
+    ]
+    const onAt = (t: number) => qc.filter(([a, b]) => a <= t && t < b).length
+    // The most QC on at once during a shift: only changes where one starts.
+    const room = ([a, b]: [number, number]) => Math.max(onAt(a), ...qc.filter(([x]) => x > a && x < b).map(([x]) => onAt(x))) < MAX_QC
+    const left = [...flex].sort((x, y) => span(x)[0] - span(y)[0] || span(y)[1] - span(x)[1])
+    const take = (s: Suggestion) => { qc.push(span(s)); left.splice(left.indexOf(s), 1) }
+    const end = Math.max(...flex.map((s) => span(s)[1]))
+    let t = Math.min(...flex.map((s) => span(s)[0]))
+    while (t < end) {
+      if (onAt(t)) { t = Math.max(...qc.filter(([a, b]) => a <= t && t < b).map(([, b]) => b)); continue }
+      const next = left.filter((s) => span(s)[0] <= t && span(s)[1] > t && room(span(s))).sort((x, y) => span(y)[1] - span(x)[1])[0]
+      if (next) take(next)
+      else t = Math.min(end, ...[...left.map((s) => span(s)[0]), ...qc.map(([a]) => a)].filter((x) => x > t))
+    }
+    for (const s of [...left]) if (room(span(s))) take(s)
+    for (const s of left) asPrep.add(s)
+  }
+  return list.map((s) => {
+    if (!asPrep.has(s)) return s
+    const label = SHIFT_LABELS.find((l) => (s.role_label ?? '').endsWith(' - ' + l))
+    return { ...s, role_label: roleFor(QC_EXTRA, label) }
+  })
 }
 
 // ---- checks ---------------------------------------------------------------------------

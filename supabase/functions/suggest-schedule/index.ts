@@ -30,7 +30,7 @@ import { buildPlan, MW_ACCOUNT, siteLabel, siteZone, zoneNow } from '../_shared/
 import { addDays, isoWeekday, toMin, WEEKDAY, type Interval, type SiteRules } from '../_shared/staffing.ts'
 import {
   answerSchema, cardFor, checkDraft, cleanDraft, draftAsAnswer, flattenAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
-  summarize, SYSTEM_PROMPT, snapshot, typicalCoverage,
+  summarize, SYSTEM_PROMPT, snapshot, titleFor, typicalCoverage,
   type Answer, type Checks, type Ctx, type DayInfo, type Fixed, type Person, type Suggestion, type TimeOff, type WorkDay,
 } from './draft.ts'
 
@@ -266,7 +266,7 @@ async function gather(
   // hourly rate only for hourly people.
   const people: Person[] = emps.map((e, i) => {
     const pay = isolvedPay.get(e.id) ? (isolvedPay.get(e.id) === 'Salary' ? 'salaried' : 'hourly') : e.hourly_rate != null ? 'hourly' : 'salaried'
-    const title = (e.job_role || e.role_title || '').trim() || null
+    const title = titleFor(e.job_role, e.role_title)
     const gm = !!title && GM_ROLE.test(title)
     const name = `${e.first_name} ${(e.last_name ?? '').trim().slice(0, 1)}${e.last_name ? '.' : ''}`.trim()
     return { id: e.id, key: 'p' + (i + 1), name, pay, gm, title, ...positionOf(title, gm, pay), card: cards.get(e.id) ?? null }

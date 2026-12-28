@@ -2,8 +2,8 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1'
 import { dayCoverage, spanSlots, type SiteRules } from '../_shared/staffing.ts'
 import {
-  answerSchema, cardFor, cardSnapshot, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, draftAsAnswer, fitLength, flattenAnswer, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN,
-  parseTime, positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, typicalCoverage,
+  answerSchema, cardFor, cardSnapshot, checkDraft, cleanDraft, DEFAULT_MIN_PEOPLE, draftAsAnswer, fitLength, flattenAnswer, labelQc, MAX_SHIFT_MIN, mergeSources, midLunch, MIN_SHIFT_MIN,
+  parseTime, positionOf, problemsWorthFixing, runs, shiftMenu, snapshot, summarize, titleFor, typicalCoverage,
   type Card, type Ctx, type DayInfo, type Person, type RawShift, type WorkDay,
 } from './draft.ts'
 
@@ -437,4 +437,59 @@ Deno.test('snapshot: the card as Claude reads it; also_works MSA turns on MSA sh
   const ben = s.people.find((p) => p.id === 'p3')!
   assertEquals(ben.card, { also_works: ['MSA'] })
   assertEquals(s.people.find((p) => p.id === 'p2')!.card, undefined)
+})
+
+// ---- floor positions -----------------------------------------------------------------
+
+Deno.test('titleFor: the role, or the schedule position when it says which side they prep', () => {
+  assertEquals(titleFor('Prep', 'D/S Prep'), 'D/S Prep')
+  assertEquals(titleFor('Prep', 'Cashier'), 'Prep')
+  assertEquals(titleFor('QC', 'D/S Prep'), 'QC')
+  assertEquals([titleFor(null, 'MSA'), titleFor(' ', null)], ['MSA', null])
+})
+
+Deno.test('labelQc: a QC on all day, never three at once, the rest on passenger side prep', () => {
+  const qc = (n: number, also = ['Prep']): Person => ({ id: 'q' + n, key: 'q' + n, name: 'Q' + n, pay: 'hourly', gm: false, title: 'QC', position: 'QC', position_set: true, card: also.length ? card({ also_positions: also }) : null })
+  const crew = [1, 2, 3, 4, 5, 6].map((n) => qc(n))
+  const mk = (n: number, start: string, end: string, label: string | null = null, day = WEEK[0]) => shift('q' + n, day, start, end, null, label ? 'QC - ' + label : 'QC')
+  const at = (ctx: Ctx, raw: RawShift[]) => Object.fromEntries(cleanDraft({ shifts: raw, notes: [] }, ctx).suggestions.map((s) => [s.employee_id, s.role_label]))
+  const full = [mk(1, '07:00', '16:00', 'Opener'), mk(2, '07:00', '16:00', 'Opener'), mk(3, '09:30', '18:00'), mk(4, '12:00', '20:30', 'Closer'), mk(5, '12:00', '20:30', 'Closer'), mk(6, '16:30', '20:30')]
+  const got = at(ctxWith({ people: crew }), full)
+  assertEquals(got, { q1: 'QC - Opener', q2: 'P/S Prep - Opener', q3: 'P/S Prep', q4: 'QC - Closer', q5: 'P/S Prep - Closer', q6: 'QC' })
+  // No QC warning from the labor plan's own check.
+  const ctx = ctxWith({ people: crew }, true)
+  const w = checkDraft(ctx, cleanDraft({ shifts: full, notes: [] }, ctx).suggestions).days.flatMap((d) => d.warnings)
+  assert(!w.some((x) => /QC are scheduled/.test(x)), w.join(' | '))
+  // Two at once are both QC; a QC already on the schedule takes one of the two places.
+  assertEquals(at(ctxWith({ people: crew }), full.slice(0, 2)), { q1: 'QC - Opener', q2: 'QC - Opener' })
+  const fixed = [{ person: 'x', date: WEEK[0], start: '07:00', end: '16:00', role: 'QC', lunch: false, site: null }]
+  assertEquals(Object.values(at(ctxWith({ people: crew, fixed }), full.slice(0, 2))).filter((r) => r!.startsWith('QC')).length, 1)
+  // People who only work QC keep the label; days are separate; other positions are untouched.
+  const only = ctxWith({ people: [qc(1, []), qc(2, []), qc(3), ...people] })
+  assertEquals(at(only, [mk(1, '07:00', '16:00'), mk(2, '07:00', '16:00'), mk(3, '07:00', '16:00'), shift('p2', WEEK[0], '07:00', '16:00', null, 'Wash Attendant')]),
+    { q1: 'QC', q2: 'QC', q3: 'P/S Prep', 'emp-2': 'Wash Attendant' })
+  assertEquals(labelQc([], only), [])
+  // A gap in the middle of the day doesn't stop the evening from getting its QC.
+  assertEquals(at(ctxWith({ people: crew }), [mk(1, '07:00', '11:00'), mk(2, '15:00', '20:30'), mk(3, '15:00', '20:30'), mk(4, '15:30', '20:30')]), { q1: 'QC', q2: 'QC', q3: 'QC', q4: 'P/S Prep' })
+})
+
+Deno.test('labelQc: random days never put three QC on, or leave QC off while one could be on', () => {
+  let seed = 7
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+  const crew: Person[] = Array.from({ length: 9 }, (_, i) => ({ id: 'q' + i, key: 'q' + i, name: 'Q' + i, pay: 'hourly', gm: false, title: 'QC', position: 'QC', position_set: true, card: card({ also_positions: ['Prep'] }) }))
+  for (let k = 0; k < 300; k++) {
+    const raw = crew.slice(0, 1 + rnd(9)).map((p) => {
+      const a = 420 + 30 * rnd(20)
+      const b = Math.min(1230, a + 240 + 30 * rnd(11))
+      const hm = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+      return shift(p.key, WEEK[0], hm(a), hm(b), null, 'QC')
+    })
+    const s = cleanDraft({ shifts: raw, notes: [] }, ctxWith({ people: crew })).suggestions
+    for (let t = 420; t < 1230; t += 30) {
+      const on = s.filter((x) => parseTime(x.start_time)! <= t && t < parseTime(x.end_time)!)
+      const n = on.filter((x) => x.role_label === 'QC').length
+      assert(n <= 2, 'three QC')
+      assert(!on.length || n >= 1, 'no QC at ' + t)
+    }
+  }
 })
