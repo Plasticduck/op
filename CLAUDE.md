@@ -220,6 +220,8 @@ src/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
                             per diem, mileage, event pay, capital requests.
+                            The Operations - Admin menu section is closed to Manager level (0320): its pages never list 'manager', and
+                            violations + GM bonus records need auth_above_manager() or a page grant.
                             Site Audits (/app/site-audits, siteauditnew/): form 2, the bonus program's scoring, since 2026-12-28 (0317);
                             Admins, Regional Managers and Executives only, never plain Managers or store logins (0319: page, tables, files, photos);
                             both forms in siteauditnew/form.ts + a copy in site-audit-new-notify/report.ts, told apart by site_audits_v2.form_version.

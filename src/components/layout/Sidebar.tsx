@@ -214,22 +214,24 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Never Manager level, store logins included (Kevan, 2026-12-28). The database keeps
+    // Violations, Site Audits and bonus records to the same people (0319, 0320).
     label: 'Operations - Admin',
-    roles: ['owner', 'manager', 'regional_manager', 'executive'],
+    roles: ['owner', 'regional_manager', 'executive', 'finance', 'corporate_display'],
     items: [
       {
         // Shared files, like OneDrive (migration 0294). Top of the section, Kevan 2026-12-16.
         to: '/app/development',
         label: 'Development',
         icon: FolderOpen,
-        roles: ['owner', 'manager', 'regional_manager', 'executive'],
+        roles: ['owner', 'regional_manager', 'executive', 'finance'],
         emails: DEVELOPMENT_EMAILS, // features/development/access.ts; the files load only for dev_reader()
       },
       {
         to: '/app/market-explorer',
         label: 'Market Explorer',
         icon: Globe,
-        roles: ['owner', 'manager'],
+        roles: ['owner', 'regional_manager', 'executive', 'finance', 'corporate_display'],
       },
       {
         // CoreNav's expansion map (Mighty Wash). Each person signs in to CoreNav.
@@ -302,7 +304,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/app/violations',
         label: 'Violations',
         icon: AlertTriangle,
-        roles: ['owner', 'manager'],
+        roles: ['owner', 'regional_manager', 'executive', 'finance'],
       },
       {
         to: '/app/site-reviews',
