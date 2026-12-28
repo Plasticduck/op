@@ -97,7 +97,10 @@ but not what RLS allows. See **Access control** below.
   card (`employee_cards`, migration 0292: availability by weekday, min/max hours, max days,
   preferred shift, other positions, can open/close, notes). Card availability and max hours/days
   are rules (shifts outside the hours are trimmed or dropped in `cleanDraft`, limits flagged in
-  `checkDraft`); the rest steers the prompt. It never saves; the manager applies it. Prompt,
+  `checkDraft`); the rest steers the prompt. Positions come from `employees.job_role` (a Prep's side
+  from the schedule position `role_title`, "D/S Prep"); a QC whose card also works Prep is quality
+  control / passenger side prep, and `labelQc` labels at most two QC at once and the rest P/S Prep.
+  It never saves; the manager applies it. Prompt,
   cleaning and checks in its `draft.ts` (tests: `draft_test.ts`).
   Conversation history: each person's Operator AI conversations are kept in
   `ai_conversations` / `ai_messages` (migration 0237, RLS: their own only; the app can
