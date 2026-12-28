@@ -12,6 +12,7 @@ import {
   normalizeAnswers,
   normalizeResponses,
   redItems,
+  officialText,
   resultDetail,
   sectionNote,
 } from '@/features/opssuite/siteauditnew/form'
@@ -77,7 +78,7 @@ export async function buildSiteAuditNewPdf(audit: SiteAuditV2, logo: PdfLogo | n
   const when = audit.submitted_at ?? audit.created_at
   const site = audit.location?.name ?? '-'
   return buildSiteReviewPdf({
-    title: form.doc,
+    title: form.doc + (audit.official == null ? '' : ` (${officialText(audit.official)})`),
     siteName: site,
     date: when,
     metaLine: ['Site: ' + site, 'Date: ' + format(new Date(when), 'MMM d, yyyy h:mm a'), 'Auditor: ' + (audit.auditor_name ?? '-')].join('  |  '),

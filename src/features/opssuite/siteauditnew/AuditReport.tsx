@@ -8,7 +8,7 @@ import { siteAuditsV2, type SiteAuditV2 } from '@/lib/queries/siteAuditsV2'
 import { openPdfInNewTab } from '@/lib/reports/siteReviewPdf'
 import { loadPdfLogo } from '@/lib/pdfLogo'
 import { formFor, gradeAudit, itemKey, normalizeAnswers, type AuditResult } from './form'
-import { AuditPhotos, RatingPill, ResultBox, ReviewPill, SectionChip } from './parts'
+import { AuditPhotos, RatingPill, ResultBox, OfficialPill, ReviewPill, SectionChip } from './parts'
 import { WorkOrderCard } from './WorkOrdersPanel'
 import { ReviewPanel } from './ReviewPanel'
 import { useSiteRms } from './useSiteRms'
@@ -71,7 +71,7 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight text-ink">
-            Site audit: {audit.location?.name ?? 'Site'} <ReviewPill status={audit.review_status} />
+            Site audit: {audit.location?.name ?? 'Site'} {audit.official != null && <OfficialPill official={audit.official} />} <ReviewPill status={audit.review_status} />
           </h1>
           <p className="mt-0.5 text-sm text-ink-muted">
             {dateTime(audit.submitted_at ?? audit.created_at)} · Audited by {audit.auditor_name ?? 'unknown'}
@@ -89,7 +89,7 @@ export function AuditReport({ audit, onChanged }: { audit: SiteAuditV2; onChange
         </div>
       </div>
 
-      <ResultBox result={result} />
+      <ResultBox result={result} official={audit.official} />
 
       <ReviewPanel key={audit.review_status ?? ''} audit={audit} rms={rms} onChanged={onChanged} />
 

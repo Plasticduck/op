@@ -30,7 +30,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { Resend } from 'npm:resend@4'
 import { jsPDF } from 'npm:jspdf@4.2.1'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
-import { deductions, fmtPercent, fmtPoints, formFor, gradeTone, itemKey, normalizeAnswers, renderAuditNew, sectionStatus, type Answer } from './report.ts'
+import { auditDoc, deductions, fmtPercent, fmtPoints, formFor, gradeTone, itemKey, normalizeAnswers, renderAuditNew, sectionStatus, type Answer } from './report.ts'
 import { openWorkOrdersForSite } from '../_shared/maintainx_site.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -262,6 +262,7 @@ async function buildPdf(svc: Any, audit: Any, answers: Record<string, Answer>, s
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true })
   renderAuditNew(doc, {
     form: formFor(audit.form_version),
+    official: audit.official,
     metaLine: ['Site: ' + (site || '-'), 'Date: ' + central(audit.submitted_at ?? audit.created_at), 'Auditor: ' + (audit.auditor_name ?? '-')].join('  |  '),
     logo,
     banner: { title: o.title, detail: o.detail, tone: o.tone },
@@ -437,6 +438,7 @@ Deno.serve(async (req) => {
   if (a.account_id !== MIGHTY_WASH) return json({ ok: true, skipped: 'not_mighty_wash' }, 200, origin)
 
   const form = formFor(a.form_version)
+  const doc = auditDoc(form, a.official)
   const answers = normalizeAnswers(a.answers, form)
   const site = String(a.location?.name ?? '').trim()
   const reds = Object.values(answers).filter((x) => x.value === 'fail').length
@@ -456,8 +458,8 @@ Deno.serve(async (req) => {
   if (isAck) {
     if (a.review_status !== 'complete' || !a.completed_by) return json({ error: 'not_acknowledged' }, 409, origin)
     const by = `${a.completed_role === 'admin' ? 'Admin' : 'RM'} ${a.completed_by_name ?? 'unknown'}`
-    const text = `${form.doc} at ${site || 'site'} has been acknowledged by ${by}. ${reds ? `${reds} red item${reds === 1 ? '' : 's'} answered` : 'Nothing red'}; marked complete. Full PDF report emailed.`
-    const subject = `${form.doc}${site ? ': ' + site : ''} · Acknowledged by ${a.completed_by_name ?? 'unknown'}`
+    const text = `${doc} at ${site || 'site'} has been acknowledged by ${by}. ${reds ? `${reds} red item${reds === 1 ? '' : 's'} answered` : 'Nothing red'}; marked complete. Full PDF report emailed.`
+    const subject = `${doc}${site ? ': ' + site : ''} · Acknowledged by ${a.completed_by_name ?? 'unknown'}`
     if (body.dryRun) return json({ dryRun: true, event: 'acknowledged', email: { to: emailTo, subject }, sms: { to: smsTo, text } }, 200, origin)
     if (claims) {
       const { data: claimed } = await svc.from('site_audits_v2').update({ ack_notified_at: new Date().toISOString() }).eq('id', auditId).is('ack_notified_at', null).select('id')
@@ -477,7 +479,7 @@ Deno.serve(async (req) => {
       const role = a.completed_role === 'admin' ? 'an Admin' : 'the Regional Manager'
       const html = `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111;max-width:560px;margin:0 auto;padding:24px;">
-        <h2 style="margin:0 0 16px;font-size:20px;">${form.doc} acknowledged${site ? ': ' + esc(site) : ''}</h2>
+        <h2 style="margin:0 0 16px;font-size:20px;">${doc} acknowledged${site ? ': ' + esc(site) : ''}</h2>
         <div style="border:1px solid #15803d;background:#dcfce7;border-radius:6px;padding:12px 16px;margin:0 0 16px;">
           <p style="margin:0;font-size:16px;font-weight:700;color:#15803d;">Complete</p>
           <p style="margin:4px 0 0;font-size:14px;">Acknowledged by ${esc(a.completed_by_name ?? 'unknown')} (${role})${a.completed_at ? ' on ' + esc(central(a.completed_at)) : ''}.</p>
@@ -537,8 +539,8 @@ Deno.serve(async (req) => {
   // No link: carriers filtered the first one that had a link (Twilio 30007), while
   // this sender's link-free texts all deliver. The email has the link.
   const redList = o.failedItems.length ? ` Red: ${o.failedItems.join(', ')}.` : ''
-  const text = `${form.doc}: ${site || 'site'}. ${o.short}.${redList}${followUpText} By ${a.auditor_name ?? 'unknown'}. Full PDF report emailed.`
-  const subject = `${form.doc}${site ? ': ' + site : ''} · ${o.short}`
+  const text = `${doc}: ${site || 'site'}. ${o.short}.${redList}${followUpText} By ${a.auditor_name ?? 'unknown'}. Full PDF report emailed.`
+  const subject = `${doc}${site ? ': ' + site : ''} · ${o.short}`
   if (body.dryRun) return json({ dryRun: true, event: 'submitted', email: { to: emailTo, subject }, sms: { to: smsTo, text } }, 200, origin)
 
   // preview: true builds the emailed PDF and returns it, sending nothing (and
@@ -576,7 +578,7 @@ Deno.serve(async (req) => {
     const rows: [string, string][] = [['Site', site || '-'], ['Auditor', a.auditor_name ?? '-'], ['Submitted', central(a.submitted_at)]]
     const html = `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111;max-width:560px;margin:0 auto;padding:24px;">
-        <h2 style="margin:0 0 16px;font-size:20px;">${form.doc}${site ? ': ' + esc(site) : ''}</h2>
+        <h2 style="margin:0 0 16px;font-size:20px;">${doc}${site ? ': ' + esc(site) : ''}</h2>
         <div style="border:1px solid ${color};background:${bg};border-radius:6px;padding:12px 16px;margin:0 0 16px;">
           <p style="margin:0;font-size:20px;font-weight:700;color:${color};">${esc(o.title.replace(/\s+/g, ' '))}</p>
           <p style="margin:4px 0 0;font-size:14px;">${esc(o.detail)}</p>

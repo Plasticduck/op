@@ -6,6 +6,7 @@ import {
   fmtPoints,
   fmtScore,
   gradeTone,
+  officialText,
   resultDetail,
   sectionNote,
   type AuditForm,
@@ -56,6 +57,16 @@ export function RatingPill({ value }: { value: Rating | null }) {
   if (!value) return <span className="shrink-0 rounded-md bg-content px-2 py-0.5 text-xs font-semibold text-ink-muted">Not rated</span>
   const p = RATING_PILL[value]
   return <span className={cn('shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold', TONE_PILL[p.tone])}>{p.label}</span>
+}
+
+// Official audits count toward the GM bonus; unofficial ones don't.
+export function OfficialPill({ official }: { official: boolean | null }) {
+  if (official == null) return null
+  return (
+    <span className={cn('inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-semibold', official ? 'bg-accent-soft text-accent' : 'bg-ink/10 text-ink-muted')}>
+      {officialText(official)}
+    </span>
+  )
 }
 
 // Where a submitted audit is in its follow-up: waiting on the Regional Manager to
@@ -126,9 +137,10 @@ export function AuditPhotos({ paths, small }: { paths: string[]; small?: boolean
 }
 
 // What the audit is worth to the site's GM, on the form that decides a bonus.
-function BonusLine({ result }: { result: AuditResult }) {
+function BonusLine({ result, official }: { result: AuditResult; official?: boolean | null }) {
   const rule = result.form.bonus
   if (!rule || result.bonus == null) return null
+  if (official === false) return <p className="mt-1 text-sm font-medium text-ink">Unofficial: doesn't count toward the bonus.</p>
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 })
   return (
     <p className="mt-1 text-sm font-medium text-ink">
@@ -140,7 +152,7 @@ function BonusLine({ result }: { result: AuditResult }) {
 
 // The audit's result: the grade (or FAILED on Safety), the points, and which
 // sections failed. While items are still unrated it shows the score so far.
-export function ResultBox({ result, className }: { result: AuditResult; className?: string }) {
+export function ResultBox({ result, className, official }: { result: AuditResult; className?: string; official?: boolean | null }) {
   const { form } = result
   const score = form.itemPoints == null
     ? <>{fmtScore(result.points, form).replace(' / 100', '')} <span className="text-base font-medium text-ink-muted">/ 100</span></>
@@ -155,7 +167,7 @@ export function ResultBox({ result, className }: { result: AuditResult; classNam
             ? resultDetail(result).replace(' passed.', ` passed (${fmtPoints(result.points)} points).`)
             : `Operational score: ${fmtScore(result.points, form)}. ${resultDetail(result)}`}
         </p>
-        <BonusLine result={result} />
+        <BonusLine result={result} official={official} />
       </div>
     )
   }
@@ -181,7 +193,7 @@ export function ResultBox({ result, className }: { result: AuditResult; classNam
           {score}
         </p>
         <p className="text-sm text-ink-muted">{resultDetail(result)}</p>
-        <BonusLine result={result} />
+        <BonusLine result={result} official={official} />
       </div>
     </div>
   )

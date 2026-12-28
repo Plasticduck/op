@@ -17,6 +17,7 @@ import {
   gradeTone,
   itemKey,
   normalizeAnswers,
+  officialText,
   type AuditAnswers,
   type ItemAnswer,
   type Rating,
@@ -41,6 +42,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
   const LIST = form.path
   const [answers, setAnswers] = useState<AuditAnswers>(() => normalizeAnswers(audit.answers, form))
   const [locationId, setLocationId] = useState(audit.location_id)
+  const [official, setOfficial] = useState(audit.official)
   const result = useMemo(() => gradeAudit(answers, form), [answers, form])
 
   // The site's open MaintainX work orders, for reference (MaintainX is Mighty Wash's).
@@ -56,7 +58,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
   const [busy, setBusy] = useState(false)
 
   // Autosave. One save at a time, always of the latest answers.
-  const latest = useRef({ answers, locationId })
+  const latest = useRef({ answers, locationId, official })
   const dirty = useRef(false)
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   // Set once submitting starts (or the draft is discarded), so a late save can't follow it.
@@ -69,8 +71,8 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
       if (closed.current || !dirty.current) return true
       dirty.current = false
       setSaveState('saving')
-      const { answers: a, locationId: loc } = latest.current
-      const { data, error: err } = await siteAuditsV2.saveDraft(audit.id, { answers: a as never, location_id: loc })
+      const { answers: a, locationId: loc, official: off } = latest.current
+      const { data, error: err } = await siteAuditsV2.saveDraft(audit.id, { answers: a as never, location_id: loc, official: off })
       if (err) {
         dirty.current = true
         setSaveState('error')
@@ -93,7 +95,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
       mounted.current = true
       return
     }
-    latest.current = { answers, locationId }
+    latest.current = { answers, locationId, official }
     dirty.current = true
     if (saveNow.current) {
       saveNow.current = false
@@ -102,7 +104,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
     }
     const t = setTimeout(() => { void persist() }, 1000)
     return () => clearTimeout(t)
-  }, [answers, locationId, persist])
+  }, [answers, locationId, official, persist])
 
   // Save before the page goes away: the phone's camera opening, switching apps,
   // closing the tab, or leaving the page in the app.
@@ -159,6 +161,11 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
       if (first) document.getElementById('item-' + first)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
+    if (form.asksOfficial && official == null) {
+      setError('Choose Official or Unofficial at the top of the audit.')
+      document.getElementById('audit-official')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
     setConfirming(true)
   }
 
@@ -170,6 +177,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
     const { data, error: err } = await siteAuditsV2.submit(audit.id, {
       answers: answers as never,
       location_id: locationId,
+      official,
       score: r.points,
       grade: r.grade,
       safety_failed: r.safetyFailed,
@@ -208,6 +216,23 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
             <h1 className="text-xl font-semibold tracking-tight text-ink">Site audit: {siteName}</h1>
             <p className="mt-0.5 text-sm text-ink-muted">Started {dateTime(audit.created_at)} · {audit.auditor_name ?? profile?.name}</p>
           </div>
+          <div className="flex flex-wrap items-end gap-3">
+          {form.asksOfficial && (
+            <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
+              Type
+              <Select
+                id="audit-official"
+                value={official == null ? '' : official ? 'yes' : 'no'}
+                onChange={(e) => setOfficial(e.target.value === 'yes')}
+                className={cn('h-9 w-40', official == null && 'border-danger')}
+                aria-label="Official or unofficial"
+              >
+                {official == null && <option value="">Choose…</option>}
+                <option value="yes">{officialText(true)}</option>
+                <option value="no">{officialText(false)}</option>
+              </Select>
+            </label>
+          )}
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Site
             <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} className="h-9 w-56" aria-label="Site">
@@ -215,6 +240,7 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
               {sortedLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </Select>
           </label>
+          </div>
         </div>
         {hasMaintainX && <WorkOrdersSummary state={wo.state} siteName={siteName} onOpen={() => setWoOpen(true)} onRetry={wo.refresh} />}
       </div>
@@ -334,7 +360,12 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
       {confirming && (
         <Modal open onClose={() => { if (!busy) setConfirming(false) }} title="Submit this audit?" size="sm">
           <div className="flex flex-col gap-4">
-            <ResultBox result={result} />
+            <ResultBox result={result} official={official} />
+            {official != null && (
+              <p className="text-sm font-medium text-ink">
+                {official ? "This is an official audit. It counts toward the site's bonus." : "This is an unofficial audit. It doesn't count toward the site's bonus."}
+              </p>
+            )}
             <p className="text-sm text-ink-muted">Once it's submitted, the audit can't be changed. {form.version === 2 ? 'While only you have this page, the email and text go only to you, and you acknowledge it.' : "It's emailed and texted to leadership and the site's Regional Manager, who acknowledges it."}</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Keep editing</Button>

@@ -12,7 +12,7 @@ export type SiteAuditV2 = T['Row'] & { location: { name: string } | null }
 const SEL = '*, location:locations(name)'
 const tbl = () => supabase.from('site_audits_v2')
 
-export type SubmitAudit = Pick<T['Update'], 'answers' | 'location_id' | 'score' | 'grade' | 'safety_failed' | 'failed_sections' | 'auditor_name'>
+export type SubmitAudit = Pick<T['Update'], 'answers' | 'location_id' | 'official' | 'score' | 'grade' | 'safety_failed' | 'failed_sections' | 'auditor_name'>
 
 // A site's region and its Regional Manager this quarter (migration 0248). user_id
 // is null when the region is vacant or the name matches no RM login.
@@ -26,10 +26,10 @@ export const siteAuditsV2 = {
   listMyDrafts: (userId: string, version: number) =>
     tbl().select(SEL).eq('form_version', version).eq('status', 'draft').eq('auditor_id', userId).order('updated_at', { ascending: false }),
   get: (id: string) => tbl().select(SEL).eq('id', id).maybeSingle(),
-  start: (row: { form_version: number; account_id: string; location_id: string; auditor_id: string; auditor_name: string | null }) =>
+  start: (row: { form_version: number; account_id: string; location_id: string; official: boolean | null; auditor_id: string; auditor_name: string | null }) =>
     tbl().insert(row).select('id').single(),
   // Null data means the row is no longer a draft (submitted from another tab) or gone.
-  saveDraft: (id: string, patch: Pick<T['Update'], 'answers' | 'location_id'>) =>
+  saveDraft: (id: string, patch: Pick<T['Update'], 'answers' | 'location_id' | 'official'>) =>
     tbl().update(patch).eq('id', id).eq('status', 'draft').select('id').maybeSingle(),
   submit: (id: string, payload: SubmitAudit) =>
     tbl().update({ ...payload, status: 'submitted' }).eq('id', id).eq('status', 'draft').select('id').maybeSingle(),

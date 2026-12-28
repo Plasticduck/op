@@ -29,7 +29,7 @@ begin
   insert into t_ids values ('new', r.id);
   update public.site_audits_v2 set form_version = 1 where id = r.id returning * into r;
   if r.form_version <> 2 then raise exception 'FAIL 1: a draft changed forms'; end if;
-  update public.site_audits_v2 set status = 'submitted', score = 96.875, grade = 'A', safety_failed = false where id = r.id returning * into r;
+  update public.site_audits_v2 set status = 'submitted', official = true, score = 96.875, grade = 'A', safety_failed = false where id = r.id returning * into r;
   if r.score <> 96.88 or r.review_status <> 'needs_attention' then raise exception 'FAIL 2: submit gave % %', r.score, r.review_status; end if;
   b := public.bonus_month(current_date);
   if not exists (select 1 from jsonb_array_elements(b->'audits') a where a->>'id' = r.id::text and a->>'form' = '2' and a->'ratings'->>'site.signage' = 'fail')

@@ -102,6 +102,8 @@ export type Form = {
 const FORM_1: Form = { version: 1, doc: 'Site Audit', path: '/app/site-audits', sections: SECTIONS_1, itemPoints: null, sectionPoints: 100 / SECTIONS_1.length }
 const FORM_2: Form = { version: 2, doc: 'Site Audit NEW', path: '/app/site-audit-new', sections: SECTIONS_2, itemPoints: 100 / 32, sectionPoints: 100 / 6 }
 export const formFor = (version: unknown): Form => (version === 2 ? FORM_2 : FORM_1)
+// The audit's name on its email, text and PDF. Form 2 says whether it's official (0315).
+export const auditDoc = (form: Form, official: unknown): string => form.doc + (official === true ? ' (Official)' : official === false ? ' (Unofficial)' : '')
 export const itemKey = (s: Section, it: Section['items'][number]) => it.key ?? `${s.id}.${it.id}`
 
 export type Answer = { value: 'pass' | 'warn' | 'fail' | null; comments: string; photos: string[] }
@@ -177,6 +179,7 @@ function drawPhotoPlaceholder(doc: Any, x: number, y: number, w: number, h: numb
 
 export type RenderInput = {
   form: Form
+  official?: boolean | null // form 2: goes in the title
   metaLine: string
   logo: { dataUrl: string; w: number; h: number } | null
   banner: { title: string; detail: string; tone: Tone }
@@ -216,7 +219,7 @@ export function renderAuditNew(doc: Any, input: RenderInput): void {
   const contentWidth = pageWidth - marginX * 2
 
   doc.setFontSize(18); doc.setFont('helvetica', 'bold'); doc.setTextColor(11, 15, 20)
-  doc.text(input.form.doc, marginX, topMargin)
+  doc.text(auditDoc(input.form, input.official), marginX, topMargin)
   doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 116, 124)
   doc.text(input.metaLine, marginX, topMargin + 7)
   if (input.logo?.dataUrl) {

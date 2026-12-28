@@ -161,6 +161,7 @@ export type AuditForm = {
   path: string
   sections: AuditSection[]
   ratings: Rating[] // the buttons on each item
+  asksOfficial: boolean // starting one asks Official or Unofficial; only official ones pay a bonus
   // What one red item takes off. Null: any red item loses its whole section.
   itemPoints: number | null
   sectionPoints: number
@@ -175,6 +176,7 @@ export const LIVE_FORM: AuditForm = {
   path: '/app/site-audits',
   sections: AUDIT_SECTIONS,
   ratings: ['pass', 'warn', 'fail'],
+  asksOfficial: false,
   itemPoints: null,
   sectionPoints: 100 / AUDIT_SECTIONS.length,
   bonus: null,
@@ -186,11 +188,15 @@ export const NEW_FORM: AuditForm = {
   path: '/app/site-audit-new',
   sections: SECTIONS_2,
   ratings: ['pass', 'fail'],
+  asksOfficial: true,
   itemPoints: 100 / 32,
   sectionPoints: 100 / SECTIONS_2.filter((s) => !s.failsAudit).length,
   bonus: { max: 400, passing: 70 },
 }
 export const formFor = (version: number | null | undefined): AuditForm => (version === 2 ? NEW_FORM : LIVE_FORM)
+
+// Whether an audit counts (site_audits_v2.official); '' on a form that doesn't ask, or not picked yet.
+export const officialText = (v: boolean | null | undefined) => (v == null ? '' : v ? 'Official' : 'Unofficial')
 
 export const itemKey = (section: AuditSection, item: AuditItem) => item.key ?? `${section.id}.${item.id}`
 

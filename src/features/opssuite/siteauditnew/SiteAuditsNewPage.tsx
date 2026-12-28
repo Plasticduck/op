@@ -19,8 +19,8 @@ import { exportExcel, exportPdf, type ExportColumn } from '@/lib/opsExport'
 import { openPdfInNewTab } from '@/lib/reports/siteReviewPdf'
 import { OpsToolbar } from '../OpsToolbar'
 import { useOpsTable } from '../useOpsTable'
-import { LIVE_FORM, fmtPercent, fmtPoints, fmtScore, formFor, gradeAudit, normalizeAnswers, redItems, rmShort, type AuditForm } from './form'
-import { GradePill, ReviewPill } from './parts'
+import { LIVE_FORM, fmtPercent, fmtPoints, fmtScore, formFor, gradeAudit, normalizeAnswers, officialText, redItems, rmShort, type AuditForm } from './form'
+import { GradePill, OfficialPill, ReviewPill } from './parts'
 import { AuditEditor } from './AuditEditor'
 import { AuditReport } from './AuditReport'
 import { useSiteRms } from './useSiteRms'
@@ -177,6 +177,7 @@ function AuditList({ form }: { form: AuditForm }) {
   const rmName = (a: SiteAuditV2) => (rms ? rmShort(rms.get(a.location_id)) : '…')
   const exportColumns: ExportColumn<SiteAuditV2>[] = [
     ...EXPORT_COLUMNS,
+    ...(form.asksOfficial ? [{ header: 'Type', value: (r: SiteAuditV2) => officialText(r.official) }] : []),
     { header: 'Status', value: (r) => (r.review_status === 'needs_attention' ? 'Needs attention' : 'Complete') },
     { header: 'Red items', value: (r) => redCount(r) },
     { header: tab === 'complete' ? 'Completed by' : 'Regional Manager', value: (r) => (r.review_status === 'complete' ? completedText(r) : rmName(r)) },
@@ -187,21 +188,22 @@ function AuditList({ form }: { form: AuditForm }) {
   const site: Col = { header: 'Site', cell: (a) => a.location?.name ?? '—', className: 'font-medium text-ink' }
   const submitted: Col = { header: 'Submitted', cell: (a) => shortDate(a.submitted_at) }
   const grade: Col = { header: 'Grade', cell: (a) => <GradePill grade={a.grade} safetyFailed={a.safety_failed} />, className: '' }
+  const type: Col[] = form.asksOfficial ? [{ header: 'Type', cell: (a) => <OfficialPill official={a.official} />, className: '' }] : []
   const columns: Col[] = tab === 'needs_attention'
     ? [
-        site, submitted, grade,
+        site, ...type, submitted, grade,
         { header: 'Red items', cell: (a) => <span className={redCount(a) ? 'font-semibold text-danger' : 'text-ink-muted'}>{redCount(a)}</span>, className: '' },
         { header: 'Waiting on', cell: rmName, className: 'text-ink' },
         { header: 'Open', cell: (a) => daysText(daysSince(a.submitted_at)) },
       ]
     : tab === 'complete'
       ? [
-          site, submitted, grade,
+          site, ...type, submitted, grade,
           { header: 'Completed by', cell: completedText, className: 'text-ink' },
           { header: 'Completed', cell: (a) => shortDate(a.completed_at ?? a.submitted_at) },
         ]
       : [
-          site,
+          site, ...type,
           { header: 'Date', cell: (a) => shortDate(a.submitted_at) },
           { header: 'Auditor', cell: (a) => a.auditor_name ?? '—' },
           { header: 'Score', cell: scoreText, className: 'text-ink' },
@@ -245,7 +247,7 @@ function AuditList({ form }: { form: AuditForm }) {
         title={form.name}
         subtitle={form.itemPoints == null
           ? `Graded audits: ${form.sections.length} sections worth ${fmtPoints(form.sectionPoints)} points each. A red item fails its section, and a red Safety item fails the whole audit. Each one waits for the site's Regional Manager to acknowledge it.`
-          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page, and its audits are the ones Bonus NEW uses.`}
+          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page, and its official audits are the ones Bonus NEW uses.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {form.version === 1 && (
@@ -269,7 +271,7 @@ function AuditList({ form }: { form: AuditForm }) {
               return (
                 <li key={d.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-ink">{d.location?.name ?? 'Site'}</p>
+                    <p className="flex items-center gap-2 text-sm font-medium text-ink"><span className="truncate">{d.location?.name ?? 'Site'}</span><OfficialPill official={d.official} /></p>
                     <p className="text-xs text-ink-muted">{r.rated} of {r.total} rated · Saved {dateTime(d.updated_at)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -377,6 +379,7 @@ function AuditList({ form }: { form: AuditForm }) {
                   <span className="min-w-0">
                     <span className="flex items-center gap-2">
                       <span className="truncate font-medium text-ink">{a.location?.name ?? '—'}</span>
+                      <OfficialPill official={a.official} />
                       {tab === 'history' && <ReviewPill status={a.review_status} />}
                     </span>
                     <span className="block text-xs text-ink-muted">{mobileLine(a)}</span>
@@ -396,17 +399,20 @@ function AuditList({ form }: { form: AuditForm }) {
   )
 }
 
-// Pick the site, and the audit is saved as a draft from then on.
+// Pick the site, then (on a form that asks) Official or Unofficial, and the audit is saved
+// as a draft from then on.
 function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void }) {
   const navigate = useNavigate()
   const { profile } = useAuth()
   const { locations, activeLocation } = useLocations()
   const sorted = useMemo(() => [...locations].sort((a, b) => compareLocationName(a.name, b.name)), [locations])
   const [locationId, setLocationId] = useState(activeLocation?.id ?? '')
+  const [askOfficial, setAskOfficial] = useState(false) // the second step
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const siteName = sorted.find((l) => l.id === locationId)?.name ?? 'Site'
 
-  const start = async () => {
+  const start = async (official: boolean | null) => {
     if (!profile || !locationId) return
     setBusy(true)
     setError(null)
@@ -414,6 +420,7 @@ function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void })
       form_version: form.version,
       account_id: profile.account_id,
       location_id: locationId,
+      official,
       auditor_id: profile.id,
       auditor_name: profile.name,
     })
@@ -423,6 +430,35 @@ function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void })
       return
     }
     navigate(`${form.path}/${data.id}`)
+  }
+
+  if (askOfficial) {
+    return (
+      <Modal open onClose={onClose} title={`${siteName}: official or unofficial?`} size="sm">
+        <div className="flex flex-col gap-3">
+          {([
+            [true, "Counts toward the site's bonus."],
+            [false, "Doesn't count toward the bonus. Use it for practice or a check-in."],
+          ] as const).map(([value, text]) => (
+            <button
+              key={String(value)}
+              type="button"
+              disabled={busy}
+              onClick={() => void start(value)}
+              className="rounded-md border border-border bg-card px-4 py-3 text-left transition hover:border-accent hover:bg-content focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
+            >
+              <span className="block text-base font-semibold text-ink">{officialText(value)}</span>
+              <span className="block text-sm text-ink-muted">{text}</span>
+            </button>
+          ))}
+          <p className="text-xs text-ink-muted">{busy ? 'Starting…' : 'You can change this until the audit is submitted.'}</p>
+          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" disabled={busy} onClick={() => { setError(null); setAskOfficial(false) }}>Back</Button>
+          </div>
+        </div>
+      </Modal>
+    )
   }
 
   return (
@@ -440,7 +476,9 @@ function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void })
         {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button disabled={!locationId || busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Start audit'}</Button>
+          {form.asksOfficial
+            ? <Button disabled={!locationId} onClick={() => setAskOfficial(true)}>Next</Button>
+            : <Button disabled={!locationId || busy} onClick={() => void start(null)}>{busy ? 'Starting…' : 'Start audit'}</Button>}
         </div>
       </div>
     </Modal>

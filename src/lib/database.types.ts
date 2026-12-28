@@ -16627,6 +16627,7 @@ export type Database = {
           location_id: string
           notified_at: string | null
           notify_result: Json | null
+          official: boolean | null
           review_status: string | null
           rm_note: string | null
           rm_responses: NonNullable<Json>
@@ -16657,6 +16658,7 @@ export type Database = {
           location_id: string
           notified_at?: string | null
           notify_result?: Json | null
+          official?: boolean | null
           review_status?: string | null
           rm_note?: string | null
           rm_responses?: NonNullable<Json>
@@ -16686,6 +16688,7 @@ export type Database = {
           location_id?: string
           notified_at?: string | null
           notify_result?: Json | null
+          official?: boolean | null
           review_status?: string | null
           rm_note?: string | null
           rm_responses?: NonNullable<Json>
