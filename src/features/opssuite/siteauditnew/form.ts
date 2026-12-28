@@ -1,7 +1,7 @@
 // The site audit forms: the questions and how an audit is graded. A row's
 // form_version says which one it was taken on (formFor). Every item is rated green
-// (pass), yellow (needs attention: noted, takes nothing off) or red (fail). A red
-// item in Safety fails the whole audit on both, whatever the points.
+// (pass) or red (fail); form 1 also has yellow (needs attention: noted, takes nothing
+// off), which Kevan took off form 2 on 2026-12-28. A red item in Safety fails the whole audit on both, whatever the points.
 //
 // Form 1, Site Audits (live): eight sections worth an equal share of 100 points
 // (12.5). One red item fails its section, so the section earns nothing.
@@ -160,6 +160,7 @@ export type AuditForm = {
   doc: string // one audit, on its PDF
   path: string
   sections: AuditSection[]
+  ratings: Rating[] // the buttons on each item
   // What one red item takes off. Null: any red item loses its whole section.
   itemPoints: number | null
   sectionPoints: number
@@ -173,6 +174,7 @@ export const LIVE_FORM: AuditForm = {
   doc: 'Site Audit',
   path: '/app/site-audits',
   sections: AUDIT_SECTIONS,
+  ratings: ['pass', 'warn', 'fail'],
   itemPoints: null,
   sectionPoints: 100 / AUDIT_SECTIONS.length,
   bonus: null,
@@ -183,6 +185,7 @@ export const NEW_FORM: AuditForm = {
   doc: 'Site Audit NEW',
   path: '/app/site-audit-new',
   sections: SECTIONS_2,
+  ratings: ['pass', 'fail'],
   itemPoints: 100 / 32,
   sectionPoints: 100 / SECTIONS_2.filter((s) => !s.failsAudit).length,
   bonus: { max: 400, passing: 70 },
@@ -201,7 +204,7 @@ export function normalizeAnswers(raw: unknown, form: AuditForm): AuditAnswers {
       const k = itemKey(s, it)
       const a = (src[k] && typeof src[k] === 'object' ? src[k] : {}) as Partial<Record<keyof ItemAnswer, unknown>>
       out[k] = {
-        value: a.value === 'pass' || a.value === 'warn' || a.value === 'fail' ? a.value : null,
+        value: form.ratings.includes(a.value as Rating) ? (a.value as Rating) : null,
         comments: typeof a.comments === 'string' ? a.comments : '',
         photos: Array.isArray(a.photos) ? a.photos.filter((p): p is string => typeof p === 'string') : [],
       }

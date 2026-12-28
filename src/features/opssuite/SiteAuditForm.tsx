@@ -177,15 +177,16 @@ function PassFailRow({
 // The green / yellow / red buttons. Tapping the selected one clears it. `tinted`
 // outlines each unselected button and its icon in its own colour (Site Audit NEW);
 // otherwise unselected buttons are grey.
-export function StatusButtons({ value, onChange, className, tinted }: {
+export function StatusButtons({ value, onChange, className, tinted, options }: {
   value: string | null
   onChange: (v: string | null) => void
   className?: string
   tinted?: boolean
+  options?: readonly string[] // which buttons to show; all three when left out
 }) {
   return (
     <div className={cn('flex shrink-0 gap-2', className)}>
-      {STATUS.map((s) => {
+      {STATUS.filter((s) => !options || options.includes(s.value)).map((s) => {
         const selected = value === s.value
         return (
           <button

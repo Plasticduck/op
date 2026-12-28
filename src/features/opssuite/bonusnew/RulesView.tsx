@@ -109,15 +109,6 @@ export function RulesView({ rules, canEdit, onSave }: { rules: BonusRules; canEd
             {num('routine_cut', 'Routine miss takes off (%)', 'Of the month\'s bonus')}
             {num('serious_cut', 'Serious miss takes off (%)', 'Of the month\'s bonus')}
             {num('correction_days', 'Days to fix a routine miss', 'Fixed in time, it costs nothing')}
-            <Field label="Needs Attention on the audit">
-              {(id) => (
-                <Select id={id} disabled={!canEdit} value={f.attention_fails} onChange={(e) => set('attention_fails')(e.target.value)}>
-                  <option value="">Not decided (counts as passed for now)</option>
-                  <option value="no">Counts as passed</option>
-                  <option value="yes">Counts as failed</option>
-                </Select>
-              )}
-            </Field>
             <Field label="More than one audit in a month">
               {(id) => (
                 <Select id={id} disabled={!canEdit} value={f.audit_pick} onChange={(e) => set('audit_pick')(e.target.value)}>
