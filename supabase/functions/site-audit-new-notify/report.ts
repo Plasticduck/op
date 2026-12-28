@@ -99,8 +99,8 @@ export type Form = {
   itemPoints: number | null // what one red item takes off; null: it loses the whole section
   sectionPoints: number
 }
-const FORM_1: Form = { version: 1, doc: 'Site Audit', path: '/app/site-audits', sections: SECTIONS_1, itemPoints: null, sectionPoints: 100 / SECTIONS_1.length }
-const FORM_2: Form = { version: 2, doc: 'Site Audit NEW', path: '/app/site-audit-new', sections: SECTIONS_2, itemPoints: 100 / 32, sectionPoints: 100 / 6 }
+const FORM_1: Form = { version: 1, doc: 'Site Audit (old grading system)', path: '/app/site-audits', sections: SECTIONS_1, itemPoints: null, sectionPoints: 100 / SECTIONS_1.length }
+const FORM_2: Form = { version: 2, doc: 'Site Audit', path: '/app/site-audits', sections: SECTIONS_2, itemPoints: 100 / 32, sectionPoints: 100 / 6 }
 export const formFor = (version: unknown): Form => (version === 2 ? FORM_2 : FORM_1)
 // The audit's name on its email, text and PDF. Form 2 says whether it's official (0315).
 export const auditDoc = (form: Form, official: unknown): string => form.doc + (official === true ? ' (Official)' : official === false ? ' (Unofficial)' : '')

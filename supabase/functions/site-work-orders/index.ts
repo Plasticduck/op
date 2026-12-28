@@ -1,7 +1,7 @@
 // site-work-orders — Supabase Edge Function (Deno).
 // The work orders still open in MaintainX (Open, In Progress, On Hold) for one
 // Operator site, read live from the MaintainX API, so an auditor can see what's
-// already reported while auditing (Site Audit NEW). Read-only. The lookup itself
+// already reported while auditing (Site Audits). Read-only. The lookup itself
 // is _shared/maintainx_site.ts.
 //
 // Body: { location_id: string }

@@ -92,7 +92,7 @@ export function RulesView({ rules, canEdit, onSave }: { rules: BonusRules; canEd
             {num('audit_passing', 'Score needed to earn any (%)')}
           </div>
           <ul className="list-disc space-y-1 pl-4 text-sm text-ink-muted">
-            <li>Uses only Official audits taken on Site Audit NEW. Unofficial ones and the regular Site Audits aren't used for bonuses at all.</li>
+            <li>Uses only Official site audits. Unofficial ones and audits from the old grading system aren't used for bonuses at all.</li>
             <li>Six sections, 16.67 points each: Prep and QC, MSA, Site, Tunnel, Vacs, Site walk.</li>
             <li>One failed item takes off 3.125 points.</li>
             <li>Two or more in the same section lose the whole section.</li>

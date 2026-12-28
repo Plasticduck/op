@@ -175,7 +175,7 @@ function PassFailRow({
 }
 
 // The green / yellow / red buttons. Tapping the selected one clears it. `tinted`
-// outlines each unselected button and its icon in its own colour (Site Audit NEW);
+// outlines each unselected button and its icon in its own colour (Site Audits);
 // otherwise unselected buttons are grey.
 export function StatusButtons({ value, onChange, className, tinted, options }: {
   value: string | null
@@ -232,7 +232,7 @@ export function ItemPhotos({
   photos: string[]
   keepPhotoFiles?: string[]
   onChange: (photos: string[]) => void
-  // Save every picture the browser can open as a JPEG (Site Audit NEW).
+  // Save every picture the browser can open as a JPEG (Site Audits).
   alwaysJpeg?: boolean
 }) {
   const [urls, setUrls] = useState<Record<string, string>>({})

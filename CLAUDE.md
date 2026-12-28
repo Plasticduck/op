@@ -220,9 +220,11 @@ src/
                             audits, violations, signage, invoices, inventory, market research/
                             explorer, bonuses, commissions, goal tracker, fleet map, site visits,
                             per diem, mileage, event pay, capital requests.
-                            Site Audit NEW (/app/site-audit-new, siteauditnew/, SITE_AUDIT_NEW_EMAILS): the Site Audits page on form 2,
-                            the bonus program's scoring; both forms in siteauditnew/form.ts + a copy in site-audit-new-notify/report.ts;
-                            site_audits_v2.form_version tells them apart, RLS hides form 2 (0308), it emails/texts only Kevan, and Bonus NEW pays on form 2 only (0309);
+                            Site Audits (/app/site-audits, siteauditnew/): form 2, the bonus program's scoring, for everyone since 2026-12-28 (0317);
+                            both forms in siteauditnew/form.ts + a copy in site-audit-new-notify/report.ts, told apart by site_audits_v2.form_version.
+                            Old Site Audits (/app/site-audits/old): form 1 (Nov 20 to Dec 28, 2026, can still be acknowledged, none can start) and the
+                            earliest form (site_audits), marked "old grading system" on screen and PDF. Bonus NEW pays on Official form 2 audits only;
+                            audit bonus dollars show only to BONUS_NEW_EMAILS;
                             Dashboards, display mode and both bonus pages list sites with useManagedLocations (locations.managed,
                             0312: Spotless is false, still in the site list); everything else uses useLocations.
                             Bonus NEW (/app/bonus-new, bonusnew/, BONUS_NEW_EMAILS): the new GM bonus setup, built step by

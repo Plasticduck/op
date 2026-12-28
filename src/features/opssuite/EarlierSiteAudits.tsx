@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, ClipboardCheck, FileText, MapPin, Search } from 'lucide-react'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { ClipboardCheck, FileText, MapPin, Search } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Select'
@@ -32,12 +30,12 @@ const EXPORT_COLUMNS: ExportColumn<Row>[] = [
   { header: 'Date', value: (r) => shortDate(r.created_at) },
 ]
 
-// Older audits (/app/site-audits/older): the audits taken on the earlier Site
+// The earliest audits on Old Site Audits (/app/site-audits/old): taken on the first Site
 // Audits form, Mar 9 to Nov 18, 2026. Read only since the graded audit replaced
 // that form on 2026-11-20: they can be viewed and exported, not started,
 // resumed, re-opened or edited. Their questions don't map onto the graded
 // sections, so they stay as they were.
-export default function OlderSiteAuditsPage() {
+export function EarlierSiteAudits() {
   const { profile } = useAuth()
   const { locations, activeLocation } = useLocations()
   const [rows, setRows] = useState<Row[]>([])
@@ -101,13 +99,6 @@ export default function OlderSiteAuditsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link to="/app/site-audits" className="inline-flex w-fit items-center gap-1 text-sm font-medium text-ink-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Site Audits
-      </Link>
-      <PageHeader
-        title="Older audits"
-        subtitle="Audits taken on the earlier form, before graded audits replaced it on Nov 20, 2026. Read only: view or export them here, and start new audits on Site Audits."
-      />
       <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card px-3 py-3">
         <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
           <span className="inline-flex items-center gap-1"><MapPin className="size-3.5" /> Site</span>
@@ -140,8 +131,8 @@ export default function OlderSiteAuditsPage() {
       </div>
       <OpsToolbar
         range={table.range} onRange={table.setRange} sort={table.sort} onSort={table.setSort} count={table.rows.length}
-        onExportPdf={() => exportPdf('Older Site Audits', EXPORT_COLUMNS, table.rows, { logoUrl: isMightyWash ? '/mw-logo.png' : null })}
-        onExportExcel={() => exportExcel('older-site-audits', EXPORT_COLUMNS, table.rows)}
+        onExportPdf={() => exportPdf('Old Site Audits (old system, before grades)', EXPORT_COLUMNS, table.rows, { logoUrl: isMightyWash ? '/mw-logo.png' : null })}
+        onExportExcel={() => exportExcel('old-site-audits-before-grades', EXPORT_COLUMNS, table.rows)}
       />
 
       {loading ? (

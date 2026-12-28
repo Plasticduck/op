@@ -134,7 +134,7 @@ export async function buildAuditPdfInput(
   const dateLabel = dateStr && !Number.isNaN(new Date(dateStr).getTime()) ? format(new Date(dateStr), 'MMM d, yyyy') : '-'
   const meta = ['Site: ' + (audit.location?.name ?? '-'), 'Date: ' + dateLabel, 'Auditor: ' + (audit.submitted_by_name ?? '-')].join('  |  ')
   return {
-    title: 'Site Audit',
+    title: 'Site Audit (old grading system)',
     siteName: audit.location?.name ?? null,
     date: dateStr,
     metaLine: meta,

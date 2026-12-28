@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, CheckCircle2, ClipboardCheck, FileText, MapPin, Plus, Search } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
@@ -19,7 +19,7 @@ import { exportExcel, exportPdf, type ExportColumn } from '@/lib/opsExport'
 import { openPdfInNewTab } from '@/lib/reports/siteReviewPdf'
 import { OpsToolbar } from '../OpsToolbar'
 import { useOpsTable } from '../useOpsTable'
-import { LIVE_FORM, fmtPercent, fmtPoints, fmtScore, formFor, gradeAudit, normalizeAnswers, officialText, redItems, rmShort, type AuditForm } from './form'
+import { AUDIT_PATH, CURRENT_FORM, OLD_FORM, fmtPercent, fmtScore, formFor, gradeAudit, normalizeAnswers, officialText, redItems, rmShort, type AuditForm } from './form'
 import { GradePill, OfficialPill, ReviewPill } from './parts'
 import { AuditEditor } from './AuditEditor'
 import { AuditReport } from './AuditReport'
@@ -41,20 +41,15 @@ const EXPORT_COLUMNS: ExportColumn<SiteAuditV2>[] = [
 // is one audit, taken while it's a draft and read once it's submitted. Every
 // submitted audit waits in Needs Attention until the site's Regional Manager (or an
 // Admin) acknowledges it, then moves to Complete. It replaced the earlier form on
-// 2026-11-20; those audits are read only at /app/site-audits/older.
-//
-// Site Audit NEW (/app/site-audit-new, SITE_AUDIT_NEW_EMAILS only) is this same page
-// on form 2, the GM bonus program's questions and scoring. Its audits show only there.
+// 2026-11-20, and the GM bonus program's form (form 2) replaced that on 2026-12-28. Audits on
+// both earlier forms are at /app/site-audits/old (OldSiteAuditsPage), which shows this same list
+// for form 1.
 export default function SiteAuditsNewPage() {
-  return <SiteAudits form={LIVE_FORM} />
-}
-
-export function SiteAudits({ form }: { form: AuditForm }) {
   const { id } = useParams<{ id?: string }>()
-  return id ? <AuditDetail key={id} id={id} form={form} /> : <AuditList key={form.version} form={form} />
+  return id ? <AuditDetail key={id} id={id} /> : <AuditList form={CURRENT_FORM} />
 }
 
-function AuditDetail({ id, form }: { id: string; form: AuditForm }) {
+function AuditDetail({ id }: { id: string }) {
   const { profile } = useAuth()
   const [audit, setAudit] = useState<SiteAuditV2 | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
@@ -77,11 +72,10 @@ function AuditDetail({ id, form }: { id: string; form: AuditForm }) {
         icon={ClipboardCheck}
         title="This audit isn't available"
         description="It may have been deleted, or it's another person's draft."
-        action={<Link to={form.path} className="text-sm font-medium text-accent hover:underline">Back to {form.name}</Link>}
+        action={<Link to={CURRENT_FORM.path} className="text-sm font-medium text-accent hover:underline">Back to {CURRENT_FORM.name}</Link>}
       />
     )
   }
-  if (audit.form_version !== form.version) return <Navigate to={`${formFor(audit.form_version).path}/${id}`} replace />
   if (audit.status === 'draft' && audit.auditor_id === profile?.id) {
     return <AuditEditor audit={audit} onSubmitted={() => void load()} />
   }
@@ -112,8 +106,8 @@ const daysText = (n: number) => (n === 0 ? 'Today' : `${n} day${n === 1 ? '' : '
 const completedText = (a: SiteAuditV2) =>
   a.completed_by_name ? `${a.completed_by_name} (${a.completed_role === 'admin' ? 'Admin' : 'RM'})` : 'No red items'
 
-function AuditList({ form }: { form: AuditForm }) {
-  const LIST = form.path
+export function AuditList({ form }: { form: AuditForm }) {
+  const isOld = form === OLD_FORM
   const navigate = useNavigate()
   const { profile } = useAuth()
   const { locations } = useLocations()
@@ -138,6 +132,7 @@ function AuditList({ form }: { form: AuditForm }) {
   const siteFilter = siteChoice ?? (isRm ? 'mine' : 'all')
   const [search, setSearch] = useState('')
   const [pdfBusyId, setPdfBusyId] = useState<string | null>(null)
+  const [oldOpen, setOldOpen] = useState<{ location_id: string }[]>([]) // old-form audits still to acknowledge
 
   const sortedLocations = useMemo(() => [...locations].sort((a, b) => compareLocationName(a.name, b.name)), [locations])
 
@@ -152,6 +147,10 @@ function AuditList({ form }: { form: AuditForm }) {
     setLoading(false)
   }, [uid, form.version])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!isOld) void siteAuditsV2.listOpen(OLD_FORM.version).then(({ data }) => setOldOpen(data ?? []))
+  }, [isOld])
+  const oldWaiting = isRm ? oldOpen.filter((a) => mySites.has(a.location_id)).length : oldOpen.length
 
   const filtered = useMemo(() => {
     let r = rows
@@ -243,22 +242,26 @@ function AuditList({ form }: { form: AuditForm }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title={form.name}
-        subtitle={form.itemPoints == null
-          ? `Graded audits: ${form.sections.length} sections worth ${fmtPoints(form.sectionPoints)} points each. A red item fails its section, and a red Safety item fails the whole audit. Each one waits for the site's Regional Manager to acknowledge it.`
-          : `Scored for the GM bonus: six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. ${form.bonus?.passing}% or more earns that share of $${form.bonus?.max}. Only you see this page, and its official audits are the ones Bonus NEW uses.`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {form.version === 1 && (
-              <Link to={`${LIST}/older`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-ink hover:bg-content">
-                <Archive className="size-4" /> Older audits
+      {!isOld && (
+        <PageHeader
+          title={form.name}
+          subtitle={`Six sections worth ${fmtPercent(form.sectionPoints)} each. One red item takes off ${form.itemPoints}%, two or more in a section lose the whole section, and a red Safety item fails the audit. Each one waits for the site's Regional Manager to acknowledge it.`}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to={OLD_FORM.path} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-ink hover:bg-content">
+                <Archive className="size-4" /> Old Site Audits
               </Link>
-            )}
-            <Button onClick={() => setStarting(true)}><Plus className="size-4" /> Start audit</Button>
-          </div>
-        }
-      />
+              <Button onClick={() => setStarting(true)}><Plus className="size-4" /> Start audit</Button>
+            </div>
+          }
+        />
+      )}
+      {!isOld && oldWaiting > 0 && (
+        <p className="rounded-md border border-border bg-card px-3 py-2 text-sm text-ink-muted">
+          {oldWaiting} audit{oldWaiting === 1 ? '' : 's'} from the old grading system still need{oldWaiting === 1 ? 's' : ''} to be acknowledged.{' '}
+          <Link to={`${OLD_FORM.path}?tab=needs_attention`} className="font-medium text-accent hover:underline">Open Old Site Audits</Link>
+        </p>
+      )}
 
       {drafts.length > 0 && (
         <div className="rounded-md border border-warn/40 bg-warn-soft/50 p-3">
@@ -275,7 +278,7 @@ function AuditList({ form }: { form: AuditForm }) {
                     <p className="text-xs text-ink-muted">{r.rated} of {r.total} rated · Saved {dateTime(d.updated_at)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <Button size="sm" onClick={() => navigate(`${LIST}/${d.id}`)}>Resume</Button>
+                    <Button size="sm" onClick={() => navigate(`${AUDIT_PATH}/${d.id}`)}>Resume</Button>
                     <Button variant="ghost" size="sm" onClick={() => void discard(d)}>Discard</Button>
                   </div>
                 </li>
@@ -334,7 +337,7 @@ function AuditList({ form }: { form: AuditForm }) {
       <OpsToolbar
         range={table.range} onRange={table.setRange} sort={table.sort} onSort={table.setSort} count={table.rows.length}
         onExportPdf={() => exportPdf(`${form.name}: ${tabTitle}`, exportColumns, table.rows, { logoUrl })}
-        onExportExcel={() => exportExcel(`${form.version === 1 ? 'site-audits' : 'site-audit-new'}-${tab.replace('_', '-')}`, exportColumns, table.rows)}
+        onExportExcel={() => exportExcel(`${isOld ? 'old-site-audits' : 'site-audits'}-${tab.replace('_', '-')}`, exportColumns, table.rows)}
       />
 
       {loadError && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">Could not load audits: {loadError}</p>}
@@ -355,11 +358,11 @@ function AuditList({ form }: { form: AuditForm }) {
               </thead>
               <tbody>
                 {table.rows.map((a) => (
-                  <tr key={a.id} className="cursor-pointer border-t border-border hover:bg-content" onClick={() => navigate(`${LIST}/${a.id}`)}>
+                  <tr key={a.id} className="cursor-pointer border-t border-border hover:bg-content" onClick={() => navigate(`${AUDIT_PATH}/${a.id}`)}>
                     {columns.map((c) => <td key={c.header} className={cn('px-3 py-2.5', c.className ?? 'text-ink-muted')}>{c.cell(a)}</td>)}
                     <td className="px-3 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <Button variant="ghost" size="sm" onClick={() => navigate(`${LIST}/${a.id}`)}>View</Button>
+                        <Button variant="ghost" size="sm" onClick={() => navigate(`${AUDIT_PATH}/${a.id}`)}>View</Button>
                         <Button variant="ghost" size="sm" disabled={pdfBusyId === a.id} onClick={() => void openPdf(a)}>
                           <FileText className="size-4" /> {pdfBusyId === a.id ? 'PDF…' : 'PDF'}
                         </Button>
@@ -374,7 +377,7 @@ function AuditList({ form }: { form: AuditForm }) {
           <ul className="flex flex-col gap-2 sm:hidden">
             {table.rows.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 rounded-md border border-border bg-card p-3">
-                <button type="button" onClick={() => navigate(`${LIST}/${a.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                <button type="button" onClick={() => navigate(`${AUDIT_PATH}/${a.id}`)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   <GradePill grade={a.grade} safetyFailed={a.safety_failed} />
                   <span className="min-w-0">
                     <span className="flex items-center gap-2">
@@ -429,7 +432,7 @@ function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void })
       setError('Could not start the audit: ' + (err?.message ?? 'unknown error'))
       return
     }
-    navigate(`${form.path}/${data.id}`)
+    navigate(`${AUDIT_PATH}/${data.id}`)
   }
 
   if (askOfficial) {
@@ -437,8 +440,8 @@ function StartAudit({ form, onClose }: { form: AuditForm; onClose: () => void })
       <Modal open onClose={onClose} title={`${siteName}: official or unofficial?`} size="sm">
         <div className="flex flex-col gap-3">
           {([
-            [true, "Counts toward the site's bonus."],
-            [false, "Doesn't count toward the bonus. Use it for practice or a check-in."],
+            [true, "Counts as the site's audit."],
+            [false, "Doesn't count. Use it for practice or a check-in."],
           ] as const).map(([value, text]) => (
             <button
               key={String(value)}

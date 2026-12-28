@@ -3,10 +3,11 @@
 // (pass) or red (fail); form 1 also has yellow (needs attention: noted, takes nothing
 // off), which Kevan took off form 2 on 2026-12-28. A red item in Safety fails the whole audit on both, whatever the points.
 //
-// Form 1, Site Audits (live): eight sections worth an equal share of 100 points
+// Form 1, the old grading system (Nov 20 to Dec 28, 2026; its audits are at
+// /app/site-audits/old): eight sections worth an equal share of 100 points
 // (12.5). One red item fails its section, so the section earns nothing.
 //
-// Form 2, Site Audit NEW (Kevan only, 2026-12-23): the GM bonus program's method.
+// Form 2, Site Audits (everyone since 2026-12-28): the GM bonus program's method.
 // Six operational sections worth a sixth of 100% each, 32 items. One red item in a
 // section takes off 3.125; two or more lose the whole section instead. Safety isn't
 // worth points, it only passes or fails the audit. 70% or more earns that share of
@@ -169,11 +170,14 @@ export type AuditForm = {
   bonus: { max: number; passing: number } | null
 }
 
-export const LIVE_FORM: AuditForm = {
+// Where one audit opens, on either form (links in earlier emails point here).
+export const AUDIT_PATH = '/app/site-audits'
+
+export const OLD_FORM: AuditForm = {
   version: 1,
-  name: 'Site Audits',
-  doc: 'Site Audit',
-  path: '/app/site-audits',
+  name: 'Old Site Audits',
+  doc: 'Site Audit (old grading system)',
+  path: '/app/site-audits/old',
   sections: AUDIT_SECTIONS,
   ratings: ['pass', 'warn', 'fail'],
   asksOfficial: false,
@@ -181,11 +185,11 @@ export const LIVE_FORM: AuditForm = {
   sectionPoints: 100 / AUDIT_SECTIONS.length,
   bonus: null,
 }
-export const NEW_FORM: AuditForm = {
+export const CURRENT_FORM: AuditForm = {
   version: 2,
-  name: 'Site Audit NEW',
-  doc: 'Site Audit NEW',
-  path: '/app/site-audit-new',
+  name: 'Site Audits',
+  doc: 'Site Audit',
+  path: '/app/site-audits',
   sections: SECTIONS_2,
   ratings: ['pass', 'fail'],
   asksOfficial: true,
@@ -193,7 +197,7 @@ export const NEW_FORM: AuditForm = {
   sectionPoints: 100 / SECTIONS_2.filter((s) => !s.failsAudit).length,
   bonus: { max: 400, passing: 70 },
 }
-export const formFor = (version: number | null | undefined): AuditForm => (version === 2 ? NEW_FORM : LIVE_FORM)
+export const formFor = (version: number | null | undefined): AuditForm => (version === 2 ? CURRENT_FORM : OLD_FORM)
 
 // Whether an audit counts (site_audits_v2.official); '' on a form that doesn't ask, or not picked yet.
 export const officialText = (v: boolean | null | undefined) => (v == null ? '' : v ? 'Official' : 'Unofficial')

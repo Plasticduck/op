@@ -1,5 +1,5 @@
--- Site Audit NEW (migration 0308): form 2 audits work for the super admin and are
--- invisible to everyone else, and the live form is untouched.
+-- Site Audits on form 2 (0308, open to everyone with Site Audits since 0317): who sees, starts
+-- and answers them, and nobody starts one on the old form.
 -- Rolled back; success ends with ALL PASS.   q.sh supabase/tests/site_audit_new_form.sql
 
 begin;
@@ -37,30 +37,36 @@ begin
 end $$;
 reset role;
 
--- ---- Another Admin, then the site's Regional Manager: nothing ----
+-- ---- Another Admin, then the site's Regional Manager: the same access as the old form (0317) ----
 do $$
-declare who text; n int; live int;
+declare who text; n int; old int;
 begin
   foreach who in array array['t.admin', 't.rm'] loop
     perform set_config('request.jwt.claims', json_build_object('sub', current_setting(who), 'role', 'authenticated')::text, true);
     set local role authenticated;
-    select count(*) filter (where form_version = 2), count(*) filter (where form_version = 1) into n, live from public.site_audits_v2;
-    if n <> 0 then raise exception 'FAIL 4: % sees % new audits', who, n; end if;
-    if live = 0 then raise exception 'FAIL 5: % lost the live audits', who; end if;
-    delete from public.site_audits_v2 where id = (select id from t_ids where k = 'new');
-    get diagnostics n = row_count;
-    if n <> 0 then raise exception 'FAIL 6: % deleted it', who; end if;
+    select count(*) filter (where id = (select id from t_ids where k = 'new')), count(*) filter (where form_version = 1) into n, old from public.site_audits_v2;
+    if n <> 1 then raise exception 'FAIL 4: % does not see the new audit', who; end if;
+    if old = 0 then raise exception 'FAIL 5: % lost the old audits', who; end if;
+    insert into public.site_audits_v2 (account_id, location_id, form_version, official) values (current_setting('t.acct')::uuid, current_setting('t.loc')::uuid, 2, true);
     begin
-      insert into public.site_audits_v2 (account_id, location_id, form_version) values (current_setting('t.acct')::uuid, current_setting('t.loc')::uuid, 2);
-      raise exception 'FAIL 7: % started one', who;
-    exception when insufficient_privilege then null; end;
-    begin
-      perform public.site_audit_v2_respond((select id from t_ids where k = 'new'), '{"site.signage":"x"}', '', true);
-      raise exception 'FAIL 8: % answered it', who;
-    exception when no_data_found then null; end;
-    -- The live form still starts and saves.
-    insert into public.site_audits_v2 (account_id, location_id) values (current_setting('t.acct')::uuid, current_setting('t.loc')::uuid) returning form_version into n;
-    if n <> 1 then raise exception 'FAIL 9: live audit on form %', n; end if;
+      insert into public.site_audits_v2 (account_id, location_id, form_version) values (current_setting('t.acct')::uuid, current_setting('t.loc')::uuid, 1);
+      raise exception 'FAIL 7: % started one on the old form', who;
+    exception when raise_exception then if sqlerrm not like 'Site Audits has a new form%' then raise; end if; end;
+    reset role;
+  end loop;
+  -- The Regional Manager (still impersonated) can't delete it, and can save an answer.
+  set local role authenticated;
+  delete from public.site_audits_v2 where id = (select id from t_ids where k = 'new');
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 6: the RM deleted it'; end if;
+  perform public.site_audit_v2_respond((select id from t_ids where k = 'new'), '{"site.signage":"x"}', '', false);
+  reset role;
+  -- A manager without that site sees nothing of it.
+  for who in select id::text from public.users u where u.account_id = current_setting('t.acct')::uuid and u.role = 'manager' and not (current_setting('t.loc')::uuid = any(coalesce(u.location_ids, '{}'))) limit 3 loop
+    perform set_config('request.jwt.claims', json_build_object('sub', who, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    select count(*) into n from public.site_audits_v2 where id = (select id from t_ids where k = 'new');
+    if n <> 0 then raise exception 'FAIL 8: a manager of another site sees it'; end if;
     reset role;
   end loop;
 end $$;

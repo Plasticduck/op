@@ -17,8 +17,8 @@
 // final PDF) and a text say so, to the same people. Claims ack_notified_at the same
 // way, so it goes once.
 //
-// Only Mighty Wash's audits are sent: the recipients are theirs. An audit on form 2
-// (Site Audit NEW, which only Kevan can open) goes only to Kevan, however it's sent.
+// Only Mighty Wash's audits are sent: the recipients are theirs. Both forms go to the
+// same people (form 2 was Kevan's alone until it became Site Audits on 2026-12-28).
 //
 // Auth: the audit's auditor, an Admin (owner) of its account, or the service role;
 // for the acknowledged text, also the person who completed it.
@@ -445,12 +445,11 @@ Deno.serve(async (req) => {
   const o = outcome(a, answers)
   const link = `${APP}${form.path}/${a.id}`
   const who = await recipients(svc, a, site)
-  // Form 2 is Kevan's trial: nobody else hears about it.
-  const onlyKevan = !!body.test || form.version === 2
+  const onlyKevan = !!body.test
   const emailTo = onlyKevan ? TEST_EMAIL : who.emails
   const smsTo = onlyKevan ? TEST_SMS : who.sms
   const from = Deno.env.get('RESEND_FROM') ?? 'WashLyfe Operator <notifications@washlyfe.com>'
-  const pdfName = `${form.doc.toLowerCase().replace(/ /g, '-')}-${(site || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
+  const pdfName = `${doc.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '')}-${(site || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
   // Test sends (only to Kevan) don't claim the audit's real send.
   const claims = !body.resend && !body.test
 

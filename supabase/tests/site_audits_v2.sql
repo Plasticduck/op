@@ -7,6 +7,7 @@
 --   sql.sh supabase/tests/site_audits_v2.sql
 
 begin;
+alter table public.site_audits_v2 disable trigger site_audits_v2_no_old_form; -- these cover the old form, which nobody can start now (0317)
 
 select set_config('t.a', (select id::text from public.accounts where name = 'WashLyfe Demo'), true);
 select set_config('t.b', (select id::text from public.accounts where name = 'Cruise Car Wash'), true);

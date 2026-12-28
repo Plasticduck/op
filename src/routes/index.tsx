@@ -15,7 +15,6 @@ import { SECRET_SHOPPER_EMAILS } from '@/features/secretshoppers/access'
 import { SERVICE_BOARD_VISIBLE } from '@/features/facilities/access'
 import { COMMAND_CENTER_EMAILS } from '@/features/commandcenter/access'
 import { BONUS_NEW_EMAILS } from '@/features/opssuite/bonusnew/access'
-import { SITE_AUDIT_NEW_EMAILS } from '@/features/opssuite/siteauditnew/access'
 
 // Lazily load a route chunk, but if the fetch fails because the chunk no longer
 // exists at that URL (a new deploy rotated the hashed filenames, or the dev
@@ -133,8 +132,7 @@ const CalendarPage = lz(() => import('@/features/people/calendar/CalendarPage'))
 const BreaksPage = lz(() => import('@/features/people/breaks/BreaksPage'))
 const SiteReviewsPage = lz(() => import('@/features/opssuite/SiteReviewsPage'))
 const SiteAuditsNewPage = lz(() => import('@/features/opssuite/siteauditnew/SiteAuditsNewPage'))
-const SiteAuditNewPage = lz(() => import('@/features/opssuite/siteauditnew/SiteAuditNewPage'))
-const OlderSiteAuditsPage = lz(() => import('@/features/opssuite/OlderSiteAuditsPage'))
+const OldSiteAuditsPage = lz(() => import('@/features/opssuite/OldSiteAuditsPage'))
 const InvoicesPage = lz(() => import('@/features/opssuite/InvoicesPage'))
 const PerDiemPage = lz(() => import('@/features/opssuite/PerDiemPage'))
 const PurchaseRequestsPage = lz(() => import('@/features/purchasing/PurchaseRequestsPage'))
@@ -330,15 +328,14 @@ export const router = createBrowserRouter([
           { path: 'supplies', element: s(<SuppliesPage />) },
 
           { path: 'site-reviews', element: <RequirePermRole allow={['owner', 'regional_manager', 'executive']}>{s(<SiteReviewsPage />)}</RequirePermRole> },
-          // The graded audit (it replaced the earlier form on 2026-11-20); the
-          // earlier form's audits are read only under /older.
+          // Audits from before the grading changed on 2026-12-28 are under /old.
           { path: 'site-audits', element: mgr(<SiteAuditsNewPage />) },
-          { path: 'site-audits/older', element: mgr(<OlderSiteAuditsPage />) },
+          { path: 'site-audits/old', element: mgr(<OldSiteAuditsPage />) },
+          { path: 'site-audits/older', element: <Navigate to="/app/site-audits/old?view=earlier" replace /> },
           { path: 'site-audits/:id', element: mgr(<SiteAuditsNewPage />) },
-          // The same page on the GM bonus program's form.
-          { path: 'site-audit-new', element: <RequireEmails allow={SITE_AUDIT_NEW_EMAILS}>{s(<SiteAuditNewPage />)}</RequireEmails> },
-          { path: 'site-audit-new/:id', element: <RequireEmails allow={SITE_AUDIT_NEW_EMAILS}>{s(<SiteAuditNewPage />)}</RequireEmails> },
-          // Site Audits' pre-launch address, still in earlier emails.
+          // Site Audits' addresses before each form went live, still in earlier emails.
+          { path: 'site-audit-new', element: <Navigate to="/app/site-audits" replace /> },
+          { path: 'site-audit-new/:id', element: <SiteAuditNewRedirect /> },
           { path: 'site-audits-new', element: <Navigate to="/app/site-audits" replace /> },
           { path: 'site-audits-new/:id', element: <SiteAuditNewRedirect /> },
           { path: 'invoices', element: tech(<InvoicesPage />) },

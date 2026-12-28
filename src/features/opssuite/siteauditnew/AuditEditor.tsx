@@ -363,10 +363,10 @@ export function AuditEditor({ audit, onSubmitted }: { audit: SiteAuditV2; onSubm
             <ResultBox result={result} official={official} />
             {official != null && (
               <p className="text-sm font-medium text-ink">
-                {official ? "This is an official audit. It counts toward the site's bonus." : "This is an unofficial audit. It doesn't count toward the site's bonus."}
+                {official ? "This is an official audit. It counts as the site's audit." : "This is an unofficial audit. It goes to the same people, marked Unofficial, and doesn't count."}
               </p>
             )}
-            <p className="text-sm text-ink-muted">Once it's submitted, the audit can't be changed. {form.version === 2 ? 'While only you have this page, the email and text go only to you, and you acknowledge it.' : "It's emailed and texted to leadership and the site's Regional Manager, who acknowledges it."}</p>
+            <p className="text-sm text-ink-muted">Once it's submitted, the audit can't be changed. It's emailed and texted to leadership and the site's Regional Manager, who acknowledges it.</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Keep editing</Button>
               <Button disabled={busy} onClick={() => void submit()}>{busy ? 'Submitting…' : 'Submit audit'}</Button>

@@ -1,6 +1,7 @@
 -- Official / Unofficial on Site Audit NEW (0315): asked before submit, locked after, and only
 -- official audits reach bonus_month. Rolled back; success ends with ALL PASS.
 begin;
+alter table public.site_audits_v2 disable trigger site_audits_v2_no_old_form; -- these cover the old form, which nobody can start now (0317)
 do $t$
 declare k uuid; acct uuid:='54f3e299-1f61-4ed2-9921-3d02160b72e6'; l uuid; a uuid; b uuid; n0 int; n int; j jsonb;
 begin

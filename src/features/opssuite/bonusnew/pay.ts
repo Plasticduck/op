@@ -1,16 +1,16 @@
-import { NEW_FORM, itemKey } from '@/features/opssuite/siteauditnew/form'
+import { CURRENT_FORM, itemKey } from '@/features/opssuite/siteauditnew/form'
 import { siteNumber } from '@/lib/queries/sitePerformance'
 import type { BonusMark, BonusMonth, BonusRules, MonthAudit } from '@/lib/queries/bonusNew'
 
 // What a GM's month is worth under the new program (pure): conversion + site audit + recharges.
 //
-// The audit is the one taken on Site Audit NEW (Kevan, 2026-12-23), whose form and point values
+// The audit is an Official one from Site Audits (Kevan, 2026-12-23), whose form and point values
 // this uses: a sixth for each section, 3.125 points off for one failed item, the whole section once
-// two or more fail, and any Safety failure loses the audit bonus. The live Site Audits don't pay
-// anything here. The most it pays and the passing score come from the pay rules, so changing those
-// also needs NEW_FORM.bonus, which the audit page shows its dollars from.
+// two or more fail, and any Safety failure loses the audit bonus. Audits on the old
+// grading system don't pay anything here. The most it pays and the passing score come from the pay rules, so changing those
+// also needs CURRENT_FORM.bonus, which the audit page shows its dollars from.
 
-const PAY_FORM = NEW_FORM
+const PAY_FORM = CURRENT_FORM
 export const paysBonus = (a: MonthAudit) => a.form === PAY_FORM.version
 export const SECTION_WORTH = PAY_FORM.sectionPoints
 export const ITEM_WORTH = PAY_FORM.itemPoints ?? 0
