@@ -43,6 +43,18 @@ function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
+// This function runs without the gateway's signature check, so what a token claims can't be
+// trusted. The database checks it: only a real service-role token may call page_granted_for.
+async function isServiceRole(url: string, auth: string): Promise<boolean> {
+  const token = auth.replace(/^Bearer\s+/i, '')
+  try {
+    if (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role !== 'service_role') return false
+  } catch { return false }
+  const { error } = await createClient(url, token, { auth: { persistSession: false } })
+    .rpc('page_granted_for', { p_user: '00000000-0000-0000-0000-000000000000', p_page: '/app/settings/team' })
+  return !error
+}
+
 const ROLE_LABEL: Record<string, string> = {
   owner: 'Owner',
   manager: 'Manager',
@@ -70,10 +82,13 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization') ?? ''
   if (!auth.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401, origin)
 
+  // The service role (a batch of invites sent for an Admin) sends in the name of
+  // whoever the invitation is from.
+  const asService = await isServiceRole(url, auth)
   const userClient = createClient(url, anonKey, { global: { headers: { Authorization: auth } } })
-  const { data: u } = await userClient.auth.getUser()
-  const callerId = u.user?.id
-  if (!callerId) return json({ error: 'unauthorized' }, 401, origin)
+  const { data: u } = asService ? { data: null } : await userClient.auth.getUser()
+  let callerId = u?.user?.id
+  if (!callerId && !asService) return json({ error: 'unauthorized' }, 401, origin)
 
   let body: { invitation_id?: string } = {}
   try { body = await req.json() } catch { /* allow empty */ }
@@ -83,6 +98,12 @@ Deno.serve(async (req) => {
   }
 
   const svc = createClient(url, serviceKey, { auth: { persistSession: false } })
+
+  if (asService) {
+    const { data: from } = await svc.from('invitations').select('invited_by').eq('id', invitationId).maybeSingle()
+    callerId = from?.invited_by ?? undefined
+    if (!callerId) return json({ error: 'not_found' }, 404, origin)
+  }
 
   // Only owners/managers of the same account may trigger the invite email.
   const { data: caller } = await svc

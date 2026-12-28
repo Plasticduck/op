@@ -20388,6 +20388,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      auth_is_store_login: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       auth_is_super_admin: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -20397,6 +20401,7 @@ export type Database = {
         Returns: boolean
       }
       auth_location_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
+      auth_page_blocked: { Args: { p_page: string }; Returns: boolean }
       auth_page_granted: { Args: { p_page: string }; Returns: boolean }
       auth_perm_role: { Args: Record<PropertyKey, never>; Returns: string }
       auth_role: { Args: Record<PropertyKey, never>; Returns: string }
