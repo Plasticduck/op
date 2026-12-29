@@ -74,13 +74,25 @@ const hoursBetween = (s: string, e: string) => {
 // Drag payload type for a shift dragged from the palette onto a cell.
 const SHIFT_DND_TYPE = 'application/shift-template'
 
-// Legacy lunch shifts (created before lunches were removed) stay unpaid so old
-// schedules still total correctly; nothing creates lunch shifts anymore.
+// Lunch blocks are unpaid. AI suggest adds one with each long shift; older schedules have
+// them too.
 const LUNCH_LABEL = 'Lunch'
 const isLunchShift = (s: { role_label?: string | null }) =>
   (s.role_label ?? '').trim().toLowerCase() === LUNCH_LABEL.toLowerCase()
-// Hours a shift contributes to totals: zero for legacy lunch/unpaid breaks.
-const paidHours = (s: Shift) => (isLunchShift(s) ? 0 : hoursBetween(s.start_time, s.end_time))
+// Hours a shift contributes to totals: its length, less any part covered by that person's
+// Lunch blocks the same day (AI suggest adds a shift and its lunch as two rows). A Lunch
+// block itself counts for nothing, and one outside every shift takes nothing off.
+const paidHours = (s: Shift, all: Shift[]) => {
+  if (isLunchShift(s)) return 0
+  const lunch = all
+    .filter((l) => isLunchShift(l) && l.employee_id === s.employee_id && l.date === s.date)
+    .reduce((h, l) => {
+      const from = l.start_time > s.start_time ? l.start_time : s.start_time
+      const to = l.end_time < s.end_time ? l.end_time : s.end_time
+      return h + hoursBetween(from, to)
+    }, 0)
+  return Math.max(0, hoursBetween(s.start_time, s.end_time) - lunch)
+}
 
 // Normalize a time to "HH:MM" so remembered shifts dedupe cleanly.
 const hhmm = (t: string) => t.slice(0, 5)
@@ -214,14 +226,14 @@ function WeekBlock({
   const laborCost = shifts.reduce((acc, s) => {
     const emp = emps.find((e) => e.id === s.employee_id)
     const rate = emp?.hourly_rate ?? 0
-    return acc + paidHours(s) * rate
+    return acc + paidHours(s, shifts) * rate
   }, 0)
-  const totalHours = shifts.reduce((a, s) => a + paidHours(s), 0)
+  const totalHours = shifts.reduce((a, s) => a + paidHours(s, shifts), 0)
 
   const hoursByEmployee = useMemo(() => {
     const m = new Map<string, number>()
     for (const s of shifts) {
-      m.set(s.employee_id, (m.get(s.employee_id) ?? 0) + paidHours(s))
+      m.set(s.employee_id, (m.get(s.employee_id) ?? 0) + paidHours(s, shifts))
     }
     return m
   }, [shifts])
@@ -229,7 +241,7 @@ function WeekBlock({
   const hoursByDay = useMemo(() => {
     const m = new Map<string, number>()
     for (const s of shifts) {
-      m.set(s.date, (m.get(s.date) ?? 0) + paidHours(s))
+      m.set(s.date, (m.get(s.date) ?? 0) + paidHours(s, shifts))
     }
     return m
   }, [shifts])
@@ -953,6 +965,8 @@ type AISuggestionResult = {
   sources?: string[]
   labor_plan?: boolean
   revised?: boolean
+  // The draft's paid hours for the days it covers, against the labor plan's allotment.
+  hours?: { scheduled: number; allotted: number } | null
   message?: string
 }
 
@@ -968,6 +982,12 @@ function AISuggestSummary({ result, weekStart }: { result: AISuggestionResult; w
   const flagged = (checks?.days.length ?? 0) + (checks?.week.length ?? 0)
   return (
     <div className="flex flex-col gap-2 text-sm">
+      {result.hours && (
+        <p className="text-ink">
+          <span className="font-medium tabular">{result.hours.scheduled.toFixed(1)}</span> paid hours of the{' '}
+          <span className="font-medium tabular">{result.hours.allotted.toFixed(1)}</span> the labor plan allots for the days drafted. Lunches aren't counted.
+        </p>
+      )}
       {!!result.sources?.length && (
         <div className="rounded-md border border-border bg-content px-3 py-2">
           <div className="text-xs font-medium uppercase tracking-wide text-ink-muted">Built from</div>
@@ -1586,7 +1606,7 @@ function MyScheduleView({ locationId }: { locationId: string }) {
     }
   }, [locationId, weekStart])
 
-  const totalHours = shifts.reduce((a, s) => a + paidHours(s), 0)
+  const totalHours = shifts.reduce((a, s) => a + paidHours(s, shifts), 0)
 
   return (
     <div className="flex flex-col gap-6">

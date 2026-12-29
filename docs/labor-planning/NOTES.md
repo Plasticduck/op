@@ -82,6 +82,21 @@ Every Admin or site manager (any account) gets a full draft week from `suggest-s
   grants, a Regional Manager for their region's sites). Site GMs get drafts without it.
 - Applying adds each shift and its Lunch block to the draft schedule (duplicates skipped);
   publishing stays a separate step.
+- **No overtime, allotted hours, fair weeks** (2026-12-29, after Kevan's first real try at MW11 gave
+  overtime, more hours than allotted and people with nothing). Claude is told each person's
+  hours_so_far, hours_left and aim_for, and the week's allotted hours; then `balance.ts` does the
+  arithmetic on whatever comes back: (1) nobody over 40 or their card's limit, (2) down to the
+  allotted hours from time the requirement doesn't need, (3) gaps filled by people with room,
+  (4) shifts moved, traded or split from people above a fair share to people below it, (5) lunches
+  moved off gaps. A fair share is in proportion to usual hours. Coverage is given up only where
+  40 hours leaves no other way, and the draft then says the site needs more people.
+- **Hours already worked count**: for a week in progress, days that are over count what iSolved
+  (only for logins with Labor Data access) or the time clock recorded, else what was scheduled.
+- **Who can pass 40**: only salaried management (GM, AGM, manager). A missing pay rate reads as
+  salaried, so a Prep or MSA with no rate is still held to 40.
+- **Hours on the grid leave lunch out.** Until 2026-12-29 the Schedule page counted the Lunch block's
+  hour as work, so five 7:00-4:00 shifts read as 45 hours.
+- Tests: `draft_test.ts` and `balance_test.ts`.
 
 ## Open questions (from the handoff, not decided here)
 

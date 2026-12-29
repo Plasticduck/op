@@ -31,8 +31,9 @@ import { addDays, isoWeekday, toMin, WEEKDAY, type Interval, type SiteRules } fr
 import {
   answerSchema, cardFor, checkDraft, cleanDraft, draftAsAnswer, flattenAnswer, GM_ROLE, HISTORY_DAYS, mergeSources, positionOf, problemsWorthFixing,
   summarize, SYSTEM_PROMPT, snapshot, titleFor, typicalCoverage,
-  type Answer, type Checks, type Ctx, type DayInfo, type Fixed, type Person, type Suggestion, type TimeOff, type WorkDay,
+  type Answer, type Checks, type Ctx, type DayInfo, type Fixed, type Person, type RawAnswer, type Suggestion, type TimeOff, type WorkDay,
 } from './draft.ts'
+import { balanceDraft } from './balance.ts'
 
 const MODEL = 'claude-opus-5-5'
 // low, not medium: at medium Claude reasoned through a 20-person week for longer than the
@@ -155,6 +156,8 @@ async function gather(
   const histEnd = addDays(weekStart <= today ? weekStart : today, -1)
   const histStart = addDays(histEnd, -(HISTORY_DAYS - 1))
   const sources: string[] = []
+  // This week's days that are over: what was worked then counts toward 40 hours.
+  const pastEnd = weekStart < today && weekEnd >= today ? addDays(today, -1) : null
 
   const { data: empRows, error: empErr } = await svc.from('employees')
     .select('id, first_name, last_name, isolved_number, job_role, role_title, hourly_rate')
@@ -164,7 +167,7 @@ async function gather(
   const ids = emps.map((e) => e.id)
   const nums = emps.map((e) => e.isolved_number).filter((n): n is string => !!n)
 
-  const [locs, plan, offRows, weekHere, weekMine, histShifts, entries, iso, isoCovered, cardRows] = await Promise.all([
+  const [locs, plan, offRows, weekHere, weekMine, histShifts, entries, iso, isoCovered, cardRows, pastIso, pastEntries] = await Promise.all([
     svc.from('locations').select('id, name').eq('account_id', loc.account_id),
     siteNum ? buildPlan(svc, siteNum, weekStart, weekEnd).catch((e) => { console.error('labor plan', e); return null }) : Promise.resolve(null),
     ids.length
@@ -199,6 +202,16 @@ async function gather(
     ids.length
       ? svc.from('employee_cards').select('*').eq('account_id', loc.account_id).in('employee_id', ids)
       : Promise.resolve({ data: [], error: null }),
+    pastEnd && withIsolved && siteNum && nums.length
+      ? pageAll<{ date: string; isolved_number: string; hours: number }>((a, b) =>
+        svc.from('labor_employee_days').select('date, isolved_number, hours').eq('account_id', MW_ACCOUNT)
+          .in('isolved_number', nums).gte('date', weekStart).lte('date', pastEnd).order('date').range(a, b) as never)
+      : Promise.resolve([]),
+    pastEnd && ids.length
+      ? pageAll<{ employee_id: string; clock_in: string; clock_out: string }>((a, b) => svc.from('time_entries')
+        .select('employee_id, clock_in, clock_out').in('employee_id', ids).not('clock_out', 'is', null)
+        .gte('clock_in', weekStart + 'T00:00:00Z').lt('clock_in', addDays(pastEnd, 2) + 'T00:00:00Z').range(a, b) as never)
+      : Promise.resolve([]),
   ])
   if (cardRows.error) throw new Error('employee cards: ' + cardRows.error.message)
   const cards = new Map(((cardRows.data ?? []) as Record<string, unknown>[]).map((r) => [String(r.employee_id), cardFor(r)]))
@@ -245,6 +258,27 @@ async function gather(
     if ((s.role_label ?? '').trim().toLowerCase() !== 'lunch') continue
     const w = shiftDays.get(s.employee_id + '|' + s.date)
     if (w) w.hours = Math.max(0, w.hours - (toMin(s.end_time.slice(0, 5)) - toMin(s.start_time.slice(0, 5))) / 60)
+  }
+  // Hours worked on this week's days that are over: iSolved, else the time clock. A day with
+  // neither keeps the hours that were scheduled (hours.ts).
+  const worked = new Map<string, number>()
+  if (pastEnd) {
+    for (const t of pastEntries) {
+      const date = clock(t.clock_in).date
+      const h = (Date.parse(t.clock_out) - Date.parse(t.clock_in)) / 3_600_000
+      if (h > 0 && h < 16 && date >= weekStart && date <= pastEnd) worked.set(t.employee_id + '|' + date, (worked.get(t.employee_id + '|' + date) ?? 0) + h)
+    }
+    const fromIsolved = new Map<string, number>()
+    for (const r of pastIso) {
+      const person = byNum.get(r.isolved_number)
+      if (person && Number(r.hours) > 0) fromIsolved.set(person + '|' + r.date, (fromIsolved.get(person + '|' + r.date) ?? 0) + Number(r.hours))
+    }
+    for (const [k, h] of fromIsolved) worked.set(k, h)
+    sources.push(
+      worked.size
+        ? `Hours already worked this week (${weekStart} to ${pastEnd}), counted toward 40`
+        : "Hours already worked this week: none on record for your login, so only shifts on the schedule count toward 40 for those days",
+    )
   }
   const work = mergeSources(isolvedDays, [...clockDays.values()], [...shiftDays.values()])
   // Dates the sources cover: iSolved synced this site that day, or the time clock or
@@ -339,7 +373,7 @@ async function gather(
   return {
     ctx: {
       site, weekStart, rules: (plan?.rules ?? null) as SiteRules | null, days, people, history,
-      typical: typicalCoverage(work, covered, site), timeOff, fixed, sources,
+      typical: typicalCoverage(work, covered, site), timeOff, fixed, sources, worked,
     },
     emps,
     usedPlan,
@@ -386,7 +420,15 @@ async function askClaude(
   }
 }
 
-const score = (c: Checks) => c.short_slots + 4 * (c.over_40 + c.over_days) + problemsWorthFixing(c).length
+// Claude's answer made usable: cleaned (draft.ts), then evened out so no one goes over their
+// week, the site stays at its allotted hours and everyone gets a share (balance.ts).
+function finish(raw: RawAnswer, ctx: Ctx) {
+  const clean = cleanDraft(raw, ctx)
+  const even = balanceDraft(ctx, clean.suggestions)
+  return { suggestions: even.suggestions, notes: [...clean.notes, ...even.notes] }
+}
+
+const score = (c: Checks) => c.short_slots + 4 * (c.over_40 + c.over_days) + 2 * c.low + c.over_hours / 2 + problemsWorthFixing(c).length
 
 // ---- handler --------------------------------------------------------------------------
 
@@ -496,7 +538,7 @@ Deno.serve(async (req) => {
           return
         }
         const raw = flattenAnswer(first.answer, ctx)
-        let draft = cleanDraft(raw, ctx)
+        let draft = finish(raw, ctx)
         let notes = [...raw.notes.slice(0, 6), ...draft.notes]
         let checks = checkDraft(ctx, draft.suggestions)
         let revised = false
@@ -508,12 +550,12 @@ Deno.serve(async (req) => {
             type: 'text',
             text: 'Checked against the requirement and rules, your draft has these problems:\n- ' + problems.slice(0, 40).join('\n- ') +
               '\n\nYour draft:\n' + JSON.stringify(draftAsAnswer(ctx, draft.suggestions, raw.notes)) +
-              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts and inside their employee cards. Where a problem cannot be fixed with these people, say why in notes.',
+              '\n\nFix what you can and return the complete corrected schedule: every shift, not only the changes. Fix a gap by moving or stretching a shift, or by adding another standard shift of 4 hours or more; never by adding a short piece. Keep people on their home shifts and inside their employee cards, never past their hours_left, and the week inside week_hours.left. Where a problem cannot be fixed with these people, say why in notes.',
           }
           const second = await askClaude(anthropic, [data, ask], schema, abort.signal, passes).catch(() => null)
           if (second && 'answer' in second) {
             const raw2 = flattenAnswer(second.answer, ctx)
-            const d2 = cleanDraft(raw2, ctx)
+            const d2 = finish(raw2, ctx)
             const c2 = checkDraft(ctx, d2.suggestions)
             if (d2.suggestions.length && score(c2) < score(checks)) {
               draft = d2
@@ -527,13 +569,14 @@ Deno.serve(async (req) => {
         const suggestions: Suggestion[] = draft.suggestions
         console.log(JSON.stringify({
           fn: 'suggest-schedule', site: ctx.site, people: ctx.people.length, days: dates.length,
-          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, over_days: checks.over_days, cards: ctx.people.filter((p) => p.card).length, revised, plan: g.usedPlan, run: run(),
+          shifts: suggestions.length, short_slots: checks.short_slots, over_40: checks.over_40, over_days: checks.over_days, low: checks.low, hours: checks.hours, cards: ctx.people.filter((p) => p.card).length, revised, plan: g.usedPlan, run: run(),
         }))
         send(JSON.stringify({
           ...base,
           suggestions,
           notes,
           checks: { days: checks.days, week: checks.week },
+          hours: checks.hours,
           revised,
           run: run(),
           ...(suggestions.length ? {} : { message: "Claude didn't return any usable shifts. Try again." }),

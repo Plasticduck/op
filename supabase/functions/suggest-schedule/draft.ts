@@ -9,14 +9,14 @@
 // (_shared/staffing.ts); nothing is saved until the manager applies it.
 
 import {
-  dayScheduleWarnings, gmWeekWarnings, headcountBySlot, intervalHours, isoWeekday, QC_ROLE, SLOT_MIN, toHHMM, toMin, WEEKDAY,
+  dayScheduleWarnings, gmWeekWarnings, headcountBySlot, isoWeekday, QC_ROLE, SLOT_MIN, toHHMM, toMin, WEEKDAY,
   workingIntervals, type Interval, type PlannedShift, type SiteRules, type Slot,
 } from '../_shared/staffing.ts'
+import { budgetUsed, lowHours, poolBeforeDraft, roomThisWeek, weekBudget, weekCap, weekTargets, weekTotals, alreadyThisWeek } from './hours.ts'
 
 export const HISTORY_DAYS = 42
 export const LUNCH_OVER_MIN = 6 * 60 // a shift spanning more than this gets a one-hour lunch
 export const LUNCH_MIN = 60
-export const MAX_HOURLY_WEEK = 40
 export const GM_ROLE = /\b(gm|general manager)\b/i
 // Without site rules or history: the hours a site is assumed to run, and the floor.
 export const DEFAULT_OPEN = '07:00'
@@ -111,14 +111,6 @@ export function cardWindow(card: Card | null | undefined, date: string): null | 
   return 'off' in w ? 'off' : [toMin(w.from), toMin(w.to)]
 }
 
-// Hourly people stop at 40 a week, or less when their card says; salaried people only
-// at their card's number.
-export function weekCap(p: Person): number | null {
-  const max = p.card?.max_week_hours ?? null
-  if (p.pay === 'hourly') return max == null ? MAX_HOURLY_WEEK : Math.min(max, MAX_HOURLY_WEEK)
-  return max
-}
-
 export const canWorkMsa = (p: Person) => MSA_POSITION.test(p.position) || !!p.card?.also_positions.some((x) => MSA_POSITION.test(x))
 
 // A person's position for scheduling: their title when the roster has one; otherwise the
@@ -185,6 +177,9 @@ export type Ctx = {
   timeOff: TimeOff[]
   fixed: Fixed[]
   sources: string[]
+  // Hours actually worked on this week's days that are already over, by "person|date".
+  // They count toward 40 in place of whatever was scheduled that day.
+  worked?: Map<string, number>
 }
 
 // ---- standard shifts ------------------------------------------------------------------
@@ -387,25 +382,27 @@ export const SYSTEM_PROMPT = `You build a draft weekly schedule for one car wash
 The input is JSON. Times are 24-hour "HH:MM" in the site's local time.
 - days: the dates to schedule. Each has need (how many people must be actively working in each period; lunch doesn't count) from one of: the labor plan (forecast cars by hour, the site's opening and closing minimums and its triggers), with hours_to_allot (the day's planned paid hours); typical (how many usually worked at once on that weekday in recent weeks); or default (no plan or history: the site is assumed open ${DEFAULT_OPEN} to ${DEFAULT_CLOSE} with at least ${DEFAULT_MIN_PEOPLE} people on). shift_set names the list in standard_shifts to build that day from. skipped lists dates not to schedule.
 - standard_shifts: the shifts this company actually works, by day type, set from this site's hours. They come from a real week at one of its car washes: openers 07:00 to 16:00 (management to 16:30), mids 09:30 to 18:00, closers 12:00 or 13:00 to 20:30, part-time evenings 15:30 or 16:30 to 20:30, MSAs 08:00 to 17:00 and 12:00 to 19:00, Saturday days 08:00 to 16:00, Sundays 11:00 to 18:00, 13:00 to 20:30 and the whole day for management. "for" says which positions usually work each one; label marks the opening and closing shifts.
+- week_hours: when the labor plan sets them, the paid hours allotted for all the days to schedule (allotted), what shifts already on the schedule use of it, and what is left for you to give out (left).
 - rules: the site's planning rules, when it has them: earliest opener, latest closer, customer hours, the GM's weekly target.
-- people: the roster. position is their job (GM, AGM, Supervisor, Tunnel Captain, MSA, QC, Prep, Wash Attendant and so on; D/S Prep is driver's side prep, P/S Prep passenger side); position_assumed means the roster doesn't say, so it was guessed from pay. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
+- people: the roster. position is their job (GM, AGM, Supervisor, Tunnel Captain, MSA, QC, Prep, Wash Attendant and so on; D/S Prep is driver's side prep, P/S Prep passenger side); position_assumed means the roster doesn't say, so it was guessed from pay. hours_so_far is what they already have this week (worked, or on a schedule here or elsewhere); hours_left is the most paid hours you may still give them; aim_for is a fair total for the whole week, hours_so_far included. pay is hourly or salaried; gm marks the general manager (salaried people are management: GM or AGM). usual is what they actually worked in recent weeks: by weekday how many of those weekdays they worked ("worked" of "of") with their usual start, end and paid hours, their average weekly hours, and how often they opened or closed. usual null means no history. Per date: off (approved time off: never schedule them), pending (a time-off request not yet decided: avoid them that day if you can), booked (a shift already at another site: never overlap it), here (a shift already on this site's schedule: keep it, it already counts toward need, and don't repeat it).
 - card: what the manager entered on the person's employee card, when there is one. Where it and usual disagree, the card wins. available lists only the weekdays they're limited on: "not available", or the hours they can work that day (weekdays not listed are open). week_hours (at_least, at_most) and at_most_days shape their week. employment is full-time or part-time. prefers is the shift they want as their home shift. also_works lists other positions they're trained for. can_open and can_close say whether they can open or close the site (true: they can; false: they can't). notes are the manager's own instructions for scheduling them.
 
 How to build it:
 1. Build every shift from the day's standard shifts. Move a start or end by up to an hour only when need, the planning hours or a person's usual hours call for it, and keep to the hour or half hour. Every shift is one contiguous block of 4 to 10 hours inside the planning hours (no one before the earliest opener or after the latest closer). Never a shift under 4 hours, not even to patch a small gap: stretch or shift a neighboring standard shift instead.
 2. Coverage. In every period of every day, the people actively working must meet need; a person at lunch is not working. Meet need by choosing which standard shifts to use and how many people on each, not by cutting shifts to fit the curve.
 3. Consistency. Give each person a home shift (opener, mid, closer, evening or an MSA shift) and keep them on it, at the same times, on most of the days they work. Use the same set of shifts Monday to Friday unless need clearly differs. A week a manager can read at a glance beats one that matches need to the half hour.
-4. Weekly shape. Full-time people work about 5 shifts of 8 to 9 hours with two days off; part-time people 3 or 4 shifts of 4 to 7.5 hours. Follow each person's usual pattern where there is one (the weekdays they work, their start and end, their weekly hours). Without history, treat hourly people as full-time until the day's hours run out, then use part-time shifts.
+4. Weekly shape. Full-time people work about 5 shifts of 8 to 9 hours with two days off; part-time people 3 or 4 shifts of 4 to 7.5 hours. Follow each person's usual pattern where there is one (the weekdays they work, their start and end, their weekly hours). Without history, split the hours evenly instead of filling a few people up first.
 5. Positions. MSA shifts go only to people whose position is MSA or whose card's also_works has MSA; if no one is, leave those shifts out and say so in notes. Each day needs an opening manager and a closing manager: the GM, a salaried person, a Supervisor, someone whose card says can_open (for opening) or can_close (for closing), or someone who usually opens or closes. Never count on someone whose card says can_open false to open, or can_close false to close. QC, Prep, Tunnel Captain and Wash Attendant are floor positions: they work the same opener, mid, closer and evening shifts and all count toward need. Spread them so the mix holds all day: where the roster allows, have someone who can prep (position D/S Prep, P/S Prep or Prep, or also_works Prep), a QC and an MSA on in both the morning and the evening, and split Tunnel Captains between opening and closing instead of putting them all on one side of the day.
 6. Employee cards. Never schedule anyone on a weekday their card says they're not available, and keep every shift inside the hours their card gives for that day (a window under 4 hours means no shift that day). Never go over week_hours.at_most or at_most_days. Reach week_hours.at_least when need allows. Give people the shift their card prefers as their home shift when you can, and part-time people part-time weeks. Follow card notes unless one would break a rule here; then say in notes which one you couldn't follow and why.
 7. Lunch: every shift longer than 6 hours gets a one-hour unpaid lunch (lunch_start), roughly mid-shift. Stagger lunches so need still holds while someone is at lunch.
-8. Hourly people: at most 40 paid hours in the week, counting here and booked shifts, or fewer when their card says. Never schedule anyone in two places at once.
+8. No overtime. Never give anyone more paid hours than their hours_left (paid hours leave out the lunch hour: 07:00 to 16:00 with lunch is 8). It already counts what they worked earlier this week. 40 is a limit, not a goal: plan for aim_for. Never schedule anyone in two places at once, or two shifts in one day.
 9. The GM works the GM day Tuesday to Saturday, about 45 working hours (07:00 to 17:00 with a one-hour lunch), and is off Sunday and Monday, unless the GM's card says otherwise.
 10. Never more than two people working as QC at the same time. A QC whose also_works has Prep also preps the passenger side: Operator labels two at a time QC and the rest P/S Prep, so schedule them by need like anyone on the floor.
-11. Hours: meet need without much labor beyond it, and land near hours_to_allot when it's given. Never go below need to save hours.
-12. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
+11. Hours: keep the week's paid hours at or under week_hours.left, and each day near its hours_to_allot. Meet need with as little labor beyond it as you can; never go below need to save hours.
+12. Fair weeks. Everyone who can work gets shifts: bring each person near their aim_for before giving anyone more than theirs. People with narrow availability come first for the shifts that fit them (someone free only after 16:00 gets the evenings; someone free only until 16:00 gets the openers). Leave someone out only when their card or time off leaves no day open.
+13. If need can't be met (not enough people or hours), schedule what is feasible and say in notes which day and times are short and why. Never invent people.
 
-The answer lists each person who works this week once, with all of their shifts. Leave out anyone with no shifts.
+The answer lists each person who works this week once, with all of their shifts. Leave out only people who can't work any of the days.
 label: "Opener" on an opening shift, "Closer" on a closing shift, otherwise null. Operator puts the person's position in front (for example "Wash Attendant - Opener", "GM - Opener", "MSA - Closer").
 why: a few words for the manager about that person's week, like "Usual weekday opener" or "Part-time evenings for the rush".
 notes: up to 6 short plain sentences for the manager: assumptions, gaps, anything to confirm. No em dashes.`
@@ -416,6 +413,9 @@ export function snapshot(ctx: Ctx) {
   const drafted = ctx.days.filter((d) => d.draft)
   const keyOf = new Map(ctx.people.map((p) => [p.id, p.key]))
   const r = ctx.rules
+  const budget = weekBudget(ctx)
+  const already = alreadyThisWeek(ctx).hours
+  const targets = weekTargets(ctx, poolBeforeDraft(ctx))
   const withMsa = ctx.people.some(canWorkMsa)
   const kinds = [...new Set(drafted.map((d) => dayKind(d.date)))]
   const standard_shifts = Object.fromEntries(kinds.map((k) => [
@@ -426,6 +426,7 @@ export function snapshot(ctx: Ctx) {
     site: ctx.site,
     week_start: ctx.weekStart,
     standard_shifts,
+    ...(budget ? { week_hours: { allotted: budget.allotted, on_schedule: budget.onSchedule, left: r1(Math.max(0, budget.allotted - budget.onSchedule)) } } : {}),
     rules: r && {
       kind: r.family,
       earliest_opener: r.first_open,
@@ -466,6 +467,8 @@ export function snapshot(ctx: Ctx) {
         const k = f.site ? 'booked' : 'here'
         at(f.date)[k] = [...((at(f.date)[k] as unknown[]) ?? []), v]
       }
+      const cap = weekCap(p)
+      const has = already.get(p.id) ?? 0
       return {
         id: keyOf.get(p.id),
         name: p.name,
@@ -473,6 +476,9 @@ export function snapshot(ctx: Ctx) {
         ...(p.position_set ? {} : { position_assumed: true }),
         pay: p.pay,
         ...(p.gm ? { gm: true } : {}),
+        ...(has ? { hours_so_far: r1(has) } : {}),
+        ...(cap != null ? { hours_left: r1(Math.max(0, cap - has)) } : {}),
+        ...(targets.has(p.id) ? { aim_for: Math.round(targets.get(p.id)!) } : {}),
         usual: ctx.history.get(p.id) ?? null,
         ...(p.card ? { card: cardSnapshot(p.card) } : {}),
         ...(Object.keys(byDate).length ? { week: byDate } : {}),
@@ -763,7 +769,12 @@ export function labelQc(list: Suggestion[], ctx: Ctx): Suggestion[] {
 
 // over_40: people over their weekly hours (40 for hourly, or their card's at most);
 // over_days: people working more days than their card allows.
-export type Checks = { days: { date: string; warnings: string[] }[]; week: string[]; short_slots: number; over_40: number; over_days: number }
+// over_hours: paid hours beyond the allotment; low: people who could work and got little or
+// nothing; hours: the draft's paid hours against the allotment, for the days it covers.
+export type Checks = {
+  days: { date: string; warnings: string[] }[]; week: string[]; short_slots: number; over_40: number; over_days: number
+  over_hours: number; low: number; hours: { scheduled: number; allotted: number } | null
+}
 
 // The draft and the shifts already here, as the labor plan's checks read a schedule.
 export function plannedFor(ctx: Ctx, suggestions: Suggestion[]): PlannedShift[] {
@@ -804,19 +815,10 @@ export function checkDraft(ctx: Ctx, suggestions: Suggestion[]): Checks {
 
   const week: string[] = []
   if (ctx.rules) week.push(...gmWeekWarnings(ctx.rules, planned))
-  // Paid hours in the week, counting shifts already booked at other sites.
-  const hours = new Map<string, number>()
-  const all = [...planned, ...ctx.fixed.filter((f) => f.site).map((f) => ({ ...f, gm: false } as PlannedShift))]
-  const byPersonDay = new Map<string, PlannedShift[]>()
-  for (const s of all) byPersonDay.set(s.person + '|' + s.date, [...(byPersonDay.get(s.person + '|' + s.date) ?? []), s])
-  for (const [k, list] of byPersonDay) {
-    const person = k.split('|')[0]
-    for (const ivs of workingIntervals(list).values()) hours.set(person, (hours.get(person) ?? 0) + intervalHours(ivs))
-  }
+  // Paid hours in the week, counting days already worked and shifts booked at other sites.
+  const { hours, days: daysWorked } = weekTotals(ctx, suggestions)
   let over40 = 0
   let overDays = 0
-  const daysWorked = new Map<string, Set<string>>()
-  for (const s of all) if (!s.lunch) daysWorked.set(s.person, (daysWorked.get(s.person) ?? new Set()).add(s.date))
   for (const p of ctx.people) {
     const h = hours.get(p.id) ?? 0
     const cap = weekCap(p)
@@ -843,14 +845,31 @@ export function checkDraft(ctx: Ctx, suggestions: Suggestion[]): Checks {
     const d = ctx.days.find((x) => x.date === t.date)
     if (p && d) week.push(`${p.name} is on the draft ${short(d)} but has a pending time-off request that day.`)
   }
-  return { days, week, short_slots: shortSlots, over_40: over40, over_days: overDays }
+  // The site's hours against the plan's, and people left with little or nothing.
+  const budget = weekBudget(ctx)
+  const scheduled = budget ? budgetUsed(budget, suggestions) : 0
+  const overHours = budget ? Math.max(0, scheduled - budget.allotted) : 0
+  if (budget && overHours > Math.max(2, budget.allotted * 0.01)) {
+    week.push(`This draft uses ${r1(scheduled)} paid hours; the labor plan allots ${budget.allotted} for these days. The rest of the time is needed to meet the requirement.`)
+  }
+  const room = budget ? roomThisWeek(ctx) : 0
+  if (budget && shortSlots && room + budget.onSchedule < budget.allotted) {
+    week.push(`The people here can work about ${Math.round(room)} more hours on these days without overtime, and the labor plan allots ${r1(budget.allotted - budget.onSchedule)}: some gaps need more people, not more hours.`)
+  }
+  const low = suggestions.length ? lowHours(ctx, suggestions) : []
+  week.push(...low)
+  return {
+    days, week, short_slots: shortSlots, over_40: over40, over_days: overDays,
+    over_hours: r1(overHours), low: low.filter((x) => / could work /.test(x)).length,
+    hours: budget && { scheduled: r1(scheduled), allotted: budget.allotted },
+  }
 }
 
 // What to send back for a second pass: the gaps, double hours and pending time off.
 export function problemsWorthFixing(c: Checks): string[] {
   const out: string[] = []
   for (const d of c.days) for (const w of d.warnings) if (/^Short |No one is scheduled|before the|after the|planning minimum|QC are scheduled/.test(w)) out.push(`${d.date}: ${w}`)
-  for (const w of c.week) if (/over 40|over the .* on their employee card|more than the .* on their employee card|pending time-off|GM is scheduled/.test(w)) out.push(w)
+  for (const w of c.week) if (/over 40|labor plan allots| could work but |over the .* on their employee card|more than the .* on their employee card|pending time-off|GM is scheduled/.test(w)) out.push(w)
   return out
 }
 
