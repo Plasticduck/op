@@ -10,7 +10,7 @@ import { useManagedLocations } from '@/lib/locations'
 import { flexwashSales, type FlexSite } from '@/lib/queries/flexwashSales'
 import { tipReportEmployees, type TipReportEmployee } from '@/lib/queries/isolved'
 import { siteNumber } from '@/lib/queries/sitePerformance'
-import { employeesCsv, employeesXlsx, loadTips, siteCode, tipLines, tipsCsv, type SiteTips, type Split } from './tipsImport'
+import { employeesCsv, employeesXlsx, KEY_HEADER, loadTips, plainDollars, SITE_HEADER, siteCode, siteValue, tipLines, TIPS_HEADER, tipsCsv, type SiteTips, type Split } from './tipsImport'
 
 // Tips Import (/app/hr/tips-import): FlexWash's tips for the whole company or one site, and each
 // employee's share, on iSolved's people, hours and wages. Nothing is saved in Operator yet; it's
@@ -202,19 +202,19 @@ export default function TipsImportPage() {
                   <table className="w-full whitespace-nowrap text-sm">
                     <thead className="bg-content text-left text-xs text-ink-muted">
                       <tr>
-                        <th className="px-4 py-2 font-medium">Location</th>
+                        <th className="px-4 py-2 font-medium">{SITE_HEADER}</th>
                         <th className="px-4 py-2 font-medium">Employee</th>
-                        <th className="px-4 py-2 font-medium">iSolved Employee ID</th>
-                        {['Wage', 'Paid Hours', 'Labor Cost', 'Tip Share', 'Tip Share / Hour', 'Base Pay + Tips / Hour'].map((h) => <th key={h} className="px-4 py-2 text-right font-medium">{h}</th>)}
+                        <th className="px-4 py-2 font-medium">{KEY_HEADER}</th>
+                        {['Wage', 'Paid Hours', 'Labor Cost', TIPS_HEADER, 'Tip Share / Hour', 'Base Pay + Tips / Hour'].map((h) => <th key={h} className="px-4 py-2 text-right font-medium">{h}</th>)}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {lines.map((l) => (
                         <tr key={`${l.site}|${l.employeeId ?? l.name}`}>
-                          <td className="px-4 py-2 text-ink">{l.site}</td>
+                          <td className="px-4 py-2 tabular-nums text-ink">{siteValue(l.site)}</td>
                           <td className="px-4 py-2 text-ink">{l.name}</td>
                           <td className={`px-4 py-2 tabular-nums ${l.employeeId ? 'text-ink' : 'text-warn'}`}>{l.employeeId ?? 'Missing'}</td>
-                          {[l.wage == null ? 'Not set' : currency(l.wage), l.hours.toFixed(2), l.laborCost == null ? 'Not set' : currency(l.laborCost), money(l.shareCents), currency(l.tipPerHour), l.payPerHour == null ? 'Not set' : currency(l.payPerHour)].map((v, i) => (
+                          {[l.wage == null ? 'Not set' : currency(l.wage), l.hours.toFixed(2), l.laborCost == null ? 'Not set' : currency(l.laborCost), plainDollars(l.shareCents), currency(l.tipPerHour), l.payPerHour == null ? 'Not set' : currency(l.payPerHour)].map((v, i) => (
                             <td key={i} className="px-4 py-2 text-right tabular-nums text-ink">{v}</td>
                           ))}
                         </tr>
@@ -227,7 +227,7 @@ export default function TipsImportPage() {
                           <td className="px-4 py-2" colSpan={4}>Total, {lines.length} {lines.length === 1 ? 'line' : 'lines'}</td>
                           <td className="px-4 py-2 text-right tabular-nums">{lines.reduce((a, l) => a + l.hours, 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                           <td className="px-4 py-2 text-right tabular-nums">{currency(lines.reduce((a, l) => a + (l.laborCost ?? 0), 0))}</td>
-                          <td className="px-4 py-2 text-right tabular-nums">{money(lines.reduce((a, l) => a + l.shareCents, 0))}</td>
+                          <td className="px-4 py-2 text-right tabular-nums">{plainDollars(lines.reduce((a, l) => a + l.shareCents, 0))}</td>
                           <td colSpan={2} />
                         </tr>
                       </tfoot>
@@ -235,7 +235,7 @@ export default function TipsImportPage() {
                   </table>
                 </div>
                 <p className="border-t border-border px-4 py-3 text-xs text-ink-muted">
-                  Employees, hours and wages are from iSolved: hourly staff only, paid time off left out, overtime at 1.5 times, at today's wage. Someone who worked at two sites has a line at each.
+                  Employees, hours and wages are from iSolved: hourly staff only, paid time off left out, overtime at 1.5 times, at today's wage. Someone who worked at two sites has a line at each. {KEY_HEADER} is the iSolved Employee ID.
                 </p>
               </>
             ) : <p className="border-t border-border px-4 py-6 text-sm text-danger" role="alert">The employees didn't load. {report.peopleError}</p>
