@@ -148,12 +148,15 @@ export function employeesCsv(lines: TipLine[], period: Period): string {
 }
 
 // Excel drops leading zeros when it opens a CSV, so this file holds the sites and IDs as text.
+// Every cell sits on the right, as Kevan asked (2026-12-29). This library can't write alignment, so
+// text gets a number format that fills the space in front of it; the values are untouched.
 export async function employeesXlsx(lines: TipLine[], period: Period): Promise<Blob> {
   const XLSX = await import('xlsx')
   const ws = XLSX.utils.aoa_to_sheet([HEADERS, ...lines.map((l) => cells(l, period))])
   for (const [ref, c] of Object.entries(ws)) {
     if (ref.startsWith('!')) continue
     const { c: col, r } = XLSX.utils.decode_cell(ref)
+    if (c.t === 's') c.z = 'General;General;General;* @'
     // Real dates, as Excel's day count (1970-01-01 is day 25569), so no time zone can shift them.
     if (r > 0 && col < 2) Object.assign(c, { t: 'n', v: at(c.v) / DAY + 25569, z: 'yyyy-mm-dd' })
     else if (c.t === 'n') c.z = col === TIPS ? '0.00' : col === HOURS ? '#,##0.00' : '$#,##0.00'
