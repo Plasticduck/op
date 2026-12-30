@@ -24,6 +24,7 @@ import {
   BookUser,
   Banknote,
   HandCoins,
+  Handshake,
   BrainCircuit,
   GraduationCap,
   LifeBuoy,
@@ -226,6 +227,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FolderOpen,
         roles: ['owner', 'regional_manager', 'executive', 'finance'],
         emails: DEVELOPMENT_EMAILS, // features/development/access.ts; the files load only for dev_reader()
+      },
+      {
+        to: '/app/acquisitions',
+        label: 'Acquisitions',
+        icon: Handshake,
+        roles: ['owner'],
+        emails: ['kevan@washlyfe.com'], // being built: Kevan only for now; RLS lets in whoever he grants it to (0321)
       },
       {
         to: '/app/market-explorer',

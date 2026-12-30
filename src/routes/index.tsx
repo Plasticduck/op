@@ -158,6 +158,7 @@ const AccountingProcessesPage = lz(() => import('@/features/accountingprocesses/
 const AccountingProcessPage = lz(() => import('@/features/accountingprocesses/ProcessPage'))
 const QuickBooksPage = lz(() => import('@/features/quickbooks/QuickBooksPage'))
 const FpaPage = lz(() => import('@/features/fpa/FpaPage'))
+const AcquisitionsPage = lz(() => import('@/features/acquisitions/AcquisitionsPage'))
 const DevelopmentPage = lz(() => import('@/features/development/DevelopmentPage'))
 const EventPayPage = lz(() => import('@/features/opssuite/EventPayPage'))
 const GoalTrackerPage = lz(() => import('@/features/opssuite/GoalTrackerPage'))
@@ -356,6 +357,7 @@ export const router = createBrowserRouter([
           { path: 'site-performance', element: mgr(<SitePerformancePage />) },
           // Shared files for five named people; the files load only for dev_reader() (0294).
           { path: 'development', element: <RequireEmails allow={DEVELOPMENT_EMAILS}>{s(<DevelopmentPage />)}</RequireEmails> },
+          { path: 'acquisitions', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<AcquisitionsPage />)}</RequireEmails> },
           { path: 'market-explorer', element: <RequirePermRole allow={['owner', 'regional_manager', 'executive', 'finance', 'corporate_display']}>{s(<MarketExplorerPage />)}</RequirePermRole> },
           { path: 'corenav-map', element: <RequirePermRole allow={['owner', 'regional_manager', 'executive']}><RequireSitePerformance>{s(<CoreNavMapPage />)}</RequireSitePerformance></RequirePermRole> },
           { path: 'fleet-map', element: <RequireEmails allow={['kevan@washlyfe.com']}>{s(<FleetMapPage />)}</RequireEmails> },

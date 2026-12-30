@@ -1140,6 +1140,106 @@ export type Database = {
         }
         Relationships: []
       }
+      acquisition_playbook: {
+        Row: {
+          account_id: string
+          created_at: string
+          id: string
+          led_by: string
+          purpose: string
+          questions: NonNullable<Json>
+          sections: NonNullable<Json>
+          sort: number
+          timing: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          led_by?: string
+          purpose?: string
+          questions?: NonNullable<Json>
+          sections?: NonNullable<Json>
+          sort: number
+          timing?: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          id?: string
+          led_by?: string
+          purpose?: string
+          questions?: NonNullable<Json>
+          sections?: NonNullable<Json>
+          sort?: number
+          timing?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_playbook_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acquisition_playbook_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acquisition_playbook_history: {
+        Row: {
+          account_id: string
+          changed_at: string
+          changed_by: string | null
+          deleted: boolean
+          id: number
+          phase_id: string
+          was: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          changed_at?: string
+          changed_by?: string | null
+          deleted: boolean
+          id?: never
+          phase_id: string
+          was: NonNullable<Json>
+        }
+        Update: {
+          account_id?: string
+          changed_at?: string
+          changed_by?: string | null
+          deleted?: boolean
+          id?: never
+          phase_id?: string
+          was?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_playbook_history_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_conversations: {
         Row: {
           account_id: string
@@ -20376,6 +20476,10 @@ export type Database = {
       }
       auth_above_manager: { Args: Record<PropertyKey, never>; Returns: boolean }
       auth_account_id: { Args: Record<PropertyKey, never>; Returns: string }
+      auth_can_edit_acquisitions: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       auth_can_edit_vendor_approvals: {
         Args: Record<PropertyKey, never>
         Returns: boolean

@@ -302,6 +302,10 @@ src/
                             in the accrual total. A wash the FP&A has as closed gets no pumping accrual (Kevan's calls)
                             Export JE writes the accruals in accounting's journal entry layout, the two Exports the To accrue
                             table and the location grid, and Export combined both on one sheet (lib/utilityExports.ts, on lib/styledXlsx.ts: Excel with bold and fills, which xlsx can't write)
+    acquisitions/           Operations - Admin > Acquisitions (/app/acquisitions, kevan only until he grants it): buying existing
+                            washes (new builds are on Development). The playbook, a row per phase in acquisition_playbook (0321), is
+                            edited on the page by the super admin and Admins with the page; the database is the source, so never
+                            reseed it. Earlier versions and deleted phases are kept in acquisition_playbook_history (no screen for it)
     accountingprocesses/    Finance > Accounting Processes & Procedures (/app/accounting-processes, kevan only until he grants it):
                             Accounts Payable / Accounts Receivable tabs, one page per process. The contents (steps, tables and
                             screenshots) live in accounting_processes + accounting_process_images (0287), never in the repo or the
