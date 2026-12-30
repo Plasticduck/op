@@ -1140,6 +1140,69 @@ export type Database = {
         }
         Relationships: []
       }
+      acquisition_groups: {
+        Row: {
+          account_id: string
+          acquisition_id: string
+          day_from: number | null
+          day_to: number | null
+          id: string
+          kind: string
+          milestone: string
+          notes: NonNullable<Json>
+          owner: string
+          phase: number
+          phase_purpose: string
+          phase_stage: string
+          phase_title: string
+          sort: number
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          acquisition_id: string
+          day_from?: number | null
+          day_to?: number | null
+          id?: string
+          kind: string
+          milestone?: string
+          notes?: NonNullable<Json>
+          owner?: string
+          phase: number
+          phase_purpose?: string
+          phase_stage?: string
+          phase_title: string
+          sort: number
+          title: string
+        }
+        Update: {
+          account_id?: string
+          acquisition_id?: string
+          day_from?: number | null
+          day_to?: number | null
+          id?: string
+          kind?: string
+          milestone?: string
+          notes?: NonNullable<Json>
+          owner?: string
+          phase?: number
+          phase_purpose?: string
+          phase_stage?: string
+          phase_title?: string
+          sort?: number
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_groups_acquisition_id_account_id_fkey"
+            columns: ["acquisition_id", "account_id"]
+            isOneToOne: false
+            referencedRelation: "acquisitions"
+            referencedColumns: ["id", "account_id"]
+          },
+        ]
+      }
       acquisition_playbook: {
         Row: {
           account_id: string
@@ -1150,6 +1213,7 @@ export type Database = {
           questions: NonNullable<Json>
           sections: NonNullable<Json>
           sort: number
+          stage: string
           timing: string
           title: string
           updated_at: string
@@ -1165,6 +1229,7 @@ export type Database = {
           questions?: NonNullable<Json>
           sections?: NonNullable<Json>
           sort: number
+          stage?: string
           timing?: string
           title: string
           updated_at?: string
@@ -1179,6 +1244,7 @@ export type Database = {
           questions?: NonNullable<Json>
           sections?: NonNullable<Json>
           sort?: number
+          stage?: string
           timing?: string
           title?: string
           updated_at?: string
@@ -1197,6 +1263,33 @@ export type Database = {
             columns: ["updated_by"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acquisition_playbook_guide: {
+        Row: {
+          account_id: string
+          risks: NonNullable<Json>
+          targets: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          risks?: NonNullable<Json>
+          targets?: NonNullable<Json>
+        }
+        Update: {
+          account_id?: string
+          risks?: NonNullable<Json>
+          targets?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_playbook_guide_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "accounts"
             referencedColumns: ["id"]
           },
         ]
@@ -1236,6 +1329,125 @@ export type Database = {
             columns: ["account_id"]
             isOneToOne: false
             referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acquisition_steps: {
+        Row: {
+          account_id: string
+          acquisition_id: string
+          group_id: string
+          id: string
+          marked_at: string | null
+          marked_by: string | null
+          note: string
+          sort: number
+          status: string
+          text: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          acquisition_id: string
+          group_id: string
+          id?: string
+          marked_at?: string | null
+          marked_by?: string | null
+          note?: string
+          sort: number
+          status?: string
+          text: string
+        }
+        Update: {
+          account_id?: string
+          acquisition_id?: string
+          group_id?: string
+          id?: string
+          marked_at?: string | null
+          marked_by?: string | null
+          note?: string
+          sort?: number
+          status?: string
+          text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_steps_group_id_acquisition_id_account_id_fkey"
+            columns: ["group_id", "acquisition_id", "account_id"]
+            isOneToOne: false
+            referencedRelation: "acquisition_groups"
+            referencedColumns: ["id", "acquisition_id", "account_id"]
+          },
+          {
+            foreignKeyName: "acquisition_steps_marked_by_fkey"
+            columns: ["marked_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acquisitions: {
+        Row: {
+          account_id: string
+          created_at: string
+          created_by: string | null
+          day_one: string | null
+          done: boolean
+          id: string
+          manager: string
+          name: string
+          old_name: string
+          removed_at: string | null
+          risks: NonNullable<Json>
+          scorecard: NonNullable<Json>
+          town: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          day_one?: string | null
+          done?: boolean
+          id?: string
+          manager?: string
+          name: string
+          old_name?: string
+          removed_at?: string | null
+          risks?: NonNullable<Json>
+          scorecard?: NonNullable<Json>
+          town?: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          created_by?: string | null
+          day_one?: string | null
+          done?: boolean
+          id?: string
+          manager?: string
+          name?: string
+          old_name?: string
+          removed_at?: string | null
+          risks?: NonNullable<Json>
+          scorecard?: NonNullable<Json>
+          town?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acquisitions_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acquisitions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -20458,6 +20670,16 @@ export type Database = {
         Args: { p_record_id: string }
         Returns: undefined
       }
+      acquisition_start: {
+        Args: {
+          p_day_one: string
+          p_manager: string
+          p_name: string
+          p_old_name: string
+          p_town: string
+        }
+        Returns: string
+      }
       admin_accept_invitation: {
         Args: { p_token: string; p_user_id: string; p_user_name?: string }
         Returns: string
@@ -20486,6 +20708,10 @@ export type Database = {
       }
       auth_can_see_employee: { Args: { emp: string }; Returns: boolean }
       auth_employee_id: { Args: Record<PropertyKey, never>; Returns: string }
+      auth_has_acquisitions: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       auth_has_location: { Args: { loc: string }; Returns: boolean }
       auth_in_conversation: { Args: { conv: string }; Returns: boolean }
       auth_is_labor_planner: {
