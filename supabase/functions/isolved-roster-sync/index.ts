@@ -129,6 +129,7 @@ Deno.serve(async (req) => {
     }
     type Rec = { number: string; first: string; last: string; site: string; hourly: number | null }
     const roster: Rec[] = []
+    const corporate: string[] = []
     const skipped = { corporate: 0, unassigned: 0, unmapped: 0, noName: 0, test: 0 }
     const PAGE_SIZE = 100
     for (let page = 0; page < 100; page++) {
@@ -136,10 +137,10 @@ Deno.serve(async (req) => {
       const results = (d.results ?? []) as Any[]
       if (results.length === 0) break
       for (const e of results) {
-        if (String(e.employmentStatus) !== 'Active') continue
         const number = String(e.employeeNumber ?? e.id ?? '').trim()
-        if (!number) continue
         const site = siteFromWorkLocation(String(e.workLocation ?? ''))
+        if (number && site === 'Corporate') corporate.push(number)
+        if (String(e.employmentStatus) !== 'Active' || !number) continue
         if (site === 'Corporate') { skipped.corporate++; continue }
         if (site === 'Unassigned') { skipped.unassigned++; continue }
         const na = e.nameAddress ?? {}
@@ -192,8 +193,18 @@ Deno.serve(async (req) => {
       if (!deErr) deactivated = staleIds.length
     }
 
+    // 4) Someone who moved to Corporate leaves an inactive row at their old site, which
+    //    its managers can read: take the pay rate off it.
+    let payCleared = 0
+    for (let i = 0; i < corporate.length; i += 200) {
+      const { data: cleared, error: payErr } = await svc.from('employees').update({ hourly_rate: null })
+        .in('isolved_number', corporate.slice(i, i + 200)).in('location_id', mwLocIds).not('hourly_rate', 'is', null).select('id')
+      if (payErr) return json({ error: 'pay_clear_failed', message: payErr.message }, 500, origin)
+      payCleared += cleared?.length ?? 0
+    }
+
     return json(
-      { ok: true, synced: upserted, active_roster: roster.length, deactivated, skipped, synced_at: new Date().toISOString() },
+      { ok: true, pay_cleared: payCleared, synced: upserted, active_roster: roster.length, deactivated, skipped, synced_at: new Date().toISOString() },
       200,
       origin,
     )

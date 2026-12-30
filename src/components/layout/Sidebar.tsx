@@ -146,7 +146,8 @@ export function navEmailOk(
 ): boolean {
   if (!item.emails) return true
   if (item.emails.includes((email ?? '').toLowerCase())) return true
-  return !!item.orRoles && permRoleInList(role, item.orRoles)
+  // Exact, unlike `roles`: listing 'manager' here doesn't bring the categories along.
+  return !!item.orRoles && item.orRoles.includes(role)
 }
 
 type NavGroup = {
@@ -497,9 +498,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    // Group roles include 'manager' so regional managers can reach On the Clock.
-    // Every item here is also email-gated, so a manager with no matching item
-    // sees zero items and the empty-group filter hides the group for them.
+    // Managers get Labor Data and On the Clock for their own site. The other items are
+    // email-gated, and the empty-group filter hides the group for anyone with none.
     label: 'Human Resources',
     roles: ['owner', 'manager'],
     items: [
@@ -507,10 +507,12 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/app/hr/payroll-labor',
         label: 'Labor Data',
         icon: Clock,
-        // Admins on the list see every site; Regional Managers see their region.
-        roles: ['owner', 'regional_manager'],
+        // Admins on the list see every site; Regional Managers see their region, and
+        // managers their own site (what each gets is decided in isolved-labor).
+        roles: ['owner', 'manager'],
         emails: ['kevan@washlyfe.com', 'lkeith@mighty-wash.com'],
-        orRoles: ['regional_manager'],
+        orRoles: ['regional_manager', 'manager'],
+        flag: 'mighty_wash',
       },
       {
         to: '/app/hr/on-the-clock',
@@ -528,6 +530,8 @@ export const NAV_GROUPS: NavGroup[] = [
           'rbreed@mighty-wash.com',
           'djones@mighty-wash.com',
         ],
+        orRoles: ['manager'],
+        flag: 'mighty_wash',
       },
       {
         to: '/app/hr/salaried-labor',

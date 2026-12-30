@@ -53,12 +53,15 @@ const PROVIDER = 'flexwash'
 const MAX_RESULT_CHARS = 20000
 // Pay: hidden from the shared office login, like pay everywhere else in Operator AI.
 const PAY_ENDPOINTS = new Set(['accounting_getCommissionDetail'])
+// Labor cost folds in salaries, so a regular manager could work out their GM's pay.
+const isLaborCost = (name: string) => name.startsWith('laborCosts_')
 
 export type FlexSite = { carWashId: string; siteNumber: number; label: string }
 export type FlexAccess = {
   sites: FlexSite[] // the FlexWash car washes this user may see
   all: boolean // Admin: every car wash plus company-wide endpoints
   noPay: boolean // shared office login
+  noLaborCost?: boolean // regular managers: iSolved gives them their site's labor
 }
 // deno-lint-ignore no-explicit-any
 type Json = any
@@ -177,6 +180,7 @@ export function flexUserNote(access: FlexAccess | null, ownLogin: boolean): stri
     parts.push(`FlexWash car washes${ownLogin ? ' through the company connection' : ' this user can see'} (Operator site = FlexWash car wash ID): ${list}.`)
     if (!access.all) parts.push('Through the company connection this user only sees these car washes; other FlexWash car washes and the company-wide endpoints are refused.')
     if (access.noPay) parts.push('This login cannot see commission detail (accounting_getCommissionDetail).')
+    if (access.noLaborCost) parts.push('This login cannot see FlexWash labor cost (laborCosts_*); use isolved_labor for their site.')
   }
   return parts.join(' ')
 }
@@ -304,7 +308,7 @@ export class FlexWash {
   // Whether the company connection can answer this for this user.
   private apiCan(name: string): boolean {
     const e = CATALOG[name]
-    return !!e && !!this.access && (e.scope !== 'admin' || this.access.all) && !(this.access.noPay && PAY_ENDPOINTS.has(name))
+    return !!e && !!this.access && (e.scope !== 'admin' || this.access.all) && !(this.access.noPay && PAY_ENDPOINTS.has(name)) && !(this.access.noLaborCost && isLaborCost(name))
   }
 
   describe(endpoint: string): string {
@@ -332,6 +336,7 @@ export class FlexWash {
     if (!e) throw new Error(`There is no FlexWash endpoint named "${name}". Use a name from the FlexWash catalog.`)
     const a = this.api
     if (a.noPay && PAY_ENDPOINTS.has(name)) throw new Error('Commission detail is pay, which this login cannot see.')
+    if (a.noLaborCost && isLaborCost(name)) throw new Error('FlexWash labor cost includes salaries, which this login cannot see. Use isolved_labor for their site\'s labor.')
     if (e.scope === 'admin' && !a.all) {
       throw new Error('That FlexWash endpoint covers every site, so only Admins can use it. Use a per-car-wash endpoint instead.')
     }

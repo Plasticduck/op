@@ -19,6 +19,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { pageGranted } from '../_shared/page_access.ts'
+import { canSeePay, siteManagerOf, type SiteManager } from '../_shared/site_manager.ts'
 
 // deno-lint-ignore no-explicit-any
 type Any = any
@@ -137,8 +138,12 @@ function effectiveManager(val: unknown, quarter: string): string | null {
 }
 // admin: every site and the admin views. salaried: the salaried-only view (the
 // super admin, or anyone granted Salaried Labor on the Team page).
-type LaborAccess = { admin: boolean; salaried: boolean; rmRegions: string[]; regions: Map<string, Set<string>> }
+// manager: a regular manager's limits (their site; see _shared/site_manager.ts), which
+// come before any grant.
+type LaborAccess = { admin: boolean; salaried: boolean; rmRegions: string[]; regions: Map<string, Set<string>>; manager?: SiteManager }
 async function laborAccess(svc: Any, email: string): Promise<LaborAccess> {
+  const manager = await siteManagerOf(svc, { email })
+  if (manager) return { admin: false, salaried: false, rmRegions: [], regions: new Map(), manager }
   const { data: acct } = await svc.from('accounts').select('company_settings').eq('id', MW_ACCOUNT).single()
   const settings = (acct?.company_settings ?? {}) as Any
   const { data: locs } = await svc.from('locations').select('id, name').eq('account_id', MW_ACCOUNT)
@@ -194,15 +199,22 @@ Deno.serve(async (req) => {
     email = (u.user.email ?? '').toLowerCase()
   }
   const svc = createClient(url, serviceKey, { auth: { persistSession: false } })
-  const access = await laborAccess(svc, email)
-  if (!access.admin && !access.rmRegions.length) {
-    return json({ error: 'forbidden', message: 'Labor Data is limited to approved admins and Regional Managers with an assigned region (signed in as ' + (email || 'unknown') + ').' }, 403, origin)
+  let access: LaborAccess
+  try {
+    access = await laborAccess(svc, email)
+  } catch (e) {
+    return json({ error: 'access_check_failed', message: e instanceof Error ? e.message : String(e) }, 500, origin)
+  }
+  const manager = access.manager
+  if (!access.admin && !access.rmRegions.length && !manager?.sites.size) {
+    return json({ error: 'forbidden', message: 'Labor Data is limited to approved admins, Regional Managers with an assigned region and managers with an assigned site (signed in as ' + (email || 'unknown') + ').' }, 403, origin)
   }
   // Sites in view: an RM's own region(s); an admin's chosen region, or every site.
+  // A regular manager: their own site.
   const scopeRegions = access.admin
     ? (body.region && access.regions.has(body.region) ? [body.region] : [])
     : access.rmRegions
-  const allowedSites = scopeRegions.length ? new Set(scopeRegions.flatMap((r) => [...(access.regions.get(r) ?? [])])) : null
+  const allowedSites = manager ? manager.sites : scopeRegions.length ? new Set(scopeRegions.flatMap((r) => [...(access.regions.get(r) ?? [])])) : null
   // A Regional Manager never sees Corporate, even if a region were to list it.
   const siteOk = (label: string) => (access.admin || label !== 'Corporate') && (!allowedSites || allowedSites.has(label))
 
@@ -236,8 +248,8 @@ Deno.serve(async (req) => {
   }
   const days = Math.max(1, Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86400000) + 1)
 
-  type Site = { code: string; site: string; total: number; cost: number; byType: Record<string, number>; emps: Set<string>; onClock: Set<string> }
-  type Emp = { number: string; name: string; payType: string; rate: number; rated: boolean; total: number; cost: number; byType: Record<string, number>; sites: Set<string> }
+  type Site = { code: string; site: string; total: number; cost: number; byType: Record<string, number>; emps: Set<string>; onClock: Set<string>; uncosted: number }
+  type Emp = { number: string; name: string; payType: string; rate: number; rated: boolean; total: number; cost: number; byType: Record<string, number>; sites: Set<string>; payHidden?: boolean }
 
   try {
     let token = await getToken(base, cid, secret)
@@ -258,6 +270,8 @@ Deno.serve(async (req) => {
     // by id, like rateByKey): left out of a Regional Manager's view entirely, even
     // when they punch at one of the region's sites.
     const corporateHome = new Set<string>()
+    // Everyone's home site, active or not, keyed like rateByKey.
+    const homeByKey = new Map<string, string>()
     const roster: Array<{ number: string; name: string; payType: string; rate: number; annual: number; site: string }> = []
     // The iSolved API is 0-INDEXED and its nextPageUrl is unreliable at large page
     // sizes (starting at page=1 silently drops the entire first page). Page from 0
@@ -272,14 +286,17 @@ Deno.serve(async (req) => {
         const rec = { rate: effRate(e), payType }
         if (e.employeeNumber != null) rateByKey.set(String(e.employeeNumber), rec)
         if (e.id != null) rateByKey.set('id:' + String(e.id), rec)
-        if (siteFromWorkLocation(String(e.workLocation ?? '')) === 'Corporate') {
+        const home = siteFromWorkLocation(String(e.workLocation ?? ''))
+        if (e.employeeNumber != null) homeByKey.set(String(e.employeeNumber), home)
+        if (e.id != null) homeByKey.set('id:' + String(e.id), home)
+        if (home === 'Corporate') {
           if (e.employeeNumber != null) corporateHome.add(String(e.employeeNumber))
           if (e.id != null) corporateHome.add('id:' + String(e.id))
         }
         if (String(e.employmentStatus) === 'Active') {
           const na = e.nameAddress ?? {}
           const name = [na.firstName, na.lastName].filter(Boolean).join(' ').trim() || String(e.employeeNumber ?? '')
-          roster.push({ number: String(e.employeeNumber ?? e.id ?? ''), name, payType, rate: rec.rate, annual: annualSalaryOf(e), site: siteFromWorkLocation(String(e.workLocation ?? '')) })
+          roster.push({ number: String(e.employeeNumber ?? e.id ?? ''), name, payType, rate: rec.rate, annual: annualSalaryOf(e), site: home })
         }
       }
     }
@@ -293,9 +310,12 @@ Deno.serve(async (req) => {
     let grandCost = 0
     const unratedEmps = new Set<string>()
     let unratedHours = 0
+    // A regular manager: hours of hourly people whose pay is left out of the cost.
+    let uncostedHours = 0
+    const hourlyPayHidden = (name: string, home: string | undefined) => !!manager && !canSeePay(manager, { home, salaried: false, name })
     const siteOf = (label: string): Site => {
       let s = sitesMap.get(label)
-      if (!s) { s = { code: '', site: label, total: 0, cost: 0, byType: {}, emps: new Set(), onClock: new Set() }; sitesMap.set(label, s) }
+      if (!s) { s = { code: '', site: label, total: 0, cost: 0, byType: {}, emps: new Set(), onClock: new Set(), uncosted: 0 }; sitesMap.set(label, s) }
       return s
     }
 
@@ -345,6 +365,7 @@ Deno.serve(async (req) => {
         emp.total += hours; emp.cost += cost; emp.byType[type] = (emp.byType[type] || 0) + hours; emp.sites.add(label)
         typeTotals[type] = (typeTotals[type] || 0) + hours
         grandHours += hours; grandCost += cost
+        if (emp.payHidden) { site.uncosted += hours; uncostedHours += hours }
       }
     }
     const isPtoItem = (p: Any) => /pto/i.test(String(p.payItemName ?? '')) || String(p.payItemCode) === '03'
@@ -395,9 +416,11 @@ Deno.serve(async (req) => {
         }
         markOnClock(r, empNum)
         const name = [r.employeeFirstName, r.employeeLastName].filter(Boolean).join(' ').trim() || empNum
+        const payHidden = hourlyPayHidden(name, homeByKey.get(empNum) ?? homeByKey.get('id:' + String(empId)))
+        const rate = payHidden ? 0 : rr.rate
         let emp = empsMap.get(empNum)
         if (!emp) {
-          emp = { number: empNum, name, payType: rr.payType, rate: rr.rate, rated: rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set() }
+          emp = { number: empNum, name, payType: rr.payType, rate, rated: payHidden || rr.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set(), payHidden }
           empsMap.set(empNum, emp)
         }
         for (const t of r.timecardData ?? []) {
@@ -410,7 +433,7 @@ Deno.serve(async (req) => {
             const hrs = Number(p.payItemHours) || 0
             if (!hrs) continue
             const type = String(p.payItemName || p.payItemCode || 'Other')
-            const cost = rr.rate * hrs * (/overtime/i.test(type) ? OT_MULTIPLIER : 1)
+            const cost = rate * hrs * (/overtime/i.test(type) ? OT_MULTIPLIER : 1)
             // PTO is paid (counts in cost and its own column) but isn't time
             // worked, so it stays out of Total hrs.
             const worked = isPtoItem(p) ? 0 : hrs
@@ -418,11 +441,12 @@ Deno.serve(async (req) => {
             emp.total += worked; emp.cost += cost; emp.byType[type] = (emp.byType[type] || 0) + hrs; emp.sites.add(site.site)
             typeTotals[type] = (typeTotals[type] || 0) + hrs
             grandHours += worked; grandCost += cost
-            if (rr.rate <= 0 && worked) { unratedEmps.add(empNum); unratedHours += worked }
+            if (payHidden) { site.uncosted += worked; uncostedHours += worked }
+            else if (rate <= 0 && worked) { unratedEmps.add(empNum); unratedHours += worked }
           }
         }
         // Still on the clock: time worked so far on the open shift.
-        addOpenTime(r, emp, empNum, 'Hourly', rr.rate, () => false)
+        addOpenTime(r, emp, empNum, 'Hourly', rate, () => false)
       }
     }
 
@@ -461,7 +485,8 @@ Deno.serve(async (req) => {
           // on the salaried-only view.
           const site = siteOf(s.site)
           site.emps.add(s.number)
-          empsMap.set(s.number, { number: s.number, name: s.name, payType: 'Hourly', rate: s.rate, rated: s.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set([s.site]) })
+          const payHidden = hourlyPayHidden(s.name, s.site)
+          empsMap.set(s.number, { number: s.number, name: s.name, payType: 'Hourly', rate: payHidden ? 0 : s.rate, rated: payHidden || s.rate > 0, total: 0, cost: 0, byType: {}, sites: new Set([s.site]), payHidden })
         }
       }
     }
@@ -470,12 +495,12 @@ Deno.serve(async (req) => {
     const roundRec = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, round(v)]))
     const payTypes = Object.keys(typeTotals).sort()
     const sites = [...sitesMap.values()]
-      .map((s) => ({ code: s.code, site: s.site, totalHours: round(s.total), cost: round(s.cost), byPayType: roundRec(s.byType), employees: s.emps.size, onClock: s.onClock.size }))
+      .map((s) => ({ code: s.code, site: s.site, totalHours: round(s.total), cost: round(s.cost), byPayType: roundRec(s.byType), employees: s.emps.size, onClock: s.onClock.size, ...(manager ? { uncostedHours: round(s.uncosted) } : {}) }))
       .sort((a, b) => a.site.localeCompare(b.site, undefined, { numeric: true }))
     // In a region view, only people who worked (or are rostered) at its sites.
     const employees = [...empsMap.values()]
       .filter((e) => !allowedSites || [...e.sites].some((x) => allowedSites.has(x)))
-      .map((e) => ({ employeeNumber: e.number, name: e.name, payType: e.payType, rate: round(e.rate), rated: e.rated, totalHours: round(e.total), cost: round(e.cost), byPayType: roundRec(e.byType), sites: [...e.sites].sort() }))
+      .map((e) => ({ employeeNumber: e.number, name: e.name, payType: e.payType, rate: round(e.rate), rated: e.rated, totalHours: round(e.total), cost: round(e.cost), byPayType: roundRec(e.byType), sites: [...e.sites].sort(), ...(e.payHidden ? { payHidden: true } : {}) }))
       .sort((a, b) => b.cost - a.cost)
 
     return json(
@@ -485,7 +510,9 @@ Deno.serve(async (req) => {
         // Region view: the regions an admin can choose from, and what's in view
         // (locked = a Regional Manager's own region(s)).
         regions: access.admin ? [...access.regions.keys()] : scopeRegions,
-        region: { names: scopeRegions, locked: !access.admin },
+        region: { names: manager ? [...manager.sites].sort() : scopeRegions, locked: !access.admin },
+        // A regular manager: pay of their own site's hourly people, or nobody's.
+        ...(manager ? { payView: manager.showPay ? 'site' : 'none' } : {}),
         salariedScope: scope,
         // Salaried hours are in, their pay is not (a Regional Manager).
         ...(hideSalaryPay && scope !== 'none' ? { salaryPayHidden: true } : {}),
@@ -500,6 +527,7 @@ Deno.serve(async (req) => {
           sites: sitesMap.size,
           unratedEmployees: unratedEmps.size,
           unratedHours: round(unratedHours),
+          ...(manager ? { uncostedHours: round(uncostedHours) } : {}),
           onClock: onClockAll.size,
         },
         assumptions: {

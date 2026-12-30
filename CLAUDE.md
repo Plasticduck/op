@@ -249,7 +249,11 @@ src/
                             timeclock (kiosk + geofence/face), timesheets, reviews, training
                             (+ training/academy: the native Academy, see docs/academy),
                             counseling, injuries, uniforms, time-off, calendar, breaks
-    hr/                     iSolved labor pages: Labor Data, On the Clock, Salaried Labor. Tips Import (Kevan-only; employee lines with iSolved IDs and wages from the `tip-report` function) reads
+    hr/                     iSolved labor pages: Labor Data, On the Clock, Salaried Labor. A regular manager (store logins too) gets the first two
+                            for their own site, with pay only for hourly people based there: never salaried, Corporate, a Regional Manager or
+                            another site's people, whatever they're granted. The rule is _shared/site_manager.ts (Kevan, 2026-12-30), used by
+                            isolved-labor, isolved-live, flexwash-labor (refused) and Operator AI; a login over several sites gets hours and nobody's
+                            pay (auth_ai_no_pay(), 0323, does the same for its run_sql). Tips Import (Kevan-only; employee lines with iSolved IDs and wages from the `tip-report` function) reads
                             FlexWash tip totals per site per day (tipsImport.ts); its Tip Pool report by employee is not in the API.
                             On the Clock also has a FlexWash tab (?tab=flexwash): hours + cost
                             by site from FlexWash's time clock via flexwash-labor (FlexWash's API

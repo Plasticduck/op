@@ -115,3 +115,22 @@ Deno.test('on the clock: one site lists its people', () => {
   const s = summarizeLive(LIVE, null, { site: '5' }) as { employees: { name: string; on_clock: boolean; hours_so_far?: number }[] }
   assertEquals(s.employees.map((e) => [e.name, e.on_clock, e.hours_so_far]), [['Ana', true, 3.1], ['Ben', true, 3.1], ['Cal', false, undefined]])
 })
+
+Deno.test('a site\'s manager: own site, a note about the hidden pay, and no figure for it', () => {
+  const floater = { ...emp('Fay Floater', 'MW05', 6, 0), rate: 0, payHidden: true }
+  const s = summarizeLabor({ ...LABOR, payView: 'site', salaryPayHidden: true, salariedScope: 'exclude-corporate', employees: [emp('Ana Lopez', 'MW05', 10, 150), floater, { ...GM, rate: 0, cost: 0 }] }, {}) as Record<string, unknown>
+  assert(String(s.pay_note).includes('one site'))
+  const by = (n: string) => (s.employees as Record<string, unknown>[]).find((e) => e.name === n)!
+  assertEquals([by('Ana Lopez').rate, by('Ana Lopez').cost], [12, 150])
+  for (const n of ['Fay Floater', 'Gus Manager']) assert(!('rate' in by(n)) && !('cost' in by(n)), n)
+  assertEquals((summarizeLabor(LABOR, {}) as Record<string, unknown>).pay_note, undefined)
+
+  const row = { employeeNumber: '3', name: 'Fay Floater', salaried: false, onClock: true, clockInTime: '8:00 AM', elapsedHours: 2, siteDayHours: 2, siteDayCost: 0, siteWeekHours: 6, siteWeekCost: 0, siteWeekPTO: 0, totalWeekHours: 30, payHidden: true }
+  const live = { scope: { sites: ['MW05'], payView: 'site' }, totals: { clockedIn: 1 }, sites: [{ site: 'MW05', clockedIn: 1, weekHours: 6, weekCost: 0, weekCostSalary: 0, weekCostHourly: 0, weekPTO: 0, employeeCount: 1, employees: [row] }] }
+  const mine = summarizeLive(live, null, { site: 'MW05' }) as Record<string, unknown>
+  assert(String(mine.scope).includes('own sites only: MW05') && String(mine.pay_note).includes('one site'))
+  const f = (mine.employees as Record<string, unknown>[])[0]
+  assert(!('day_cost' in f) && !('week_cost' in f))
+  assertEquals(f.week_hours, 6)
+  assert(String((summarizeLive(live, null, { site: 'MW12' }) as Record<string, unknown>).error).includes('not one you can see'))
+})

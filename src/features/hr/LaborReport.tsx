@@ -139,11 +139,16 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
   // A Regional Manager sees their sites' salaried hours but not salaried pay, so
   // cost covers hourly staff only and $/hr divides by the hours that cost pays for.
   const payHidden = !!data?.salaryPayHidden
-  const paidHours = (hours: number, byType: Record<string, number>) => (payHidden ? hours - (byType['Salaried'] ?? 0) : hours)
-  const perHour = (cost: number, hours: number, byType: Record<string, number>) => {
-    const h = paidHours(hours, byType)
+  // A site's manager also has hourly people without pay (uncosted), or no pay at all.
+  const noPay = data?.payView === 'none'
+  const paidHours = (hours: number, byType: Record<string, number>, uncosted = 0) => (payHidden ? hours - (byType['Salaried'] ?? 0) : hours) - uncosted
+  const perHour = (cost: number, hours: number, byType: Record<string, number>, uncosted = 0) => {
+    if (noPay) return '—'
+    const h = paidHours(hours, byType, uncosted)
     return h > 0 ? usd2(cost / h) : '—'
   }
+
+  const hidden = (e: LaborEmployee) => !!e.payHidden || (payHidden && e.payType === 'Salary')
 
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase()
@@ -157,14 +162,13 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
     const oc = showOnClock
     const cc = showCars && cars != null
     const header = ['Site', ...(oc ? ['On the clock'] : []), ...(cc ? ['Cars'] : []), ...payTypes, 'Total hours', 'Est. cost', 'Employees']
-    const rows = data.sites.map((s) => [s.site, ...(oc ? [s.onClock ?? 0] : []), ...(cc ? [carsFor(s.site) ?? ''] : []), ...payTypes.map((p) => s.byPayType[p] ?? 0), s.totalHours, s.cost, s.employees])
-    const totalRow = ['Total', ...(oc ? [data.totals.onClock ?? 0] : []), ...(cc ? [carsTotal ?? ''] : []), ...payTypes.map((p) => data.totals.byPayType[p] ?? 0), data.totals.totalHours, data.totals.totalCost, data.totals.employees]
+    const rows = data.sites.map((s) => [s.site, ...(oc ? [s.onClock ?? 0] : []), ...(cc ? [carsFor(s.site) ?? ''] : []), ...payTypes.map((p) => s.byPayType[p] ?? 0), s.totalHours, noPay ? '' : s.cost, s.employees])
+    const totalRow = ['Total', ...(oc ? [data.totals.onClock ?? 0] : []), ...(cc ? [carsTotal ?? ''] : []), ...payTypes.map((p) => data.totals.byPayType[p] ?? 0), data.totals.totalHours, noPay ? '' : data.totals.totalCost, data.totals.employees]
     downloadCsv(`${filePrefix}-by-site-${start}-to-${end}.csv`, [header, ...rows, totalRow])
   }
   const exportEmployees = () => {
     if (!data) return
     const header = ['Employee', 'Emp #', 'Type', 'Rate', 'Sites', ...payTypes, 'Total hours', 'Est. cost']
-    const hidden = (e: LaborEmployee) => payHidden && e.payType === 'Salary'
     const rows = data.employees.map((e) => [e.name, e.employeeNumber, e.payType, hidden(e) ? '' : e.rate, e.sites.join(' / '), ...payTypes.map((p) => e.byPayType[p] ?? 0), e.totalHours, hidden(e) ? '' : e.cost])
     downloadCsv(`${filePrefix}-by-employee-${start}-to-${end}.csv`, [header, ...rows])
   }
@@ -232,8 +236,8 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
           ))}
         </div>
         {!salaried && regionLocked && (
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm font-semibold text-accent" title="You can view your region's sites">
-            <MapPin className="size-4" /> {lockedRegions.join(' + ')}
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm font-semibold text-accent" title={data?.payView ? lockedRegions.join(', ') : "You can view your region's sites"}>
+            <MapPin className="size-4" /> {data?.payView && lockedRegions.length > 3 ? `${lockedRegions.length} sites` : lockedRegions.join(' + ')}
           </span>
         )}
         {!salaried && !regionLocked && regionOptions.length > 0 && (
@@ -303,11 +307,11 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
         <>
           {/* Totals */}
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label={payHidden ? 'Est. hourly labor cost' : 'Est. labor cost'} value={usd(data.totals.totalCost)} tone="accent" />
+            <Stat label={payHidden ? 'Est. hourly labor cost' : 'Est. labor cost'} value={noPay ? '—' : usd(data.totals.totalCost)} tone="accent" />
             {showOnClock && <Stat label="On the clock now" value={String(data.totals.onClock ?? 0)} />}
             {showCars && <Stat label="Cars" value={carsTotal == null ? '…' : carsTotal.toLocaleString('en-US')} />}
             <Stat label="Total hours" value={num(data.totals.totalHours)} />
-            <Stat label={payHidden ? 'Hourly rate' : 'Blended rate'} value={paidHours(data.totals.totalHours, data.totals.byPayType) > 0 ? `${perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType)}/hr` : '—'} />
+            <Stat label={payHidden ? 'Hourly rate' : 'Blended rate'} value={!noPay && paidHours(data.totals.totalHours, data.totals.byPayType, data.totals.uncostedHours) > 0 ? `${perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType, data.totals.uncostedHours)}/hr` : '—'} />
             <Stat label="Employees" value={String(data.totals.employees)} />
             <Stat label="Sites" value={String(data.totals.sites)} />
             {shownTypes.map((p) => (
@@ -347,8 +351,8 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                       {showCars && <td className="px-4 py-2.5 text-right tabular-nums text-ink">{cars == null ? '…' : carsFor(s.site) != null ? carsFor(s.site)!.toLocaleString('en-US') : '—'}</td>}
                       {shownTypes.map((p) => <td key={p} className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{s.byPayType[p] ? num(s.byPayType[p]) : '—'}</td>)}
                       <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{num(s.totalHours)}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{usd(s.cost)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{perHour(s.cost, s.totalHours, s.byPayType)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{noPay ? '—' : usd(s.cost)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{perHour(s.cost, s.totalHours, s.byPayType, s.uncostedHours)}</td>
                       {showEmps && <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{s.employees}</td>}
                     </tr>
                   ))}
@@ -360,8 +364,8 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                     {showCars && <td className="px-4 py-2.5 text-right tabular-nums text-ink">{carsTotal == null ? '…' : carsTotal.toLocaleString('en-US')}</td>}
                     {shownTypes.map((p) => <td key={p} className="px-4 py-2.5 text-right tabular-nums text-ink">{num(data.totals.byPayType[p] ?? 0)}</td>)}
                     <td className="px-4 py-2.5 text-right tabular-nums text-ink">{num(data.totals.totalHours)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{usd(data.totals.totalCost)}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{noPay ? '—' : usd(data.totals.totalCost)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-ink">{perHour(data.totals.totalCost, data.totals.totalHours, data.totals.byPayType, data.totals.uncostedHours)}</td>
                     {showEmps && <td className="px-4 py-2.5 text-right tabular-nums text-ink">{data.totals.employees}</td>}
                   </tr>
                 </tfoot>
@@ -401,7 +405,7 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
                         <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{e.rate ? usd2(e.rate) : "—"}</td>
                         <td className="px-4 py-2.5 text-ink-muted">{e.sites.join(', ')}</td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-ink-muted">{num(e.totalHours)}</td>
-                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{payHidden && e.payType === 'Salary' ? <span className="font-normal text-ink-subtle" title="Salaried pay isn't shown">—</span> : usd(e.cost)}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-ink">{hidden(e) ? <span className="font-normal text-ink-subtle" title="This person's pay isn't shown">—</span> : usd(e.cost)}</td>
                       </tr>
                     ))}
                     {filteredEmployees.length === 0 && (
@@ -424,6 +428,8 @@ export default function LaborReport({ variant }: { variant: LaborVariant }) {
 }
 
 function footerNote(data: LaborResponse): string {
+  if (data.payView === 'none') return 'Hours your sites\' people punched. Pay is not shown on this login. Corporate staff are never included.'
+  if (data.payView === 'site') return 'Hours punched at your site. Est. cost and $/hr cover hourly people based at your site (overtime at 1.5x). Pay is not shown for salaried staff or anyone based elsewhere, and Corporate staff are never included.'
   switch (data.salariedScope) {
     case 'only':
       return 'Salaried staff only, including Corporate, costed from salary (annual / 365 times days) and assigned to their work location.'

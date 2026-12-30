@@ -5,8 +5,8 @@ import { fnErrorMessage } from '@/lib/fnError'
 // pay type, and employee. The credentials live server-side in the isolved-labor
 // edge function, which is restricted to a single admin.
 // onClock = people clocked in at the site right now (only when the range includes today).
-export type LaborSite = { code: string; site: string; totalHours: number; cost: number; byPayType: Record<string, number>; employees: number; onClock?: number }
-export type LaborEmployee = { employeeNumber: string; name: string; payType: string; rate: number; rated: boolean; totalHours: number; cost: number; byPayType: Record<string, number>; sites: string[] }
+export type LaborSite = { code: string; site: string; totalHours: number; cost: number; byPayType: Record<string, number>; employees: number; onClock?: number; uncostedHours?: number }
+export type LaborEmployee = { employeeNumber: string; name: string; payType: string; rate: number; rated: boolean; totalHours: number; cost: number; byPayType: Record<string, number>; sites: string[]; payHidden?: boolean }
 // Which salaried staff a labor query includes:
 //   - 'exclude-corporate': hourly + salaried except Corporate salaried (Labor Data;
 //                          a Regional Manager also never gets anyone whose home is Corporate)
@@ -27,7 +27,11 @@ export type LaborResponse = {
   // A Regional Manager with salaried shown: salaried hours are in, their pay is
   // not (rate and cost come back 0), so cost covers hourly staff only.
   salaryPayHidden?: boolean
-  totals: { totalHours: number; totalCost: number; byPayType: Record<string, number>; employees: number; sites: number; unratedEmployees: number; unratedHours: number; onClock?: number }
+  // A site's manager: 'site' = pay of hourly people based at their site only, 'none' =
+  // nobody's (the login covers several sites). Hidden pay is out of every cost, and
+  // uncostedHours is the hourly time that leaves without a cost.
+  payView?: 'site' | 'none'
+  totals: { totalHours: number; totalCost: number; byPayType: Record<string, number>; employees: number; sites: number; unratedEmployees: number; unratedHours: number; onClock?: number; uncostedHours?: number }
   assumptions?: { otMultiplier: number; salariedBasis: string; note: string }
   error?: string
   message?: string
@@ -55,6 +59,7 @@ export type LiveSiteEmployee = {
   siteWeekPTO: number
   siteDayPTO: number
   totalWeekHours: number
+  payHidden?: boolean
 }
 export type LiveSite = {
   site: string
@@ -73,6 +78,8 @@ export type LiveResponse = {
   central: { now: string; today: string; weekStart: string; weekLabel: string }
   totals: { clockedIn: number; weekHours: number; weekCost: number; weekCostSalary: number; weekCostHourly: number; weekPTO: number; employees: number; sites: number }
   sites: LiveSite[]
+  // Only for a site's manager: the sites they get, and whose pay (see LaborResponse).
+  scope?: { sites: string[]; payView: 'site' | 'none' }
   error?: string
   message?: string
 }

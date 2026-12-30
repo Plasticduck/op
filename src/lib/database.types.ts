@@ -20698,6 +20698,7 @@ export type Database = {
       }
       auth_above_manager: { Args: Record<PropertyKey, never>; Returns: boolean }
       auth_account_id: { Args: Record<PropertyKey, never>; Returns: string }
+      auth_ai_no_pay: { Args: Record<PropertyKey, never>; Returns: boolean }
       auth_can_edit_acquisitions: {
         Args: Record<PropertyKey, never>
         Returns: boolean

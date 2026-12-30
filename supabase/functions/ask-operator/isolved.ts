@@ -14,7 +14,7 @@ import { ISOLVED_ONLY } from './labor_hours.ts'
 export const ISOLVED_LABOR_TOOL: Anthropic.Tool = {
   name: 'isolved_labor',
   description:
-    "Labor hours and estimated labor cost from iSolved payroll timecards for a date range: totals, each site, and employees (hours, pay type, rate, cost). Hourly staff are costed from their punches (overtime 1.5x); salaried staff from annual salary spread over the days. It is a base-rate estimate, not payroll gross (no taxes, benefits or bonuses). PTO hours are listed separately and not costed. Paid hours only: a shift still open has no hours yet (use isolved_on_the_clock for right now). salaried: 'include' (default) = hourly staff plus each wash's salaried staff, who are the GMs (Corporate salaried left out); labor hours always count the GMs this way. 'exclude' = hourly staff only, only when the user asks for hourly staff only or labor without the GMs. 'only' = salaried staff only, every site including Corporate. site: one site (MW05, 5, Corporate, Spotless) to list all of its employees. employee: part of a name to find people. region: a region name, for people who can see every site. What each person may see is decided by iSolved access rules: some see every site, Regional Managers only their own region (with their GMs' hours but never their pay), others nothing.",
+    "Labor hours and estimated labor cost from iSolved payroll timecards for a date range: totals, each site, and employees (hours, pay type, rate, cost). Hourly staff are costed from their punches (overtime 1.5x); salaried staff from annual salary spread over the days. It is a base-rate estimate, not payroll gross (no taxes, benefits or bonuses). PTO hours are listed separately and not costed. Paid hours only: a shift still open has no hours yet (use isolved_on_the_clock for right now). salaried: 'include' (default) = hourly staff plus each wash's salaried staff, who are the GMs (Corporate salaried left out); labor hours always count the GMs this way. 'exclude' = hourly staff only, only when the user asks for hourly staff only or labor without the GMs. 'only' = salaried staff only, every site including Corporate. site: one site (MW05, 5, Corporate, Spotless) to list all of its employees. employee: part of a name to find people. region: a region name, for people who can see every site. What each person may see is decided by iSolved access rules: some see every site, Regional Managers only their own region (with their GMs' hours but never their pay), a site's manager only their own site (never salaried pay, or pay of anyone based at another site or Corporate), others nothing.",
   input_schema: {
     type: 'object',
     properties: {
@@ -32,7 +32,7 @@ export const ISOLVED_LABOR_TOOL: Anthropic.Tool = {
 export const ISOLVED_ON_CLOCK_TOOL: Anthropic.Tool = {
   name: 'isolved_on_the_clock',
   description:
-    "Live from iSolved: who is clocked in right now at each site (clock-in time, hours so far), plus this pay week's hours, PTO and estimated cost per site (pay weeks run Monday to Sunday, Central time). Hourly cost is from punches so far (overtime 1.5x); salaried cost is each site's active salaried staff at annual salary / 52. Omit site for every site the user can see (each site's totals and who is on the clock); pass site (MW05, 5, Spotless) for that site's full employee list with day and week hours. Same access as the On the Clock page.",
+    "Live from iSolved: who is clocked in right now at each site (clock-in time, hours so far), plus this pay week's hours, PTO and estimated cost per site (pay weeks run Monday to Sunday, Central time). Hourly cost is from punches so far (overtime 1.5x); salaried cost is each site's active salaried staff at annual salary / 52. Omit site for every site the user can see (each site's totals and who is on the clock); pass site (MW05, 5, Spotless) for that site's full employee list with day and week hours. Same access as the On the Clock page; a site's manager gets their own site.",
   input_schema: {
     type: 'object',
     properties: {
@@ -42,7 +42,7 @@ export const ISOLVED_ON_CLOCK_TOOL: Anthropic.Tool = {
 }
 
 export const ISOLVED_NOTE =
-  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. Labor hours include the GMs (each wash\'s salaried staff, from their timecards) unless the user asks for hourly staff only, so leave salaried at its default. ' + ISOLVED_ONLY + ' Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
+  'iSolved (payroll and time clock): isolved_labor gives labor hours and estimated cost for any date range (by site, pay type and employee); isolved_on_the_clock gives who is clocked in right now and this pay week so far. Use them for labor hours, labor cost, overtime, PTO, who worked, and who is on the clock. Labor hours include the GMs (each wash\'s salaried staff, from their timecards) unless the user asks for hourly staff only, so leave salaried at its default. ' + ISOLVED_ONLY + ' Costs are base-rate estimates, not payroll gross; say so when you give a dollar figure. If a result has a pay_note, some pay is hidden from this user on purpose: give the hours, say in a few words that the pay isn\'t available to them, and never estimate it or look for it anywhere else (run_sql, FlexWash, earlier answers). If a result starts with NO_ACCESS, tell the user that iSolved labor data is limited to approved people (a manager needs a site assigned; for anyone else an Admin can grant the Labor Data or On the Clock page), and do not try to get it another way.'
 
 type LaborInput = { start?: string; end?: string; salaried?: string; site?: string; employee?: string; region?: string }
 type LiveInput = { site?: string }
@@ -82,8 +82,16 @@ async function invoke(userClient: SupabaseClient, fn: string, body: Record<strin
   throw new Error(message)
 }
 
-type LaborEmp = { employeeNumber: string; name: string; payType: string; rate: number; totalHours: number; cost: number; byPayType: Record<string, number>; sites: string[] }
+type LaborEmp = { employeeNumber: string; name: string; payType: string; rate: number; totalHours: number; cost: number; byPayType: Record<string, number>; sites: string[]; payHidden?: boolean }
 type LaborSite = { site: string; totalHours: number; cost: number; byPayType: Record<string, number>; employees: number; onClock: number }
+
+// What a regular manager is told about the pay left out; undefined for everyone else.
+const payNote = (view: unknown): string | undefined =>
+  view === 'site'
+    ? "This user manages one site. Pay is shown only for hourly people based there; salaried staff and anyone based at another site or Corporate have hours but no pay, and cost leaves them out."
+    : view === 'none'
+    ? "This login covers several sites, so nobody's pay is shown to it: hours only, and every cost here is blank, not zero."
+    : undefined
 
 // The labor pull, cut down: totals and every site, plus the employees that
 // matter for the question (a site's or a name's, else the top ones by cost).
@@ -115,6 +123,7 @@ export function summarizeLabor(d: Record<string, unknown>, input: LaborInput) {
             : "Hours include the GMs (each wash's salaried staff, from their timecards); their cost is salary spread over the days.",
         }
       : {}),
+    pay_note: payNote(d.payView),
     region: d.region,
     regions_available: d.regions,
     includes_today: d.includesToday,
@@ -122,7 +131,7 @@ export function summarizeLabor(d: Record<string, unknown>, input: LaborInput) {
     sites: input.site ? sites.filter((s) => s.site === siteKey(input.site)) : sites,
     employees: list.slice(0, limit).map((e) => ({
       name: e.name, number: e.employeeNumber, pay_type: e.payType, hours: e.totalHours, by_pay_type: e.byPayType, sites: e.sites,
-      ...(payHidden && e.payType === 'Salary' ? {} : { rate: e.rate, cost: e.cost }),
+      ...(e.payHidden || (payHidden && e.payType === 'Salary') ? {} : { rate: e.rate, cost: e.cost }),
     })),
     employees_note: filtered
       ? `${list.length} employees match${list.length > limit ? `; showing the ${limit} with the highest cost` : ''}.`
@@ -131,7 +140,7 @@ export function summarizeLabor(d: Record<string, unknown>, input: LaborInput) {
   }
 }
 
-type LiveEmp = { employeeNumber: string; name: string; salaried: boolean; onClock: boolean; clockInTime: string | null; elapsedHours: number; siteDayHours: number; siteDayCost: number; siteWeekHours: number; siteWeekCost: number; siteWeekPTO: number; totalWeekHours: number }
+type LiveEmp = { employeeNumber: string; name: string; salaried: boolean; onClock: boolean; clockInTime: string | null; elapsedHours: number; siteDayHours: number; siteDayCost: number; siteWeekHours: number; siteWeekCost: number; siteWeekPTO: number; totalWeekHours: number; payHidden?: boolean }
 type LiveSite = { site: string; clockedIn: number; weekHours: number; weekCost: number; weekCostSalary: number; weekCostHourly: number; weekPTO: number; employeeCount: number; employees: LiveEmp[] }
 
 const round = (n: number) => Math.round(n * 100) / 100
@@ -144,17 +153,20 @@ export function summarizeLive(d: Record<string, unknown>, allowed: Set<string> |
   const totals = allowed
     ? { clocked_in: sum('clockedIn'), week_hours: sum('weekHours'), week_cost: sum('weekCost'), week_cost_hourly: sum('weekCostHourly'), week_cost_salary: sum('weekCostSalary'), week_pto: sum('weekPTO'), sites: sites.length }
     : d.totals
-  const base = { generated_at: d.generatedAt, central: d.central, scope: allowed ? 'your region' : 'every site', totals }
+  // A regular manager: isolved-live already kept it to their sites.
+  const own = d.scope as { sites: string[]; payView: string } | undefined
+  const limited = !!allowed || !!own
+  const base = { generated_at: d.generatedAt, central: d.central, scope: own ? `their own sites only: ${own.sites.join(', ')}` : allowed ? 'your region' : 'every site', pay_note: payNote(own?.payView), totals }
   if (input.site) {
     const want = siteKey(input.site)
     const s = sites.find((x) => x.site === want)
-    if (!s) return { ...base, site: want, error: allowed ? 'That site is not one you can see, or nobody has worked there this week.' : 'Nobody has worked at that site this week.' }
+    if (!s) return { ...base, site: want, error: limited ? 'That site is not one you can see, or nobody has worked there this week.' : 'Nobody has worked at that site this week.' }
     return {
       ...base,
       site: { site: s.site, clocked_in: s.clockedIn, week_hours: s.weekHours, week_cost: s.weekCost, week_cost_hourly: s.weekCostHourly, week_cost_salary: s.weekCostSalary, week_pto: s.weekPTO },
       employees: s.employees.map((e) => ({
         name: e.name, salaried: e.salaried, on_clock: e.onClock, clock_in: e.clockInTime, hours_so_far: e.onClock ? e.elapsedHours : undefined,
-        day_hours: e.siteDayHours, day_cost: e.siteDayCost, week_hours: e.siteWeekHours, week_cost: e.siteWeekCost, week_pto: e.siteWeekPTO || undefined, all_sites_week_hours: e.totalWeekHours,
+        day_hours: e.siteDayHours, week_hours: e.siteWeekHours, ...(e.payHidden ? {} : { day_cost: e.siteDayCost, week_cost: e.siteWeekCost }), week_pto: e.siteWeekPTO || undefined, all_sites_week_hours: e.totalWeekHours,
       })),
     }
   }

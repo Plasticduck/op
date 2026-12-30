@@ -310,7 +310,7 @@ export async function loadAccess(svc: SupabaseClient, uid: string): Promise<Data
         label: labelByNum.get(s.site_number as number) ?? `Site ${s.site_number}`,
       }))
     if (sites.length) {
-      flexAccess = { sites, all: profile.role === 'owner', noPay: profile.role_category === 'corporate_display' }
+      flexAccess = { sites, all: profile.role === 'owner', noPay: profile.role_category === 'corporate_display', noLaborCost: profile.role === 'manager' && !profile.role_category }
     }
   }
 

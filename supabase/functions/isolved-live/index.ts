@@ -8,12 +8,14 @@
 // inPunchDateTimeEffective (Central local). Week hours = sum of payItemHours
 // (paid hours, matching the Labor Data report) plus time accrued on an open punch.
 //
-// Auth: kevan@washlyfe.com (matches Labor Data), or the service role.
+// Auth: the listed people, anyone granted On the Clock, and regular managers, who get
+// their own site only (_shared/site_manager.ts); or the service role.
 // Secrets: ISOLVED_BASE_URL, ISOLVED_CLIENT_ID, ISOLVED_API_SECRET, ISOLVED_CLIENT,
 //          ISOLVED_LEGAL.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { pageGranted } from '../_shared/page_access.ts'
+import { managerLive, siteManagerOf, type SiteManager } from '../_shared/site_manager.ts'
 
 // deno-lint-ignore no-explicit-any
 type Any = any
@@ -137,15 +139,25 @@ Deno.serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')!
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
 
+  // A regular manager's limits, whatever else they've been granted.
+  let manager: SiteManager | null = null
   const auth = req.headers.get('Authorization') ?? ''
   if (jwtRole(auth) !== 'service_role') {
     if (!auth.startsWith('Bearer ')) return json({ error: 'unauthorized' }, 401, origin)
     const userClient = createClient(url, anonKey, { global: { headers: { Authorization: auth } } })
     const { data: u } = await userClient.auth.getUser()
     if (!u.user) return json({ error: 'unauthorized' }, 401, origin)
-    // The listed people, or anyone the super admin granted On the Clock.
     const svc = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
-    if (!LABOR_DATA_EMAILS.has((u.user.email ?? '').toLowerCase()) && !(await pageGranted(svc, u.user.id, '/app/hr/on-the-clock'))) {
+    try {
+      manager = await siteManagerOf(svc, { id: u.user.id })
+    } catch (e) {
+      return json({ error: 'access_check_failed', message: e instanceof Error ? e.message : String(e) }, 500, origin)
+    }
+    if (manager && !manager.sites.size) {
+      return json({ error: 'forbidden', message: 'No site is assigned to this login, so there is no labor to show.' }, 403, origin)
+    }
+    // Otherwise the listed people, or anyone the super admin granted On the Clock.
+    if (!manager && !LABOR_DATA_EMAILS.has((u.user.email ?? '').toLowerCase()) && !(await pageGranted(svc, u.user.id, '/app/hr/on-the-clock'))) {
       return json({ error: 'forbidden', message: 'Labor data is restricted to approved users.' }, 403, origin)
     }
   }
@@ -188,6 +200,8 @@ Deno.serve(async (req) => {
   // are excluded — not operational wash sites shown here. Declared outside the try
   // so the per-site overlay after the fetch can read it.
   const salaryWeekBySite = new Map<string, number>()
+  // The site iSolved has each person coded to, by number and by id.
+  const homeByKey = new Map<string, string>()
 
   try {
     let token = await getToken(base, cid, secret)
@@ -218,8 +232,11 @@ Deno.serve(async (req) => {
         const salaried = String(e.payType ?? '') === 'Salary'
         if (e.employeeNumber != null) { rateByKey.set(String(e.employeeNumber), r); salariedByKey.set(String(e.employeeNumber), salaried) }
         if (e.id != null) { rateByKey.set('id:' + String(e.id), r); salariedByKey.set('id:' + String(e.id), salaried) }
+        const home = siteFromWorkLocation(String(e.workLocation ?? ''))
+        if (e.employeeNumber != null) homeByKey.set(String(e.employeeNumber), home)
+        if (e.id != null) homeByKey.set('id:' + String(e.id), home)
         if (salaried && String(e.employmentStatus) === 'Active') {
-          const site = siteFromWorkLocation(String(e.workLocation ?? ''))
+          const site = home
           const weekly = annualSalaryOf(e) / 52
           if (weekly > 0 && site !== 'Corporate' && site !== 'Unassigned') {
             salaryWeekBySite.set(site, (salaryWeekBySite.get(site) ?? 0) + weekly)
@@ -333,13 +350,23 @@ Deno.serve(async (req) => {
     employees: s.employees.sort((a, b) => (Number(b.onClock) - Number(a.onClock)) || (b.siteWeekHours - a.siteWeekHours)),
   })).sort((a, b) => (siteNumOf(a.site) - siteNumOf(b.site)) || a.site.localeCompare(b.site, undefined, { numeric: true }))
 
+  const central = { now: cNow.iso, today, weekStart, weekLabel: `${weekStart} to ${addDays(weekStart, 6)}` }
+  if (manager) {
+    const homeOf = (num: string) => homeByKey.get(num) ?? homeByKey.get('id:' + num)
+    return json({
+      ok: true, generatedAt: now.toISOString(), central,
+      scope: { sites: [...manager.sites].sort(), payView: manager.showPay ? 'site' : 'none' },
+      ...managerLive(sites, manager, homeOf),
+    }, 200, origin)
+  }
+
   // Only employees with non-Corporate activity (Corporate-only staff were skipped
   // above and leave no site buckets), so the summary matches the shown sites.
   const active = [...emps.values()].filter((e) => e.bySite.size > 0)
   return json({
     ok: true,
     generatedAt: now.toISOString(),
-    central: { now: cNow.iso, today, weekStart, weekLabel: `${weekStart} to ${addDays(weekStart, 6)}` },
+    central,
     totals: {
       clockedIn: active.filter((e) => e.onClock).length,
       weekHours: round(active.reduce((s, e) => s + e.totalWeekHours, 0)),

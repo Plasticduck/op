@@ -74,6 +74,11 @@ export default function OnTheClock() {
     [activeRegion],
   )
 
+  // A site's manager: the server has already kept it to their site, with only the pay
+  // they may see, so there's no region to pick and no salary figure.
+  const own = data?.scope ?? null
+  const noPay = own?.payView === 'none'
+
   // The sites this user may see, and the headline totals rolled up from just
   // those sites so the summary matches the cards shown.
   const sites = data ? (allowedSites ? data.sites.filter((s) => allowedSites.has(s.site)) : data.sites) : []
@@ -116,8 +121,8 @@ export default function OnTheClock() {
           <div className="text-xs text-ink-subtle">total hours this week</div>
         </div>
         <div>
-          <div className="text-lg font-semibold tabular-nums text-ink">{totals ? usd(totals.weekCost) : '—'}</div>
-          <div className="text-xs text-ink-subtle">est. labor cost</div>
+          <div className="text-lg font-semibold tabular-nums text-ink">{totals && !noPay ? usd(totals.weekCost) : '—'}</div>
+          <div className="text-xs text-ink-subtle">{own ? 'est. hourly labor cost' : 'est. labor cost'}</div>
         </div>
         <div>
           <div className="text-lg font-semibold tabular-nums text-ink">{totals ? totals.employees : '—'}</div>
@@ -127,7 +132,11 @@ export default function OnTheClock() {
           <div className="text-lg font-semibold tabular-nums" style={{ color: PTO_COLOR }}>{totals ? hrs(totals.weekPTO) : '—'}</div>
           <div className="text-xs text-ink-subtle">PTO hours</div>
         </div>
-        {scopedRegion ? (
+        {own ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent" title={own.sites.join(', ')}>
+            <MapPin className="size-3.5" /> {own.sites.length > 3 ? `${own.sites.length} sites` : own.sites.join(', ')}
+          </span>
+        ) : scopedRegion ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent" title="You are viewing a single region">
             <MapPin className="size-3.5" /> {scopedRegion}
           </span>
@@ -237,16 +246,16 @@ export default function OnTheClock() {
                       Day {hrs(dayHours)} / {allowed == null ? '—' : hrs(allowed)} allowed
                     </span>
                     {s.weekPTO > 0 && <span className="text-xs font-semibold" style={{ color: PTO_COLOR }}>PTO {hrs(s.weekPTO)}h</span>}
-                    <div className="ml-auto flex items-center gap-4" title="Estimated weekly labor cost. Hourly: from punches this week (OT 1.5x). Salary: active salaried staff assigned to this site at annual ÷ 52.">
+                    {!noPay && <div className="ml-auto flex items-center gap-4" title={own ? 'Estimated weekly labor cost of the hourly people based at this site, from punches this week (OT 1.5x).' : 'Estimated weekly labor cost. Hourly: from punches this week (OT 1.5x). Salary: active salaried staff assigned to this site at annual ÷ 52.'}>
                       <div className="text-right leading-tight">
                         <div className="text-sm font-bold tabular-nums text-ink">{usd(s.weekCostHourly)}</div>
                         <div className="text-[10px] uppercase tracking-wide text-ink-subtle">hourly</div>
                       </div>
-                      <div className="text-right leading-tight">
+                      {!own && <div className="text-right leading-tight">
                         <div className="text-sm font-bold tabular-nums text-ink">{usd(s.weekCostSalary)}</div>
                         <div className="text-[10px] uppercase tracking-wide text-ink-subtle">salary</div>
-                      </div>
-                    </div>
+                      </div>}
+                    </div>}
                   </div>
                   <table className="w-full text-sm">
                     <thead className="text-left text-[11px] uppercase tracking-wide text-ink-subtle">
@@ -286,7 +295,7 @@ export default function OnTheClock() {
                               )}
                             </td>
                             <td className="px-4 py-1.5 text-right tabular-nums text-ink-muted">{hrs(e.siteDayHours)}</td>
-                            <td className="px-4 py-1.5 text-right tabular-nums text-ink-muted">{usd(e.siteDayCost)}</td>
+                            <td className="px-4 py-1.5 text-right tabular-nums text-ink-muted">{e.payHidden ? '—' : usd(e.siteDayCost)}</td>
                             <td className="px-4 py-1.5 text-right tabular-nums font-semibold text-ink">{hrs(e.totalWeekHours)}</td>
                             <td className="px-4 py-1.5 text-right tabular-nums font-medium">
                               {e.siteWeekPTO > 0 ? <span style={{ color: PTO_COLOR }}>{hrs(e.siteWeekPTO)}</span> : <span className="text-ink-subtle">—</span>}
@@ -307,7 +316,11 @@ export default function OnTheClock() {
       )}
 
       <p className="mt-4 text-xs text-ink-subtle">
-        Live from iSolved timecard punches. Week hours are paid hours Monday–Sunday plus time accrued on the current open punch. Per card, <span className="font-medium text-ink-muted">Hourly</span> cost is estimated from punches (base rate, OT 1.5x) and <span className="font-medium text-ink-muted">Salary</span> is each site's active salaried staff at annual ÷ 52 (they don't punch); neither is payroll gross. An open punch running over {STALE_H}h is flagged as a likely missed clock-out. Salaried staff who punch are tagged “Salary.” <span className="font-medium" style={{ color: PTO_COLOR }}>PTO</span> is shown separately and is excluded from worked hours and cost. Auto-refreshes every minute.
+        Live from iSolved timecard punches. Week hours are paid hours Monday–Sunday plus time accrued on the current open punch. {own
+          ? noPay
+            ? 'Pay is not shown on this login. '
+            : 'Cost is estimated from punches (base rate, OT 1.5x) for hourly people based at your site. Pay is not shown for salaried staff or anyone based elsewhere. '
+          : <>Per card, <span className="font-medium text-ink-muted">Hourly</span> cost is estimated from punches (base rate, OT 1.5x) and <span className="font-medium text-ink-muted">Salary</span> is each site's active salaried staff at annual ÷ 52 (they don't punch); neither is payroll gross. </>}An open punch running over {STALE_H}h is flagged as a likely missed clock-out. Salaried staff who punch are tagged “Salary.” <span className="font-medium" style={{ color: PTO_COLOR }}>PTO</span> is shown separately and is excluded from worked hours and cost. Auto-refreshes every minute.
       </p>
     </div>
   )
