@@ -71,7 +71,7 @@ export function GroupCard({ group: g, days, dates, timing, setSteps, onChanged }
               <span className="min-w-0 text-sm">
                 <span className={s.status === 'open' ? 'text-ink' : 'text-ink-muted line-through'}>{s.text}</span>
                 {s.status !== 'open' && s.markedAt && (
-                  <span className="block text-xs text-ink-muted">{s.status === 'skipped' ? 'Not needed' : 'Done'}{s.markedBy && `, ${s.markedBy}`}, {format(parseISO(s.markedAt), 'MMM d')}</span>
+                  <span className="block text-xs text-ink-muted">{s.status === 'skipped' ? 'Marked not needed' : 'Done'}{s.markedBy && ` by ${s.markedBy}`}, {format(parseISO(s.markedAt), "MMM d, yyyy 'at' h:mm a")}</span>
                 )}
                 {s.note && <span className="mt-1 block whitespace-pre-line rounded bg-warn-soft px-2 py-1 text-xs text-ink">{s.note}</span>}
               </span>
